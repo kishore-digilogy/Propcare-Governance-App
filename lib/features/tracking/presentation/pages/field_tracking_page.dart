@@ -2,13 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../injection_container.dart';
+import '../../../../core/services/location_service.dart';
+import '../../../../core/services/location_tracking_service.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
+import '../../../activities/data/datasources/activities_remote_datasource.dart';
+import '../../../activities/data/models/site_activity_item_model.dart';
+import '../../../activities/presentation/pages/activity_execution_page.dart';
 import '../../core/config/tracking_config.dart';
-import '../../core/utils/formatters.dart';
 import '../../core/utils/geo.dart';
 import '../../core/widgets/google_route_map.dart';
 import '../../data/models/place.dart';
 import '../../services/tracking_controller.dart';
+import '../widgets/activity_picker_bottom_sheet.dart';
 import 'tracking_session_history_page.dart';
 
 /// Dedicated Field Tracking & Site Attendance Page.
@@ -22,12 +27,139 @@ class FieldTrackingPage extends StatefulWidget {
 
 class _FieldTrackingPageState extends State<FieldTrackingPage> {
   late final AppController _controller;
-  Site? _selectedSite;
+  List<SiteActivityItemModel> _activities = [];
+  SiteActivityItemModel? _selectedActivity;
+  bool _loadingActivities = true;
+  bool _isCompleting = false;
 
   @override
   void initState() {
     super.initState();
     _controller = sl<AppController>();
+    _loadActivities();
+  }
+
+  Future<void> _loadActivities() async {
+    setState(() {
+      _loadingActivities = true;
+    });
+    try {
+      final res = await ActivitiesRemoteDataSourceImpl().getActivities(
+        view: 'mine',
+        limit: 100,
+      );
+      if (!mounted) return;
+      setState(() {
+        _activities = res.items;
+        _loadingActivities = false;
+        if (_selectedActivity == null ||
+            !_activities.any((a) => a.id == _selectedActivity!.id)) {
+          final openList =
+              _activities.where((a) => !a.isCompleted && a.status.toUpperCase() != 'COMPLETED');
+          _selectedActivity = openList.isNotEmpty
+              ? openList.first
+              : (_activities.isNotEmpty ? _activities.first : null);
+        } else {
+          _selectedActivity = _activities.firstWhere((a) => a.id == _selectedActivity!.id);
+        }
+      });
+      if (_selectedActivity != null) {
+        _checkSelectedActivityStatus();
+        if (!LocationTrackingService.instance.isTracking ||
+            LocationTrackingService.instance.activeActivityId != _selectedActivity!.id) {
+          LocationTrackingService.instance.startTracking(
+            activityId: _selectedActivity!.id,
+            siteName: _selectedActivity!.siteName,
+          );
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingActivities = false;
+      });
+    }
+  }
+
+  Future<void> _checkSelectedActivityStatus() async {
+    final activity = _selectedActivity;
+    if (activity == null) return;
+    try {
+      final detail = await ActivitiesRemoteDataSourceImpl().getActivityDetail(activity.id);
+      if (!mounted || _selectedActivity?.id != activity.id) return;
+      if (detail.isCompleted) {
+        setState(() {
+          _selectedActivity = _selectedActivity!.copyWith(
+            status: 'COMPLETED',
+            statusLabel: 'Completed',
+            completedAt: detail.completedAt ?? DateTime.now().toIso8601String(),
+          );
+          final idx = _activities.indexWhere((a) => a.id == activity.id);
+          if (idx != -1) {
+            _activities[idx] = _selectedActivity!;
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _onActivitySelected(SiteActivityItemModel act) {
+    setState(() => _selectedActivity = act);
+    _checkSelectedActivityStatus();
+    if (!LocationTrackingService.instance.isTracking ||
+        LocationTrackingService.instance.activeActivityId != act.id) {
+      LocationTrackingService.instance.startTracking(
+        activityId: act.id,
+        siteName: act.siteName,
+      );
+    }
+  }
+
+  Future<void> _handleCompleteVisit() async {
+    final activity = _selectedActivity;
+    if (activity == null) {
+      AppSnackBar.error(context, message: 'Please select an activity visit to complete.');
+      return;
+    }
+    if (activity.status.toUpperCase() == 'COMPLETED') {
+      AppSnackBar.info(context, message: 'This activity visit has already been completed.');
+      return;
+    }
+
+    setState(() => _isCompleting = true);
+    try {
+      final loc = await LocationService.getCurrentLocation();
+      final now = DateTime.now();
+      final visitDate =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+      await ActivitiesRemoteDataSourceImpl().completeActivity(
+        activityId: activity.id,
+        visitDate: visitDate,
+        clientMet: true,
+        note: 'Completed via App',
+        geo: loc,
+      );
+
+      if (mounted) {
+        AppSnackBar.success(
+          context,
+          title: 'Visit Completed',
+          message: 'Site visit for ${activity.siteName} (${activity.code}) completed successfully!',
+        );
+        await _loadActivities();
+      }
+    } catch (e) {
+      if (mounted) {
+        AppSnackBar.showError(
+          context,
+          error: e,
+          title: 'Could Not Complete Visit',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isCompleting = false);
+    }
   }
 
   @override
@@ -39,18 +171,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
         final sites = _controller.sites.isNotEmpty
             ? _controller.sites
             : AppConfig.sites.map((s) => Site.fromMap(s.toMap())).toList();
-        final activeSiteVisit = _controller.activeSiteVisit;
-        final isCheckedIn = _controller.isCheckedIn;
         final isLive = _controller.isTrackingLive;
-
-        // Auto select closest site if none chosen
-        final closest = _controller.findClosestSite();
-        final activeSite = (sites.any((s) => s.id == _selectedSite?.id)
-                ? _selectedSite
-                : null) ??
-            closest?.site ??
-            (sites.isNotEmpty ? sites.first : null);
-
         final attendance = _controller.attendance;
 
         return Scaffold(
@@ -84,6 +205,11 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
               ],
             ),
             actions: [
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded, size: 20, color: Color(0xFF334155)),
+                tooltip: 'Refresh Activities',
+                onPressed: _loadingActivities ? null : _loadActivities,
+              ),
               IconButton(
                 icon: const Icon(Icons.history_rounded, size: 20, color: Color(0xFF334155)),
                 tooltip: 'Session History',
@@ -161,13 +287,13 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
 
               final siteClockSection = _DedicatedSiteClockCard(
                 controller: _controller,
-                sites: sites,
-                activeSiteVisit: activeSiteVisit,
-                selectedSite: activeSite,
-                isCheckedIn: isCheckedIn,
-                onSiteSelected: (site) => setState(() => _selectedSite = site),
-                onSiteCheckIn: (site) => _handleSiteCheckIn(site),
-                onSiteCheckOut: () => _handleSiteCheckOut(),
+                activities: _activities,
+                selectedActivity: _selectedActivity,
+                isLoading: _loadingActivities,
+                isCompleting: _isCompleting,
+                onActivitySelected: _onActivitySelected,
+                onCompleteVisit: _handleCompleteVisit,
+                onRefreshActivities: _loadActivities,
               );
 
               final mapSection = _DedicatedLiveMapCard(
@@ -176,7 +302,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
                 currentPosition: _controller.position,
                 accuracy: _controller.accuracy,
                 route: _controller.recentLocations.reversed.map((e) => e.point).toList(),
-                activeSiteId: activeSiteVisit?.siteId,
+                activeSiteId: _selectedActivity?.siteId,
                 isLive: isLive,
               );
 
@@ -222,53 +348,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
     );
   }
 
-  Future<void> _handleSiteCheckIn(Site site) async {
-    try {
-      await _controller.siteCheckIn(site);
-      if (mounted) {
-        AppSnackBar.success(
-          context,
-          title: 'Site Check-In',
-          message: 'Successfully clocked in at ${site.name}',
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        AppSnackBar.error(context, message: e.toString());
-      }
-    }
-  }
-
-  Future<void> _handleSiteCheckOut() async {
-    try {
-      await _controller.siteCheckOut();
-      if (mounted) {
-        AppSnackBar.info(
-          context,
-          title: 'Site Check-Out',
-          message: 'Clocked out from site visit.',
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        AppSnackBar.error(context, message: e.toString());
-      }
-    }
-  }
-
   Future<void> _handleOfficeCheckOut() async {
-    if (_controller.hasActiveSiteVisit) {
-      final siteName = _controller.activeSite?.name ??
-          _controller.activeSiteVisit?.siteName ??
-          'the active site';
-      AppSnackBar.error(
-        context,
-        title: 'Site Check-Out Required',
-        message: 'Cannot check out of duty: You are still clocked in at "$siteName". Please clock out from the site first.',
-      );
-      return;
-    }
-
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -299,6 +379,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
     if (confirmed == true) {
       try {
         await _controller.officeCheckOut();
+        await LocationTrackingService.instance.stopTracking();
         if (mounted) {
           Navigator.of(context).pop();
         }
@@ -407,36 +488,35 @@ class _DutyStatsRow extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Dedicated Site Clock Card
+// Dedicated Site Visit & Complete Action Card
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DedicatedSiteClockCard extends StatelessWidget {
   final AppController controller;
-  final List<Site> sites;
-  final dynamic activeSiteVisit;
-  final Site? selectedSite;
-  final bool isCheckedIn;
-  final ValueChanged<Site> onSiteSelected;
-  final ValueChanged<Site> onSiteCheckIn;
-  final VoidCallback onSiteCheckOut;
+  final List<SiteActivityItemModel> activities;
+  final SiteActivityItemModel? selectedActivity;
+  final bool isLoading;
+  final bool isCompleting;
+  final ValueChanged<SiteActivityItemModel> onActivitySelected;
+  final VoidCallback onCompleteVisit;
+  final VoidCallback onRefreshActivities;
 
   const _DedicatedSiteClockCard({
     required this.controller,
-    required this.sites,
-    required this.activeSiteVisit,
-    required this.selectedSite,
-    required this.isCheckedIn,
-    required this.onSiteSelected,
-    required this.onSiteCheckIn,
-    required this.onSiteCheckOut,
+    required this.activities,
+    required this.selectedActivity,
+    required this.isLoading,
+    required this.isCompleting,
+    required this.onActivitySelected,
+    required this.onCompleteVisit,
+    required this.onRefreshActivities,
   });
 
   @override
   Widget build(BuildContext context) {
-    final hasActiveVisit = activeSiteVisit != null;
-    final targetSite = selectedSite ?? (sites.isNotEmpty ? sites.first : null);
-    final distance = targetSite != null ? controller.distanceToSite(targetSite) : null;
-    final isInside = targetSite != null && distance != null && controller.isInsideSite(targetSite, distance);
+    final activity = selectedActivity;
+    final isCompleted = activity != null &&
+        (activity.isCompleted || activity.status.toUpperCase() == 'COMPLETED');
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -444,7 +524,7 @@ class _DedicatedSiteClockCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: hasActiveVisit ? const Color(0xFF3B82F6).withValues(alpha: 0.35) : const Color(0xFFE2E8F0),
+          color: const Color(0xFFE2E8F0),
           width: 1.2,
         ),
         boxShadow: const [
@@ -470,7 +550,7 @@ class _DedicatedSiteClockCard extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Text(
-                'SITE CLOCK IN / OUT',
+                'GOVERNANCE SITE VISIT',
                 style: GoogleFonts.outfit(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -479,20 +559,22 @@ class _DedicatedSiteClockCard extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              if (hasActiveVisit)
+              if (activity != null)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFECFDF5),
+                    color: isCompleted ? const Color(0xFFECFDF5) : const Color(0xFFEFF6FF),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFA7F3D0)),
+                    border: Border.all(
+                      color: isCompleted ? const Color(0xFFA7F3D0) : const Color(0xFFDBEAFE),
+                    ),
                   ),
                   child: Text(
-                    'VISITING',
+                    isCompleted ? 'COMPLETED' : activity.statusLabel.toUpperCase(),
                     style: GoogleFonts.outfit(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF059669),
+                      color: isCompleted ? const Color(0xFF059669) : const Color(0xFF2563EB),
                     ),
                   ),
                 ),
@@ -500,115 +582,94 @@ class _DedicatedSiteClockCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
-          if (hasActiveVisit) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        activeSiteVisit.siteName ?? 'Active Site',
-                        style: GoogleFonts.outfit(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF0F172A),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Clocked in at ${Fmt.time(activeSiteVisit.checkInAt)}',
-                        style: GoogleFonts.outfit(
-                          fontSize: 12,
-                          color: const Color(0xFF64748B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _DedicatedLiveClockWidget(
-                  startAt: activeSiteVisit.checkInAt,
-                  fontSize: 20,
-                  color: const Color(0xFF2563EB),
-                ),
-              ],
+          // ── Real Activity Selector Tile ────────────────────────────────────
+          _SiteSelectorTile(
+            activity: activity,
+            isLoading: isLoading,
+            onTap: () => _showActivityPickerSheet(
+              context,
+              activities: activities,
+              currentActivity: activity,
+              onSelect: onActivitySelected,
             ),
-            const SizedBox(height: 14),
+          ),
+
+          const SizedBox(height: 14),
+
+          // ── Complete Action Button (Disabled if Completed) ─────────────────
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: isCompleted
+                    ? const Color(0xFFE2E8F0)
+                    : const Color(0xFF16A34A),
+                foregroundColor: isCompleted
+                    ? const Color(0xFF64748B)
+                    : Colors.white,
+                disabledBackgroundColor: const Color(0xFFE2E8F0),
+                disabledForegroundColor: const Color(0xFF64748B),
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: (isCompleting || activity == null || isCompleted)
+                  ? null
+                  : onCompleteVisit,
+              icon: isCompleting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : Icon(
+                      isCompleted ? Icons.check_circle_rounded : Icons.task_alt_rounded,
+                      size: 20,
+                      color: isCompleted ? const Color(0xFF059669) : Colors.white,
+                    ),
+              label: Text(
+                isCompleting
+                    ? 'Completing Site Visit...'
+                    : (isCompleted ? 'Site Visit Completed' : 'Complete Site Visit'),
+                style: GoogleFonts.outfit(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: isCompleted ? const Color(0xFF475569) : Colors.white,
+                ),
+              ),
+            ),
+          ),
+          if (isCompleted) ...[
+            const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
               height: 44,
               child: OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFFEF4444),
-                  side: const BorderSide(color: Color(0xFFFCA5A5)),
-                  backgroundColor: const Color(0xFFFEF2F2),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-                onPressed: controller.busy ? null : onSiteCheckOut,
-                icon: const Icon(Icons.exit_to_app_rounded, size: 18),
-                label: Text(
-                  'Clock Out from Site',
-                  style: GoogleFonts.outfit(fontSize: 13.5, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
-          ] else ...[
-            if (sites.isNotEmpty)
-              _SiteSelectorTile(
-                targetSite: targetSite,
-                distance: distance,
-                isInside: isInside,
-                onTap: () => _showSitePickerSheet(
-                  context,
-                  sites: sites,
-                  currentSite: targetSite,
-                  controller: controller,
-                  onSelect: onSiteSelected,
-                ),
-              ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Icon(
-                  isInside ? Icons.check_circle_rounded : Icons.info_outline_rounded,
-                  size: 15,
-                  color: isInside ? const Color(0xFF10B981) : const Color(0xFF64748B),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    isInside
-                        ? 'Inside site geofence (${targetSite.radiusMeters.round()}m radius) • Ready'
-                        : distance != null
-                            ? '${Fmt.distance(distance)} to site entrance (Geofence: ${targetSite?.radiusMeters.round() ?? 0}m)'
-                            : 'Select site to clock in',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: isInside ? const Color(0xFF059669) : const Color(0xFF64748B),
-                    ),
+                  foregroundColor: const Color(0xFF2563EB),
+                  side: const BorderSide(color: Color(0xFF93C5FD)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              height: 44,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0F172A),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-                onPressed: (controller.busy || targetSite == null)
-                    ? null
-                    : () => onSiteCheckIn(targetSite),
-                icon: const Icon(Icons.login_rounded, size: 18),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ActivityExecutionPage(
+                        activityId: activity.id,
+                        siteName: activity.siteName,
+                      ),
+                    ),
+                  ).then((_) => onRefreshActivities());
+                },
+                icon: const Icon(Icons.description_outlined, size: 18),
                 label: Text(
-                  'Site Clock In',
-                  style: GoogleFonts.outfit(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  'View Activity Details & MOM →',
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -618,235 +679,43 @@ class _DedicatedSiteClockCard extends StatelessWidget {
     );
   }
 
-  void _showSitePickerSheet(
+  Future<void> _showActivityPickerSheet(
     BuildContext context, {
-    required List<Site> sites,
-    required Site? currentSite,
-    required AppController controller,
-    required ValueChanged<Site> onSelect,
-  }) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.white,
-      elevation: 12,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Grab handle
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4.5,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE2E8F0),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.domain_rounded, size: 18, color: Color(0xFF2563EB)),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Select Assigned Site',
-                      style: GoogleFonts.outfit(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF0F172A),
-                      ),
-                    ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFDBEAFE)),
-                      ),
-                      child: Text(
-                        '${sites.length} sites',
-                        style: GoogleFonts.outfit(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF2563EB),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Choose your destination site to verify geofence and clock in.',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12.5,
-                    color: const Color(0xFF64748B),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: sites.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (_, i) {
-                      final site = sites[i];
-                      final isSelected = site.id == currentSite?.id;
-                      final dist = controller.distanceToSite(site);
-                      final inside = dist != null && controller.isInsideSite(site, dist);
-
-                      return InkWell(
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          onSelect(site);
-                        },
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: isSelected ? const Color(0xFFEFF6FF) : const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: isSelected ? const Color(0xFF3B82F6) : const Color(0xFFE2E8F0),
-                              width: isSelected ? 1.5 : 1.0,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: inside
-                                      ? const Color(0xFFECFDF5)
-                                      : (isSelected ? const Color(0xFFDBEAFE) : Colors.white),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: inside ? const Color(0xFFA7F3D0) : const Color(0xFFE2E8F0),
-                                  ),
-                                ),
-                                child: Icon(
-                                  Icons.location_city_rounded,
-                                  color: inside ? const Color(0xFF059669) : const Color(0xFF2563EB),
-                                  size: 20,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      site.name,
-                                      style: GoogleFonts.outfit(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
-                                        color: const Color(0xFF0F172A),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Row(
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                                          decoration: BoxDecoration(
-                                            color: inside ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9),
-                                            borderRadius: BorderRadius.circular(6),
-                                            border: Border.all(
-                                              color: inside ? const Color(0xFFA7F3D0) : const Color(0xFFE2E8F0),
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Container(
-                                                width: 5,
-                                                height: 5,
-                                                decoration: BoxDecoration(
-                                                  color: inside ? const Color(0xFF10B981) : const Color(0xFF64748B),
-                                                  shape: BoxShape.circle,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                inside
-                                                    ? 'In Geofence (${site.radiusMeters.round()}m)'
-                                                    : dist != null
-                                                        ? '${Fmt.distance(dist)} away'
-                                                        : 'Radius: ${site.radiusMeters.round()}m',
-                                                style: GoogleFonts.outfit(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: inside ? const Color(0xFF059669) : const Color(0xFF475569),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (isSelected)
-                                const Icon(
-                                  Icons.check_circle_rounded,
-                                  color: Color(0xFF2563EB),
-                                  size: 22,
-                                )
-                              else
-                                const Icon(
-                                  Icons.radio_button_unchecked_rounded,
-                                  color: Color(0xFFCBD5E1),
-                                  size: 20,
-                                ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+    required List<SiteActivityItemModel> activities,
+    required SiteActivityItemModel? currentActivity,
+    required ValueChanged<SiteActivityItemModel> onSelect,
+  }) async {
+    final chosen = await ActivityPickerBottomSheet.show(
+      context,
+      title: 'Select Governance Activity',
+      subtitle:
+          'Choose your destination site visit to perform GPS inspection and complete visit.',
+      activities: activities,
+      selectedActivity: currentActivity,
+      allowCompletedSelection: false,
+      themeColor: const Color(0xFF2563EB),
     );
+    if (chosen != null) {
+      onSelect(chosen);
+    }
   }
 }
 
 class _SiteSelectorTile extends StatelessWidget {
-  final Site? targetSite;
-  final double? distance;
-  final bool isInside;
+  final SiteActivityItemModel? activity;
+  final bool isLoading;
   final VoidCallback onTap;
 
   const _SiteSelectorTile({
-    required this.targetSite,
-    required this.distance,
-    required this.isInside,
+    required this.activity,
+    required this.isLoading,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isCompleted = activity != null && activity!.status.toUpperCase() == 'COMPLETED';
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
@@ -856,8 +725,8 @@ class _SiteSelectorTile extends StatelessWidget {
           color: const Color(0xFFF8FAFC),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isInside ? const Color(0xFFA7F3D0) : const Color(0xFFE2E8F0),
-            width: isInside ? 1.4 : 1.0,
+            color: const Color(0xFFE2E8F0),
+            width: 1.0,
           ),
         ),
         child: Row(
@@ -866,12 +735,12 @@ class _SiteSelectorTile extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: isInside ? const Color(0xFFECFDF5) : const Color(0xFFEFF6FF),
+                color: isCompleted ? const Color(0xFFECFDF5) : const Color(0xFFEFF6FF),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
-                Icons.apartment_rounded,
-                color: isInside ? const Color(0xFF059669) : const Color(0xFF2563EB),
+                isCompleted ? Icons.check_circle_rounded : Icons.apartment_rounded,
+                color: isCompleted ? const Color(0xFF059669) : const Color(0xFF2563EB),
                 size: 20,
               ),
             ),
@@ -881,7 +750,9 @@ class _SiteSelectorTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    targetSite?.name ?? 'Select Target Site',
+                    activity != null
+                        ? '${activity!.siteName} — ${activity!.title}'
+                        : (isLoading ? 'Loading activities...' : 'Select Target Site & Activity'),
                     style: GoogleFonts.outfit(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -891,34 +762,17 @@ class _SiteSelectorTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: isInside ? const Color(0xFF10B981) : const Color(0xFF94A3B8),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: Text(
-                          isInside
-                              ? 'Inside Geofence (${targetSite?.radiusMeters.round() ?? 0}m)'
-                              : distance != null
-                                  ? '${Fmt.distance(distance!)} from site'
-                                  : 'Locating field position...',
-                          style: GoogleFonts.outfit(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                            color: isInside ? const Color(0xFF059669) : const Color(0xFF64748B),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    activity != null
+                        ? '${activity!.code} · ${activity!.roleLabel} (${activity!.statusLabel})'
+                        : 'Tap to pick an assigned governance visit',
+                    style: GoogleFonts.outfit(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF64748B),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),

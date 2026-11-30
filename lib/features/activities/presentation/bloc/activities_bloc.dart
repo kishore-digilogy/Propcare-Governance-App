@@ -1,6 +1,8 @@
+import 'dart:developer' as developer;
 import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/services/location_service.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../data/datasources/activities_remote_datasource.dart';
 import '../../data/models/activity_site_summary_model.dart';
@@ -504,6 +506,18 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       ));
 
       try {
+        LocationResult? geo = event.geo;
+        if (geo == null) {
+          try {
+            geo = await LocationService.getCurrentLocation();
+          } catch (locErr) {
+            developer.log(
+              'GPS location not available for site complete: $locErr',
+              name: 'ActivitiesBloc',
+            );
+          }
+        }
+
         final updatedActivity = await remoteDataSource.completeActivity(
           activityId: event.activityId,
           visitDate: event.visitDate,
@@ -511,6 +525,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           note: event.note,
           answers: event.answers,
           findings: event.findings,
+          geo: geo,
         );
 
         final updatedDetail = currentState.selectedActivityDetail!.copyWith(

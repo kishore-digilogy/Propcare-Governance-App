@@ -438,4 +438,37 @@ class TrackingRepository {
     }
     return total;
   }
+
+  /// Returns pending location records stored in local storage waiting to be pinged to the server.
+  Future<List<LocationRecord>> getPendingLocations({int limit = 50}) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'location_records',
+      where: "sync_status = 'pending'",
+      orderBy: 'recorded_at ASC',
+      limit: limit,
+    );
+    return rows.map(LocationRecord.fromMap).toList();
+  }
+
+  /// Marks a locally stored location record as synced after successful ping.
+  Future<void> markLocationSynced(String id) async {
+    final db = await _db.database;
+    await db.update(
+      'location_records',
+      {'sync_status': 'synced'},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Inserts a location record into local storage.
+  Future<void> insertLocationRecord(LocationRecord record) async {
+    final db = await _db.database;
+    await db.insert(
+      'location_records',
+      record.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
 }

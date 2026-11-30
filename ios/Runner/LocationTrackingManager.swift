@@ -21,6 +21,13 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         static let lastFixAt = "propcare.tracking.lastFixAt"
         static let provider = "propcare.tracking.provider"
         static let state = "propcare.tracking.stationaryState"
+        static let activityId = "propcare.tracking.activityId"
+        static let baseUrl = "propcare.tracking.baseUrl"
+        static let sessionCookie = "propcare.tracking.sessionCookie"
+        static let csrfToken = "propcare.tracking.csrfToken"
+        static let authToken = "propcare.tracking.authToken"
+        static let origin = "propcare.tracking.origin"
+        static let lastPingAt = "propcare.tracking.lastPingAt"
     }
 
     private let methodChannel: FlutterMethodChannel
@@ -49,6 +56,13 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
     private var lastEmittedLocation: CLLocation?
     private var heartbeatTimer: Timer?
 
+    private var lastLocationForPing: CLLocation?
+    private let pingIntervalSeconds: TimeInterval = 300 // 5 minutes native background ping
+    private var pingTimer: Timer?
+    private var lastCapturedLocation: CLLocation?
+    private var capturedStationaryForCurrentLocation = false
+    private var isAppInForeground: Bool = true
+
     private let maxAccuracy: CLLocationAccuracy = 80
     private let breakHysteresis = 1.6
 
@@ -58,6 +72,13 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         super.init()
 
         UIDevice.current.isBatteryMonitoringEnabled = true
+
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.isAppInForeground = true
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.isAppInForeground = false
+        }
 
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
@@ -76,6 +97,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
                 manager.startMonitoringSignificantLocationChanges()
             }
             startHeartbeat()
+            startPingTimer()
         }
 
         eventChannel.setStreamHandler(self)
@@ -105,6 +127,13 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             start(call, result: result)
         case "stopTracking":
             stop(result: result)
+        case "updateConfig":
+            updateConfig(call, result: result)
+        case "setAppInForeground":
+            if let args = call.arguments as? [String: Any], let fg = args["isForeground"] as? Bool {
+                isAppInForeground = fg
+            }
+            result(true)
         case "isTracking":
             result(defaults.bool(forKey: Keys.tracking))
         case "getStatus":
@@ -147,6 +176,24 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         if let value = args["stationarySeconds"] as? NSNumber {
             stationarySeconds = max(1, value.doubleValue)
         }
+        if let actId = args["activityId"] as? String {
+            defaults.set(actId, forKey: Keys.activityId)
+        }
+        if let base = args["baseUrl"] as? String {
+            defaults.set(base, forKey: Keys.baseUrl)
+        }
+        if let cookie = args["sessionCookie"] as? String {
+            defaults.set(cookie, forKey: Keys.sessionCookie)
+        }
+        if let csrf = args["csrfToken"] as? String {
+            defaults.set(csrf, forKey: Keys.csrfToken)
+        }
+        if let token = args["authToken"] as? String {
+            defaults.set(token, forKey: Keys.authToken)
+        }
+        if let orig = args["origin"] as? String {
+            defaults.set(orig, forKey: Keys.origin)
+        }
 
         guard CLLocationManager.locationServicesEnabled() else {
             emitError("Location services are turned off. Enable GPS to keep tracking.")
@@ -161,6 +208,8 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         activeId = nil
         activeStartAt = nil
         activeLocation = nil
+        lastCapturedLocation = nil
+        capturedStationaryForCurrentLocation = false
         clearState()
 
         saveConfig()
@@ -176,6 +225,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             manager.startMonitoringSignificantLocationChanges()
         }
         startHeartbeat()
+        startPingTimer()
         // Only seed with cached location if it is fresh (< 30 seconds old)
         if let last = manager.location, abs(Date().timeIntervalSince(last.timestamp)) < 30 {
             handleLocation(last)
@@ -186,6 +236,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
 
     private func stop(result: @escaping FlutterResult) {
         stopHeartbeat()
+        stopPingTimer()
         manager.stopUpdatingLocation()
         if CLLocationManager.significantLocationChangeMonitoringAvailable() {
             manager.stopMonitoringSignificantLocationChanges()
@@ -197,9 +248,44 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         activeId = nil
         activeStartAt = nil
         activeLocation = nil
+        lastCapturedLocation = nil
+        capturedStationaryForCurrentLocation = false
         clearState()
         defaults.set(false, forKey: Keys.tracking)
+        defaults.removeObject(forKey: Keys.activityId)
         emitStatus(false)
+        result(true)
+    }
+
+    private func updateConfig(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        guard let args = call.arguments as? [String: Any] else {
+            result(true)
+            return
+        }
+        if let actId = args["activityId"] as? String {
+            defaults.set(actId, forKey: Keys.activityId)
+        }
+        if let base = args["baseUrl"] as? String {
+            defaults.set(base, forKey: Keys.baseUrl)
+        }
+        if let cookie = args["sessionCookie"] as? String {
+            defaults.set(cookie, forKey: Keys.sessionCookie)
+        }
+        if let csrf = args["csrfToken"] as? String {
+            defaults.set(csrf, forKey: Keys.csrfToken)
+        }
+        if let token = args["authToken"] as? String {
+            defaults.set(token, forKey: Keys.authToken)
+        }
+        if let orig = args["origin"] as? String {
+            defaults.set(orig, forKey: Keys.origin)
+        }
+        if let lastPing = args["lastPingAt"] as? Double {
+            defaults.set(lastPing, forKey: Keys.lastPingAt)
+        }
+        if let isFg = args["isAppInForeground"] as? Bool {
+            isAppInForeground = isFg
+        }
         result(true)
     }
 
@@ -286,6 +372,35 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         handleStationary(location, now: now)
 
         let stationary = activeId != nil || (location.speed >= 0 && location.speed < 0.5)
+
+        // ── Smart local DB capture: capture on movement (bike), hold when stationary ──
+        let distFromLastCaptured = lastCapturedLocation != nil ? location.distance(from: lastCapturedLocation!) : Double.greatestFiniteMagnitude
+        let hasMoved = distFromLastCaptured >= distanceFilter
+        let isStayingSameLocation = distFromLastCaptured < stationaryRadius && (stationary || (location.speed >= 0 && location.speed < 0.8))
+
+        var shouldCaptureToLocalDb = false
+
+        if distFromLastCaptured >= stationaryRadius {
+            // User moved away to a new location (e.g. riding bike)!
+            capturedStationaryForCurrentLocation = false
+            shouldCaptureToLocalDb = true
+        } else if hasMoved && !isStayingSameLocation {
+            // Moving in progress (bike riding between points)
+            capturedStationaryForCurrentLocation = false
+            shouldCaptureToLocalDb = true
+        } else {
+            // Staying in the same location (distance < stationaryRadius)
+            if !capturedStationaryForCurrentLocation {
+                // Must capture at least 1 coordinate for this location!
+                capturedStationaryForCurrentLocation = true
+                shouldCaptureToLocalDb = true
+                print("📍 Native Swift: Captured 1st coordinate for stationary location. Holding duplicate captures.")
+            } else {
+                // User is staying in the same location: DO NOT capture again to local DB!
+                shouldCaptureToLocalDb = false
+            }
+        }
+
         var record: [String: Any] = [
             "type": "location",
             "id": UUID().uuidString,
@@ -303,10 +418,127 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         record["speed"] = location.speed >= 0 ? location.speed : NSNull()
         record["bearing"] = location.course >= 0 ? location.course : NSNull()
 
-        TrackingStore.shared.append(record)
+        if shouldCaptureToLocalDb {
+            lastCapturedLocation = location
+            TrackingStore.shared.append(record)
+        }
         sink?(record)
         defaults.set(milliseconds(now), forKey: Keys.lastFixAt)
         defaults.set(providerName(location), forKey: Keys.provider)
+
+        // ── Native background 5-minute ping directly to API ──────────────────
+        lastLocationForPing = location
+        if !isAppInForeground {
+            let lastPing = defaults.double(forKey: Keys.lastPingAt)
+            let nowMs = Date().timeIntervalSince1970 * 1000
+            if lastPing == 0 || (nowMs - lastPing) >= (pingIntervalSeconds * 1000) {
+                sendLocationPing(location)
+            }
+        }
+    }
+
+    // ── Native background location pings ─────────────────────────────────────
+
+    private func startPingTimer() {
+        stopPingTimer()
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.pingTimer = Timer.scheduledTimer(withTimeInterval: self.pingIntervalSeconds, repeats: true) { [weak self] _ in
+                self?.triggerBackgroundPing()
+            }
+        }
+    }
+
+    private func stopPingTimer() {
+        pingTimer?.invalidate()
+        pingTimer = nil
+    }
+
+    private func triggerBackgroundPing() {
+        guard !isAppInForeground else { return }
+        guard defaults.bool(forKey: Keys.tracking) else { return }
+        let loc = lastLocationForPing ?? manager.location
+        if let loc = loc {
+            sendLocationPing(loc)
+        }
+    }
+
+    private func sendLocationPing(_ location: CLLocation) {
+        if isAppInForeground {
+            print("[LocationTracking] App in foreground; skipping native Swift ping (handled by Flutter).")
+            return
+        }
+
+        guard let activityId = defaults.string(forKey: Keys.activityId), !activityId.isEmpty else { return }
+
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        let lastPing = defaults.double(forKey: Keys.lastPingAt)
+        // Rate-limit check: Server requires min 180s (3m), our cycle is 5m (300s).
+        if lastPing > 0 && (nowMs - lastPing) < 180_000 {
+            print("[LocationTracking] Skipping Swift ping: last ping was \((nowMs - lastPing)/1000)s ago (< 180s limit).")
+            return
+        }
+        let rawBase = defaults.string(forKey: Keys.baseUrl) ?? "https://stagegovernance.digilogy.dev/api"
+        let cleanBase = rawBase.hasSuffix("/") ? rawBase : "\(rawBase)/"
+        let normalizedBase = cleanBase.hasSuffix("api/") ? cleanBase : "\(cleanBase)api/"
+        guard let url = URL(string: "\(normalizedBase)activities/\(activityId)/location-pings") else { return }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("1", forHTTPHeaderField: "X-PropCare-Request")
+
+        let origin = defaults.string(forKey: Keys.origin) ?? "https://stagegovernance.digilogy.dev"
+        request.setValue(origin, forHTTPHeaderField: "Origin")
+
+        if let sessionCookie = defaults.string(forKey: Keys.sessionCookie), !sessionCookie.isEmpty {
+            let cookie = sessionCookie.hasPrefix("pc_session=") ? sessionCookie : "pc_session=\(sessionCookie)"
+            request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        }
+        if let csrf = defaults.string(forKey: Keys.csrfToken), !csrf.isEmpty {
+            request.setValue(csrf, forHTTPHeaderField: "X-CSRF-Token")
+        }
+        if let token = defaults.string(forKey: Keys.authToken), !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+
+        let isoFormatter = DateFormatter()
+        isoFormatter.locale = Locale(identifier: "en_US_POSIX")
+        isoFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+        isoFormatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
+        let capturedAt = isoFormatter.string(from: Date())
+
+        let accuracyInt = max(1, Int(location.horizontalAccuracy.rounded()))
+        let payload: [String: Any] = [
+            "geo": [
+                "latitude": location.coordinate.latitude,
+                "longitude": location.coordinate.longitude,
+                "accuracy": accuracyInt,
+                "capturedAt": capturedAt
+            ]
+        ]
+
+        guard let httpBody = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        request.httpBody = httpBody
+
+        let task = URLSession.shared.dataTask(with: request) { [weak self] _, response, error in
+            if let httpResponse = response as? HTTPURLResponse {
+                if httpResponse.statusCode == 200 || httpResponse.statusCode == 201 {
+                    self?.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
+                    print("📍 Native Swift iOS background location ping SUCCESS for \(activityId) [\(location.coordinate.latitude), \(location.coordinate.longitude)] (HTTP \(httpResponse.statusCode))")
+                } else if httpResponse.statusCode == 429 {
+                    self?.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
+                    print("⚠️ Native Swift iOS background location ping rate limited (429). Will wait 5 minutes.")
+                } else {
+                    print("⚠️ Native Swift iOS background location ping response \(httpResponse.statusCode) for \(activityId)")
+                }
+            } else if let error = error {
+                print("❌ Native Swift iOS background location ping error: \(error.localizedDescription)")
+            }
+        }
+        task.resume()
     }
 
     private func handleStationary(_ location: CLLocation, now: Date) {

@@ -90,5 +90,20 @@ class LocationService {
       capturedAt: DateTime.now().toUtc().toIso8601String(),
     );
   }
+
+  /// Calculates the distance in meters between two coordinates.
+  static double calculateDistance(
+    double startLatitude,
+    double startLongitude,
+    double endLatitude,
+    double endLongitude,
+  ) {
+    return Geolocator.distanceBetween(
+      startLatitude,
+      startLongitude,
+      endLatitude,
+      endLongitude,
+    );
+  }
 }
 

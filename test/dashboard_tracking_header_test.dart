@@ -84,150 +84,165 @@ void main() {
     });
 
     testWidgets('FieldTrackingPage renders site clock in/out, radar map and history action', (tester) async {
-      await tester.runAsync(() async {
-        await controller.bootstrap();
-      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        await tester.runAsync(() async {
+          await controller.bootstrap();
+        });
 
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: FieldTrackingPage(),
-        ),
-      );
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: FieldTrackingPage(),
+          ),
+        );
 
-      await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
 
-      // Separate page has the Site Clock In/Out card and Live Radar Map
-      expect(find.byType(FieldTrackingPage), findsOneWidget);
-      expect(find.text('Live Field Tracking'), findsOneWidget);
-      expect(find.text('SITE CLOCK IN / OUT'), findsOneWidget);
-      expect(find.text('LIVE FIELD RADAR'), findsOneWidget);
-      expect(find.text('DUTY DURATION'), findsOneWidget);
-      expect(find.byIcon(Icons.history_rounded), findsOneWidget);
+        // Separate page has the Site Clock In/Out card and Live Radar Map
+        expect(find.byType(FieldTrackingPage), findsOneWidget);
+        expect(find.text('Live Field Tracking'), findsOneWidget);
+        expect(find.text('GOVERNANCE SITE VISIT'), findsOneWidget);
+        expect(find.text('LIVE FIELD RADAR'), findsOneWidget);
+        expect(find.text('DUTY DURATION'), findsOneWidget);
+        expect(find.byIcon(Icons.history_rounded), findsOneWidget);
 
-      expect(tester.takeException(), isNull);
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     testWidgets('TrackingSessionHistoryPage renders overview totals and session list', (tester) async {
-      await tester.runAsync(() async {
-        await controller.bootstrap();
-      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        await tester.runAsync(() async {
+          await controller.bootstrap();
+        });
 
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: TrackingSessionHistoryPage(),
-        ),
-      );
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: TrackingSessionHistoryPage(),
+          ),
+        );
 
-      await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.byType(TrackingSessionHistoryPage), findsOneWidget);
-      expect(find.text('Session History'), findsOneWidget);
-      expect(find.text('FIELD TOTALS OVERVIEW'), findsOneWidget);
-      expect(find.text('DUTY SESSIONS'), findsOneWidget);
-      expect(find.text('All Days'), findsNothing);
-      expect(find.text('Today'), findsWidgets);
-      expect(find.text('Yesterday'), findsOneWidget);
-      expect(find.text('Pick Date'), findsOneWidget);
+        expect(find.byType(TrackingSessionHistoryPage), findsOneWidget);
+        expect(find.text('Session History'), findsOneWidget);
+        expect(find.text('FIELD TOTALS OVERVIEW'), findsOneWidget);
+        expect(find.text('DUTY SESSIONS'), findsOneWidget);
+        expect(find.text('All Days'), findsNothing);
+        expect(find.text('Today'), findsWidgets);
+        expect(find.text('Yesterday'), findsOneWidget);
+        expect(find.text('Pick Date'), findsOneWidget);
 
-      expect(tester.takeException(), isNull);
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     testWidgets('SessionRouteMapPage renders session route map, stats, and stops carousel', (tester) async {
-      await tester.runAsync(() async {
-        await controller.bootstrap();
-      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        await tester.runAsync(() async {
+          await controller.bootstrap();
+        });
 
-      final now = DateTime.now();
-      final sampleAttendance = AttendanceRecord(
-        id: 'att-test-1',
-        employeeId: 'emp-1',
-        sessionId: 'sess-test-1',
-        officeId: 'off-1',
-        checkInAt: now.subtract(const Duration(hours: 2)),
-        checkInLatitude: 12.9249,
-        checkInLongitude: 80.1000,
-        checkInAccuracy: 5,
-        checkInBattery: 90,
-        checkOutAt: now.subtract(const Duration(hours: 1)),
-        checkOutLatitude: 12.9300,
-        checkOutLongitude: 80.1100,
-        checkOutAccuracy: 5,
-        checkOutBattery: 85,
-        status: AttendanceStatus.completed,
-        totalDurationSeconds: 3600,
-        createdAt: now.subtract(const Duration(hours: 2)),
-      );
+        final now = DateTime.now();
+        final sampleAttendance = AttendanceRecord(
+          id: 'att-test-1',
+          employeeId: 'emp-1',
+          sessionId: 'sess-test-1',
+          officeId: 'off-1',
+          checkInAt: now.subtract(const Duration(hours: 2)),
+          checkInLatitude: 12.9249,
+          checkInLongitude: 80.1000,
+          checkInAccuracy: 5,
+          checkInBattery: 90,
+          checkOutAt: now.subtract(const Duration(hours: 1)),
+          checkOutLatitude: 12.9300,
+          checkOutLongitude: 80.1100,
+          checkOutAccuracy: 5,
+          checkOutBattery: 85,
+          status: AttendanceStatus.completed,
+          totalDurationSeconds: 3600,
+          createdAt: now.subtract(const Duration(hours: 2)),
+        );
 
-      final sampleSession = DaySessionSummary(
-        sessionIndex: 1,
-        attendance: sampleAttendance,
-        distanceMeters: 4500,
-        siteVisitCount: 1,
-        siteNames: const ['Casagrand Suncity'],
-        siteVisits: [
-          SiteAttendance(
-            id: 'site-att-1',
-            employeeId: 'emp-1',
-            sessionId: 'sess-test-1',
-            siteId: 'site-1',
-            siteName: 'Casagrand Suncity',
-            checkInAt: now.subtract(const Duration(minutes: 90)),
-            checkInLatitude: 12.9270,
-            checkInLongitude: 80.1050,
-            checkInAccuracy: 5,
-            checkInBattery: 88,
-            checkOutAt: now.subtract(const Duration(minutes: 70)),
-            checkOutLatitude: 12.9275,
-            checkOutLongitude: 80.1055,
-            status: SiteVisitStatus.completed,
-            durationSeconds: 1200,
+        final sampleSession = DaySessionSummary(
+          sessionIndex: 1,
+          attendance: sampleAttendance,
+          distanceMeters: 4500,
+          siteVisitCount: 1,
+          siteNames: const ['Casagrand Suncity'],
+          siteVisits: [
+            SiteAttendance(
+              id: 'site-att-1',
+              employeeId: 'emp-1',
+              sessionId: 'sess-test-1',
+              siteId: 'site-1',
+              siteName: 'Casagrand Suncity',
+              checkInAt: now.subtract(const Duration(minutes: 90)),
+              checkInLatitude: 12.9270,
+              checkInLongitude: 80.1050,
+              checkInAccuracy: 5,
+              checkInBattery: 88,
+              checkOutAt: now.subtract(const Duration(minutes: 70)),
+              checkOutLatitude: 12.9275,
+              checkOutLongitude: 80.1055,
+              status: SiteVisitStatus.completed,
+              durationSeconds: 1200,
+            ),
+          ],
+          stationaryEvents: [
+            StationaryEvent(
+              id: 'hold-1',
+              employeeId: 'emp-1',
+              sessionId: 'sess-test-1',
+              latitude: 12.9255,
+              longitude: 80.1010,
+              accuracy: 4,
+              status: StationaryStatus.completed,
+              startAt: now.subtract(const Duration(minutes: 105)),
+              endAt: now.subtract(const Duration(minutes: 95)),
+              durationSeconds: 600,
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SessionRouteMapPage(
+              sessionSummary: sampleSession,
+              sessionDate: now,
+            ),
           ),
-        ],
-        stationaryEvents: [
-          StationaryEvent(
-            id: 'hold-1',
-            employeeId: 'emp-1',
-            sessionId: 'sess-test-1',
-            latitude: 12.9255,
-            longitude: 80.1010,
-            accuracy: 4,
-            status: StationaryStatus.completed,
-            startAt: now.subtract(const Duration(minutes: 105)),
-            endAt: now.subtract(const Duration(minutes: 95)),
-            durationSeconds: 600,
-          ),
-        ],
-      );
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: SessionRouteMapPage(
-            sessionSummary: sampleSession,
-            sessionDate: now,
-          ),
-        ),
-      );
+        await tester.pump(const Duration(milliseconds: 100));
 
-      await tester.pump(const Duration(milliseconds: 100));
+        // Header
+        expect(find.text('SESSION #1 ROUTE'), findsOneWidget);
+        expect(find.text('COMPLETED'), findsOneWidget);
 
-      // Header
-      expect(find.text('SESSION #1 ROUTE'), findsOneWidget);
-      expect(find.text('COMPLETED'), findsOneWidget);
+        // Metric pills
+        expect(find.text('Duration'), findsOneWidget);
+        expect(find.text('Distance'), findsOneWidget);
+        expect(find.text('Sites'), findsOneWidget);
+        expect(find.text('Holds'), findsOneWidget);
 
-      // Metric pills
-      expect(find.text('Duration'), findsOneWidget);
-      expect(find.text('Distance'), findsOneWidget);
-      expect(find.text('Sites'), findsOneWidget);
-      expect(find.text('Holds'), findsOneWidget);
+        // Section title & stops
+        expect(find.textContaining('SESSION STOPS'), findsOneWidget);
+        expect(find.text('Clock In'), findsOneWidget);
+        expect(find.text('Clock Out'), findsOneWidget);
+        expect(find.text('Hold · 10m'), findsOneWidget);
+        expect(find.text('Site Clock In'), findsOneWidget);
 
-      // Section title & stops
-      expect(find.textContaining('SESSION STOPS'), findsOneWidget);
-      expect(find.text('Clock In'), findsOneWidget);
-      expect(find.text('Clock Out'), findsOneWidget);
-      expect(find.text('Hold · 10m'), findsOneWidget);
-      expect(find.text('Site Clock In'), findsOneWidget);
-
-      expect(tester.takeException(), isNull);
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     testWidgets('DashboardTrackingHeader location field shows permission enable prompt when not granted', (tester) async {
@@ -374,6 +389,59 @@ void main() {
 
         expect(find.text('Confirm Duty Check-In'), findsNothing);
         expect(controller.isCheckedIn, isFalse);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('tapping Check Out shows confirmation dialog with checked-in activity locked', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        await tester.runAsync(() async {
+          await controller.bootstrap();
+          await controller.officeCheckIn();
+        });
+
+        controller.position = const GeoPoint(12.9249, 80.1000);
+        controller.currentAddress =
+            'Casagrand Suncity, Vandalur – Kelambakkam Road, Chennai';
+        controller.accuracy = 5;
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: DashboardTrackingHeader(),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final checkOutBtn = find.text('Check Out');
+        expect(checkOutBtn, findsOneWidget);
+
+        // Tap Check Out
+        await tester.tap(checkOutBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        // Dialog appears with check-out title and locked checked-in activity card
+        expect(find.text('Confirm Duty Check-Out'), findsOneWidget);
+        expect(find.text('CHECKED-IN SITE & ACTIVITY'), findsOneWidget);
+        expect(find.text('CURRENT LOCATION'), findsOneWidget);
+        expect(find.text('Confirm & Check Out'), findsOneWidget);
+        expect(find.text('Cancel'), findsOneWidget);
+        // Ensure no dropdown selector is present during check out
+        expect(find.byIcon(Icons.arrow_drop_down_rounded), findsNothing);
+
+        // Tap Cancel
+        await tester.tap(find.text('Cancel'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text('Confirm Duty Check-Out'), findsNothing);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }

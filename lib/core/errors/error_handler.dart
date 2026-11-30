@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
@@ -47,7 +48,20 @@ class AppErrorHandler {
     final lower = rawString.toLowerCase();
 
     if (lower.contains('connection closed before full header') ||
-        lower.contains('connection error') ||
+        lower.contains('connection closed')) {
+      return UserFriendlyError(
+        title: defaultTitle ?? 'Server Temporarily Unavailable',
+        message:
+            'The server abruptly closed the connection while loading. Your internet connection is working, but the server is currently restarting or experiencing high traffic. Please tap Retry.',
+        technicalDetails: rawString,
+        icon: Icons.cloud_off_rounded,
+        iconColor: const Color(0xFFD97706),
+        iconBgColor: const Color(0xFFFEF3C7),
+        isConnectionError: true,
+      );
+    }
+
+    if (lower.contains('connection error') ||
         lower.contains('socketexception') ||
         lower.contains('failed host lookup') ||
         lower.contains('network is unreachable') ||
@@ -182,6 +196,23 @@ class AppErrorHandler {
         );
 
       case DioExceptionType.connectionError:
+        final rawDioMsg = '${err.message ?? ''} ${err.error ?? ''}'.toLowerCase();
+        final isServerClosed = rawDioMsg.contains('connection closed before full header') ||
+            rawDioMsg.contains('connection closed');
+
+        if (isServerClosed) {
+          return UserFriendlyError(
+            title: defaultTitle ?? 'Server Temporarily Unavailable',
+            message:
+                'The server closed the connection before completing the response. Your internet connection is working, but the server is busy or restarting. Please tap Retry.',
+            technicalDetails: technicalDetails,
+            icon: Icons.cloud_off_rounded,
+            iconColor: const Color(0xFFD97706),
+            iconBgColor: const Color(0xFFFEF3C7),
+            isConnectionError: true,
+          );
+        }
+
         return UserFriendlyError(
           title: defaultTitle ?? 'Unable to Connect',
           message:
@@ -195,7 +226,16 @@ class AppErrorHandler {
 
       case DioExceptionType.badResponse:
         final status = err.response?.statusCode;
-        final data = err.response?.data;
+        dynamic data = err.response?.data;
+
+        // If data is String (e.g. from plain text response or raw JSON body)
+        if (data is String && data.trim().startsWith('{')) {
+          try {
+            data = jsonDecode(data);
+          } catch (_) {}
+        }
+
+        final path = err.requestOptions.path;
 
         // Extract backend error message if available
         String? backendMsg;
@@ -226,11 +266,14 @@ class AppErrorHandler {
           }
         }
 
+        final apiSuffix = path.isNotEmpty ? '\n(API: $path)' : '';
+
         if (status == 401) {
           return UserFriendlyError(
             title: defaultTitle ?? 'Session Expired',
-            message: backendMsg ??
-                'Your session has expired. Please sign in again to continue.',
+            message: (backendMsg ??
+                'Your session has expired. Please sign in again to continue.') +
+                apiSuffix,
             technicalDetails: technicalDetails,
             icon: Icons.lock_outline_rounded,
             iconColor: const Color(0xFF2563EB),
@@ -240,9 +283,10 @@ class AppErrorHandler {
 
         if (status == 403) {
           return UserFriendlyError(
-            title: defaultTitle ?? 'Access Restricted',
-            message: backendMsg ??
-                'You do not have permission to view this section or perform this action.',
+            title: defaultTitle ?? 'Access Restricted (HTTP 403)',
+            message: (backendMsg ??
+                'You do not have permission to view this section or perform this action.') +
+                apiSuffix,
             technicalDetails: technicalDetails,
             icon: Icons.gpp_bad_outlined,
             iconColor: const Color(0xFFDC2626),
@@ -252,9 +296,10 @@ class AppErrorHandler {
 
         if (status == 404) {
           return UserFriendlyError(
-            title: defaultTitle ?? 'Not Found',
-            message: backendMsg ??
-                'The requested data or endpoint could not be found.',
+            title: defaultTitle ?? 'Not Found (HTTP 404)',
+            message: (backendMsg ??
+                'The requested data or endpoint could not be found.') +
+                apiSuffix,
             technicalDetails: technicalDetails,
             icon: Icons.search_off_rounded,
             iconColor: const Color(0xFF64748B),
@@ -262,11 +307,25 @@ class AppErrorHandler {
           );
         }
 
+        if (status == 409) {
+          return UserFriendlyError(
+            title: defaultTitle ?? 'Already Checked In',
+            message: (backendMsg ??
+                'You are already checked in or a conflicting session is active.') +
+                apiSuffix,
+            technicalDetails: technicalDetails,
+            icon: Icons.info_outline_rounded,
+            iconColor: const Color(0xFF2563EB),
+            iconBgColor: const Color(0xFFEFF6FF),
+          );
+        }
+
         if (status == 422) {
           return UserFriendlyError(
-            title: defaultTitle ?? 'Validation Notice',
-            message: backendMsg ??
-                'Some of the input data is invalid or missing. Please check and try again.',
+            title: defaultTitle ?? 'Distance / Validation Notice',
+            message: (backendMsg ??
+                'Some of the input data is invalid or location requirements were not met.') +
+                apiSuffix,
             technicalDetails: technicalDetails,
             icon: Icons.assignment_late_outlined,
             iconColor: const Color(0xFFEA580C),
@@ -278,7 +337,7 @@ class AppErrorHandler {
           return UserFriendlyError(
             title: defaultTitle ?? 'Server Temporarily Unavailable',
             message:
-                'Our servers are experiencing a temporary issue. Please try again shortly.',
+                'Our servers are experiencing a temporary issue. Please try again shortly.$apiSuffix',
             technicalDetails: technicalDetails,
             icon: Icons.cloud_off_rounded,
             iconColor: const Color(0xFFDC2626),
@@ -287,9 +346,10 @@ class AppErrorHandler {
         }
 
         return UserFriendlyError(
-          title: defaultTitle ?? 'Request Failed',
-          message: backendMsg ??
-              'The server returned an error (HTTP $status). Please try again.',
+          title: defaultTitle ?? 'Request Failed (HTTP $status)',
+          message: (backendMsg ??
+              'The server returned an error (HTTP $status). Please try again.') +
+              apiSuffix,
           technicalDetails: technicalDetails,
           icon: Icons.error_outline_rounded,
           iconColor: const Color(0xFFEF4444),

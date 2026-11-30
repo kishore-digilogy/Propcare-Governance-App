@@ -47,6 +47,7 @@ class _LoginPageState extends State<LoginPage> {
 
   void _submit() {
     if (_formKey.currentState?.validate() != true) return;
+    FocusScope.of(context).unfocus();
     final email = _emailCtrl.text.trim();
     context.read<AuthBloc>().add(
       LoginSubmitted(email: email, password: _passwordCtrl.text.trim()),
@@ -63,8 +64,12 @@ class _LoginPageState extends State<LoginPage> {
             await HiveStorage.saveRecentEmail(email);
           }
           if (context.mounted) {
-            _loadRecentEmails();
-            context.go(AppRoutes.dashboard);
+            FocusScope.of(context).unfocus();
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted) {
+                context.go(AppRoutes.dashboard);
+              }
+            });
           }
         } else if (state is AuthFailure) {
           ScaffoldMessenger.of(context).showSnackBar(

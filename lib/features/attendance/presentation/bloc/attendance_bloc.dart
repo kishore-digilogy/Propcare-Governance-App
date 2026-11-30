@@ -2,6 +2,10 @@ import 'dart:developer' as developer;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/services/location_service.dart';
+import '../../../../core/services/location_tracking_service.dart';
+import '../../../../core/storage/hive_storage.dart';
+import '../../../../core/storage/storage_keys.dart';
 import '../../data/datasources/attendance_remote_datasource.dart';
 import '../../data/models/site_activity_model.dart';
 import 'attendance_event.dart';
@@ -201,6 +205,26 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
       final actionMsg = isCheckin
           ? 'Checked in successfully'
           : 'Checked out successfully';
+
+      // ── Start / Stop Continuous Location Tracking ─────────────────────────
+      if (isCheckin) {
+        await LocationTrackingService.instance.startTracking(
+          activityId: event.activityId,
+          siteName: current.selectedSite?.siteName,
+          initialLocation: LocationResult(
+            latitude: event.latitude,
+            longitude: event.longitude,
+            accuracy: event.accuracy,
+            capturedAt: event.capturedAt,
+          ),
+        );
+        await HiveStorage.put(StorageKeys.isDutyCheckedIn, true);
+        await HiveStorage.put(StorageKeys.activeTrackingActivityId, event.activityId);
+      } else {
+        await LocationTrackingService.instance.stopTracking();
+        await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
+        await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
+      }
 
       emit(current.copyWith(
         submittingActivityId: () => null,

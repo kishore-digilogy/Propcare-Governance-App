@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:propcare_governance/core/models/meta_model.dart';
+import 'package:propcare_governance/core/services/location_service.dart';
 import 'package:propcare_governance/core/services/meta_service.dart';
 import 'package:propcare_governance/core/storage/hive_storage.dart';
 import 'package:propcare_governance/features/activities/data/datasources/activities_remote_datasource.dart';
@@ -134,6 +135,7 @@ class MockActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     String? note,
     List<dynamic>? answers,
     List<dynamic>? findings,
+    LocationResult? geo,
   }) async {
     return sampleActivityDetail.activity.copyWith(
       status: 'COMPLETED',
@@ -143,6 +145,30 @@ class MockActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
       completionNote: note,
     );
   }
+
+  @override
+  Future<bool> sendLocationPing({
+    required String activityId,
+    required double latitude,
+    required double longitude,
+    required double accuracy,
+    required String capturedAt,
+  }) async => true;
+
+  @override
+  Future<List<Map<String, dynamic>>> getLocationTrail(String activityId) async => [];
+
+  @override
+  Future<Map<String, dynamic>> getLocationTrailFull(String activityId) async => {};
+
+  @override
+  Future<List<Map<String, dynamic>>> getMyTracking({bool activeOnly = false}) async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> getLiveTracking({
+    bool activeOnly = true,
+    String? siteId,
+  }) async => [];
 
   @override
   Future<ActivityItemDetailModel> sendMomEmail({
@@ -240,6 +266,7 @@ class DelayActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     String? note,
     List<dynamic>? answers,
     List<dynamic>? findings,
+    LocationResult? geo,
   }) async {
     return sampleActivityDetail.activity.copyWith(
       status: 'COMPLETED',
@@ -249,6 +276,30 @@ class DelayActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
       completionNote: note,
     );
   }
+
+  @override
+  Future<bool> sendLocationPing({
+    required String activityId,
+    required double latitude,
+    required double longitude,
+    required double accuracy,
+    required String capturedAt,
+  }) async => true;
+
+  @override
+  Future<List<Map<String, dynamic>>> getLocationTrail(String activityId) async => [];
+
+  @override
+  Future<Map<String, dynamic>> getLocationTrailFull(String activityId) async => {};
+
+  @override
+  Future<List<Map<String, dynamic>>> getMyTracking({bool activeOnly = false}) async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> getLiveTracking({
+    bool activeOnly = true,
+    String? siteId,
+  }) async => [];
 
   @override
   Future<ActivityItemDetailModel> sendMomEmail({
@@ -361,11 +412,21 @@ void main() {
   );
 
   setUp(() {
+    LocationService.mockLocationProvider = () async => const LocationResult(
+          latitude: 12.9716,
+          longitude: 77.5946,
+          accuracy: 10.0,
+          capturedAt: '2026-11-27T10:00:00Z',
+        );
     MetaService.instance.setMockMeta(const MetaDataModel(
       users: [],
       sites: [MetaSiteModel(id: 'site_1', name: 'BPT')],
       units: [],
     ));
+  });
+
+  tearDown(() {
+    LocationService.mockLocationProvider = null;
   });
 
   group('Activities Models', () {

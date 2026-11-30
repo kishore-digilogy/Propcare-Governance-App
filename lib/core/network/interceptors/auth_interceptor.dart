@@ -23,7 +23,7 @@ class AuthInterceptor extends Interceptor {
     options.headers['X-PropCare-Request'] = '1';
 
     // 2. Mandatory origin header for CORS/CSRF validation
-    options.headers['Origin'] ??= AppConfig.appOrigin;
+    options.headers['Origin'] = AppConfig.appOrigin;
 
     // 3. Attach session cookie if present
     final sessionCookie = HiveStorage.sessionCookie;
@@ -45,7 +45,9 @@ class AuthInterceptor extends Interceptor {
 
     // 4. Attach Bearer token fallback if present
     final bearerToken = tokenProvider?.call() ?? HiveStorage.authToken;
-    if (bearerToken != null && bearerToken.isNotEmpty && options.headers['Authorization'] == null) {
+    if (bearerToken != null &&
+        bearerToken.isNotEmpty &&
+        options.headers['Authorization'] == null) {
       options.headers['Authorization'] = 'Bearer $bearerToken';
     }
 
@@ -75,8 +77,12 @@ class AuthInterceptor extends Interceptor {
         HiveStorage.saveCsrfToken(csrf);
         AppLogger.info('AuthInterceptor: Updated csrfToken.');
       }
-      if (data['user'] is Map<String, dynamic>) {
-        HiveStorage.saveUserProfile(data['user'] as Map<String, dynamic>);
+      final userMap = data['user'] is Map<String, dynamic>
+          ? data['user'] as Map<String, dynamic>
+          : (data['email'] != null || data['role'] != null ? data : null);
+      if (userMap != null) {
+        HiveStorage.saveUserProfile(userMap);
+        AppLogger.info('AuthInterceptor: Updated user profile.');
       }
     }
 

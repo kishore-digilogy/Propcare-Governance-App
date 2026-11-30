@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../data/models/activity_detail_model.dart';
 import '../bloc/activities_bloc.dart';
 import '../bloc/activities_event.dart';
+import '../../../../core/services/location_tracking_service.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 
 // ── Blue & White Brand Color System ──────────────────────────────────────────
@@ -344,6 +345,12 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                               // Stepper (Walk Around Checklist ────── MOM)
                               _buildStepper(act, isTablet),
                               const SizedBox(height: 18),
+
+                              // Site Visit Completed Banner
+                              if (act.isCompleted) ...[
+                                _buildVisitCompletedCard(act),
+                                const SizedBox(height: 16),
+                              ],
 
                               // Main Form Area
                               if (isDesktop) ...[
@@ -790,6 +797,87 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       ),
     );
   }
+
+  // ── Site Visit Completed Status Banner (shows completion from Map / API) ───
+  Widget _buildVisitCompletedCard(ActivityItemDetailModel act) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0FDF4),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFBBF7D0)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: const BoxDecoration(
+              color: Color(0xFFDCFCE7),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.check_circle_rounded,
+              color: Color(0xFF16A34A),
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      'Site Visit Completed via GPS',
+                      style: GoogleFonts.outfit(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF15803D),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDCFCE7),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'Verified via Map API',
+                        style: GoogleFonts.outfit(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF166534),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'This activity was marked complete with valid GPS site coordinates.${act.visitDate != null && act.visitDate!.isNotEmpty ? ' Visit Date: ${act.visitDate}.' : ''}${act.completionNote != null && act.completionNote!.isNotEmpty ? ' Note: "${act.completionNote}".' : ''}',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12.5,
+                    color: const Color(0xFF166534),
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ── Stepper matching Image 1 & 2 ──────────────────────────────────────────
   Widget _buildStepper(ActivityItemDetailModel act, bool isTablet) {
     final step1Done = act.isCompleted;
@@ -4063,25 +4151,88 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           const SizedBox(width: 8),
           Expanded(
             flex: 5,
-            child: value == 'See Attendance'
-                ? InkWell(
-                    onTap: () {
-                      AppSnackBar.info(
-                        context,
-                        message: 'Attendance is under progress',
+            child: label == 'Attendance'
+                ? StreamBuilder<LocationTrackingStatus>(
+                    stream: LocationTrackingService.instance.statusStream,
+                    initialData: LocationTrackingService.instance.currentStatus,
+                    builder: (context, snapshot) {
+                      final status = snapshot.data;
+                      final isThisTracking = status != null &&
+                          status.isTracking &&
+                          status.activityId == widget.activityDetail.activity.id;
+
+                      if (isThisTracking) {
+                        final isOnHold = status.isOnHold;
+                        return Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isOnHold
+                                    ? const Color(0xFFFEF3C7)
+                                    : const Color(0xFFDCFCE7),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isOnHold
+                                      ? const Color(0xFFFDE68A)
+                                      : const Color(0xFF86EFAC),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: isOnHold
+                                          ? const Color(0xFFD97706)
+                                          : const Color(0xFF16A34A),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    isOnHold ? 'On Hold' : 'Tracking (5m)',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: isOnHold
+                                          ? const Color(0xFF92400E)
+                                          : const Color(0xFF166534),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      }
+
+                      return InkWell(
+                        onTap: () {
+                          AppSnackBar.info(
+                            context,
+                            message: 'Attendance is under progress',
+                          );
+                        },
+                        child: Text(
+                          value,
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.outfit(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: _kPrimary,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
                       );
                     },
-                    child: Text(
-                      value,
-                      textAlign: TextAlign.end,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.outfit(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: _kPrimary,
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
                   )
                 : Text(
                     value,

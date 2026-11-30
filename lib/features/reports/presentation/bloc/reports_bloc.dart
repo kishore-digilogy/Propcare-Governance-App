@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/services/meta_service.dart';
+import '../../../../core/errors/error_handler.dart';
 import '../../data/datasources/reports_remote_datasource.dart';
 import 'reports_event.dart';
 import 'reports_state.dart';
@@ -173,10 +174,11 @@ class ReportsBloc extends Bloc<ReportsEvent, ReportsState> {
     } catch (e) {
       if (state is ReportsLoaded) {
         final latest = state as ReportsLoaded;
+        final parsed = AppErrorHandler.parse(e);
         emit(latest.copyWith(
           isRunningReport: false,
           runningExportKind: () => null,
-          downloadError: () => 'Failed to export CSV: $e',
+          downloadError: () => parsed.message,
         ));
       }
     }

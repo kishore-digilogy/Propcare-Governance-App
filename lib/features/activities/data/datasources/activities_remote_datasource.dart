@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../../../../core/network/dio_client.dart';
@@ -79,6 +80,8 @@ abstract class ActivitiesRemoteDataSource {
   });
 
   Future<List<Map<String, dynamic>>> getLocationTrail(String activityId);
+
+  Future<Map<String, dynamic>> getLocationTrailFull(String activityId);
 
   Future<List<Map<String, dynamic>>> getMyTracking({bool activeOnly = false});
 
@@ -273,33 +276,48 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     LocationResult? geo,
   }) async {
     final path = '/activities/$activityId/complete';
-    final userNote = (note != null && note.trim().isNotEmpty) ? note.trim() : '';
-    final formattedNote =
-        'Visit date: $visitDate\nClient met: ${clientMet ? "Yes" : "No"}\nNote: $userNote\nMOM required';
+    final userNote = (note != null && note.trim().isNotEmpty) ? note.trim() : 'Completed via App';
 
     final payload = <String, dynamic>{
       'answers': answers ?? <dynamic>[],
       'visitDate': visitDate,
-      'note': formattedNote,
-      'findings': findings ?? <dynamic>[],
+      'note': userNote,
     };
+    if (findings != null && findings.isNotEmpty) {
+      payload['findings'] = findings;
+    }
 
     if (geo != null) {
       payload['geo'] = geo.toJson();
     }
 
-    final response = await _dio.post(path, data: payload);
+    try {
+      final response = await _dio.post(path, data: payload);
 
-    if (response.statusCode == 200 || response.statusCode == 201) {
-      final data = response.data;
-      if (data is Map && data['activity'] is Map) {
-        return ActivityItemDetailModel.fromJson(Map<String, dynamic>.from(data['activity'] as Map));
-      } else if (data is Map) {
-        return ActivityItemDetailModel.fromJson(Map<String, dynamic>.from(data));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = response.data;
+        if (data is Map && data['activity'] is Map) {
+          return ActivityItemDetailModel.fromJson(Map<String, dynamic>.from(data['activity'] as Map));
+        } else if (data is Map) {
+          return ActivityItemDetailModel.fromJson(Map<String, dynamic>.from(data));
+        }
+        throw Exception('Invalid response format for activity complete');
+      } else {
+        throw Exception('Failed to complete activity (HTTP ${response.statusCode})');
       }
-      throw Exception('Invalid response format for activity complete');
-    } else {
-      throw Exception('Failed to complete activity (HTTP ${response.statusCode})');
+    } on DioException catch (e) {
+      dynamic respData = e.response?.data;
+      if (respData is String && respData.trim().startsWith('{')) {
+        try {
+          respData = jsonDecode(respData);
+        } catch (_) {}
+      }
+      final msg = respData is Map && respData['error'] != null
+          ? respData['error'].toString()
+          : (respData is Map && respData['message'] != null
+              ? respData['message'].toString()
+              : (e.message ?? 'Failed to complete site visit'));
+      throw Exception('$msg\n(API: /api/activities/$activityId/complete)');
     }
   }
 
@@ -416,12 +434,17 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     required String capturedAt,
   }) async {
     final path = '/activities/$activityId/location-pings';
+    final freshCapturedAt = (capturedAt.isNotEmpty &&
+            DateTime.tryParse(capturedAt) != null &&
+            DateTime.now().toUtc().difference(DateTime.parse(capturedAt).toUtc()).inMinutes.abs() < 2)
+        ? capturedAt
+        : DateTime.now().toUtc().toIso8601String();
     final payload = {
       'geo': {
         'latitude': latitude,
         'longitude': longitude,
         'accuracy': accuracy,
-        'capturedAt': capturedAt,
+        'capturedAt': freshCapturedAt,
       },
     };
     final response = await _dio.post(path, data: payload);
@@ -440,8 +463,22 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
       return List<Map<String, dynamic>>.from(
         (response.data['trail'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
       );
+    } else if (response.data is Map && response.data['items'] is List) {
+      return List<Map<String, dynamic>>.from(
+        (response.data['items'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
+      );
     }
     return [];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getLocationTrailFull(String activityId) async {
+    final path = '/activities/$activityId/location-trail';
+    final response = await _dio.get(path);
+    if (response.data is Map) {
+      return Map<String, dynamic>.from(response.data as Map);
+    }
+    return {};
   }
 
   @override
@@ -455,10 +492,23 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
       return List<Map<String, dynamic>>.from(
         (response.data as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
       );
-    } else if (response.data is Map && response.data['sessions'] is List) {
-      return List<Map<String, dynamic>>.from(
-        (response.data['sessions'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
-      );
+    } else if (response.data is Map) {
+      final map = Map<String, dynamic>.from(response.data as Map);
+      if (map['items'] is List) {
+        return List<Map<String, dynamic>>.from(
+          (map['items'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
+        );
+      } else if (map['sessions'] is List) {
+        return List<Map<String, dynamic>>.from(
+          (map['sessions'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
+        );
+      } else if (map.containsKey('activity') ||
+          map.containsKey('tracking') ||
+          map.containsKey('status') ||
+          map.containsKey('active') ||
+          map.containsKey('type')) {
+        return [map];
+      }
     }
     return [];
   }

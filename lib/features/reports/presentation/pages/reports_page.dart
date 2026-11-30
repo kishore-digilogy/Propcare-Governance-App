@@ -7,6 +7,7 @@ import '../../../../core/services/meta_service.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/widgets/custom_dropdown_button2.dart';
 import '../../../../core/widgets/app_shimmer.dart';
+import '../../../../core/widgets/app_snack_bar.dart';
 import '../../data/datasources/reports_remote_datasource.dart';
 import '../../data/models/report_catalog_model.dart';
 import '../bloc/reports_bloc.dart';
@@ -141,14 +142,10 @@ class _ReportsViewState extends State<_ReportsView>
           listener: (context, state) {
             if (state is ReportsLoaded) {
               if (state.downloadError != null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      state.downloadError!,
-                      style: GoogleFonts.outfit(),
-                    ),
-                    backgroundColor: Colors.redAccent,
-                  ),
+                AppSnackBar.error(
+                  context,
+                  title: 'Export Failed',
+                  message: state.downloadError!,
                 );
               } else if (state.downloadedCsvContent != null) {
                 final content = state.downloadedCsvContent!;

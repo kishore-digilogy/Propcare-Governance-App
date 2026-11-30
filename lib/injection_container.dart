@@ -2,6 +2,7 @@ import 'package:get_it/get_it.dart';
 
 import 'core/network/dio_client.dart';
 import 'core/network/network_info.dart';
+import 'core/services/location_tracking_service.dart';
 import 'core/storage/hive_storage.dart';
 import 'features/auth/data/datasources/auth_remote_datasource.dart';
 import 'features/auth/data/repositories/auth_repository_impl.dart';
@@ -22,6 +23,9 @@ final sl = GetIt.instance;
 Future<void> initDependencies() async {
   // ── Storage ────────────────────────────────────────────────────────────────
   await HiveStorage.init();
+
+  // ── Location Tracking Service (resumes active tracking if checked in) ─────
+  await LocationTrackingService.instance.init();
 
   // ── Network ────────────────────────────────────────────────────────────────
   sl.registerLazySingleton(() => DioClient.instance);

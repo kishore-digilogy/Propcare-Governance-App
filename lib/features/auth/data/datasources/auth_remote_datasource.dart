@@ -5,7 +5,11 @@ import '../models/user_model.dart';
 
 /// Remote data source for authentication.
 abstract class AuthRemoteDataSource {
-  Future<UserModel> login({required String email, required String password});
+  Future<UserModel> login({
+    required String email,
+    required String password,
+    bool rememberMe = true,
+  });
   Future<void> logout();
 }
 
@@ -18,11 +22,16 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   Future<UserModel> login({
     required String email,
     required String password,
+    bool rememberMe = true,
   }) async {
     try {
       final response = await dio.post(
         '/auth/login',
-        data: {'email': email, 'password': password},
+        data: {
+          'email': email,
+          'password': password,
+          'rememberMe': rememberMe,
+        },
       );
 
       // Extract pc_session from Set-Cookie headers

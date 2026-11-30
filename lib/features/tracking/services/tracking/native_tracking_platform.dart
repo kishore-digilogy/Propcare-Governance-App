@@ -24,6 +24,47 @@ class NativeTrackingPlatform implements TrackingPlatform {
   static const MethodChannel _channel = MethodChannel('propcare/tracking');
   static const EventChannel _eventChannel = EventChannel('propcare/tracking_events');
 
+  /// Notifies native background service whether the app is in foreground.
+  static Future<bool> setAppForeground(bool isForeground) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('setAppInForeground', {
+        'isForeground': isForeground,
+      });
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Updates native configuration (e.g. activity ID, auth tokens, base URL, lastPingAt)
+  /// so that the native foreground service can send location pings directly in background.
+  static Future<bool> syncNativeConfig({
+    String? activityId,
+    String? baseUrl,
+    String? sessionCookie,
+    String? csrfToken,
+    String? authToken,
+    String? origin,
+    int? lastPingAtMs,
+    bool? isAppInForeground,
+  }) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('updateConfig', {
+        if (activityId != null) 'activityId': activityId,
+        if (baseUrl != null) 'baseUrl': baseUrl,
+        if (sessionCookie != null) 'sessionCookie': sessionCookie,
+        if (csrfToken != null) 'csrfToken': csrfToken,
+        if (authToken != null) 'authToken': authToken,
+        if (origin != null) 'origin': origin,
+        if (lastPingAtMs != null) 'lastPingAt': lastPingAtMs,
+        if (isAppInForeground != null) 'isAppInForeground': isAppInForeground,
+      });
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   final StreamController<Map<String, dynamic>> _events = StreamController.broadcast();
   StreamSubscription<dynamic>? _subscription;
 

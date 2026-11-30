@@ -42,12 +42,16 @@ class DashboardLoaded extends DashboardState {
   final String? selectedZoneId;
   final String? selectedClusterId;
   final String? selectedRole;
+  final String? categoryError;
+  final bool isOverviewRestricted;
 
   const DashboardLoaded(
     this.data, {
     this.selectedZoneId,
     this.selectedClusterId,
     this.selectedRole,
+    this.categoryError,
+    this.isOverviewRestricted = false,
   });
 
   @override
@@ -56,6 +60,8 @@ class DashboardLoaded extends DashboardState {
         selectedZoneId,
         selectedClusterId,
         selectedRole,
+        categoryError,
+        isOverviewRestricted,
       ];
 }
 

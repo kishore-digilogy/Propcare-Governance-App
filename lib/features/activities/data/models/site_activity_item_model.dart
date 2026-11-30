@@ -95,6 +95,9 @@ class SiteActivityItemModel extends Equatable {
   final String frequencyLabel;
   final String priority;
   final String statusLabel;
+  final String? completedAt;
+  final String? completedById;
+  final String? visitDate;
 
   const SiteActivityItemModel({
     required this.id,
@@ -118,9 +121,84 @@ class SiteActivityItemModel extends Equatable {
     required this.frequencyLabel,
     required this.priority,
     required this.statusLabel,
+    this.completedAt,
+    this.completedById,
+    this.visitDate,
   });
 
+  bool get isCompleted =>
+      completedAt != null ||
+      completedById != null ||
+      status == 'COMPLETED' ||
+      status == 'CLOSED' ||
+      status == 'DONE' ||
+      statusLabel.toUpperCase() == 'COMPLETED';
+
+  SiteActivityItemModel copyWith({
+    String? id,
+    String? siteId,
+    String? role,
+    String? kind,
+    String? title,
+    String? assignedToId,
+    String? assignedToName,
+    String? scheduledDate,
+    String? dueDate,
+    String? status,
+    String? clientType,
+    String? code,
+    String? siteName,
+    String? siteCity,
+    String? zoneName,
+    String? clusterName,
+    String? functionLabel,
+    String? roleLabel,
+    String? frequencyLabel,
+    String? priority,
+    String? statusLabel,
+    String? completedAt,
+    String? completedById,
+    String? visitDate,
+  }) {
+    return SiteActivityItemModel(
+      id: id ?? this.id,
+      siteId: siteId ?? this.siteId,
+      role: role ?? this.role,
+      kind: kind ?? this.kind,
+      title: title ?? this.title,
+      assignedToId: assignedToId ?? this.assignedToId,
+      assignedToName: assignedToName ?? this.assignedToName,
+      scheduledDate: scheduledDate ?? this.scheduledDate,
+      dueDate: dueDate ?? this.dueDate,
+      status: status ?? this.status,
+      clientType: clientType ?? this.clientType,
+      code: code ?? this.code,
+      siteName: siteName ?? this.siteName,
+      siteCity: siteCity ?? this.siteCity,
+      zoneName: zoneName ?? this.zoneName,
+      clusterName: clusterName ?? this.clusterName,
+      functionLabel: functionLabel ?? this.functionLabel,
+      roleLabel: roleLabel ?? this.roleLabel,
+      frequencyLabel: frequencyLabel ?? this.frequencyLabel,
+      priority: priority ?? this.priority,
+      statusLabel: statusLabel ?? this.statusLabel,
+      completedAt: completedAt ?? this.completedAt,
+      completedById: completedById ?? this.completedById,
+      visitDate: visitDate ?? this.visitDate,
+    );
+  }
+
   factory SiteActivityItemModel.fromJson(Map<String, dynamic> json) {
+    final statusStr = json['status']?.toString().toUpperCase() ?? 'OPEN';
+    final completedAtStr = json['completedAt']?.toString();
+    final completedByIdStr = json['completedById']?.toString();
+    final visitDateStr = json['visitDate']?.toString();
+    final isDone = completedAtStr != null ||
+        completedByIdStr != null ||
+        statusStr == 'COMPLETED' ||
+        statusStr == 'CLOSED' ||
+        statusStr == 'DONE';
+
     return SiteActivityItemModel(
       id: json['id']?.toString() ?? '',
       siteId: json['siteId']?.toString() ?? '',
@@ -131,7 +209,7 @@ class SiteActivityItemModel extends Equatable {
       assignedToName: json['assignedToName']?.toString(),
       scheduledDate: json['scheduledDate']?.toString(),
       dueDate: json['dueDate']?.toString(),
-      status: json['status']?.toString().toUpperCase() ?? 'OPEN',
+      status: isDone ? 'COMPLETED' : statusStr,
       clientType: json['clientType']?.toString().toUpperCase() ?? 'A',
       code: json['code']?.toString() ?? '',
       siteName: json['siteName']?.toString() ?? '',
@@ -146,7 +224,10 @@ class SiteActivityItemModel extends Equatable {
               : (json['role']?.toString() ?? '')),
       frequencyLabel: json['frequencyLabel']?.toString() ?? 'Quarterly',
       priority: json['priority']?.toString() ?? 'Medium',
-      statusLabel: json['statusLabel']?.toString() ?? 'Scheduled',
+      statusLabel: isDone ? 'Completed' : (json['statusLabel']?.toString() ?? 'Scheduled'),
+      completedAt: completedAtStr,
+      completedById: completedByIdStr,
+      visitDate: visitDateStr,
     );
   }
 
@@ -164,7 +245,7 @@ class SiteActivityItemModel extends Equatable {
   }
 
   @override
-  List<Object?> get props => [id, siteId, title, scheduledDate, status, role, zoneName];
+  List<Object?> get props => [id, siteId, title, scheduledDate, status, role, zoneName, completedAt, completedById];
 }
 
 class BelowRoleItemModel extends Equatable {

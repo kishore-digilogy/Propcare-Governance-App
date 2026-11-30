@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/services/location_service.dart';
+import '../../../../core/services/location_tracking_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../../../core/widgets/app_error_view.dart';
@@ -20,27 +21,35 @@ const _kBg = Colors.white;
 
 class AttendancePage extends StatelessWidget {
   final AttendanceBloc? bloc;
-  const AttendancePage({super.key, this.bloc});
+  final VoidCallback? onBack;
+
+  const AttendancePage({
+    super.key,
+    this.bloc,
+    this.onBack,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (bloc != null) {
       return BlocProvider.value(
         value: bloc!,
-        child: const _AttendanceView(),
+        child: _AttendanceView(onBack: onBack),
       );
     }
     return BlocProvider(
       create: (_) => AttendanceBloc(
         dataSource: AttendanceRemoteDataSourceImpl(),
       )..add(const LoadAttendance()),
-      child: const _AttendanceView(),
+      child: _AttendanceView(onBack: onBack),
     );
   }
 }
 
 class _AttendanceView extends StatefulWidget {
-  const _AttendanceView();
+  final VoidCallback? onBack;
+
+  const _AttendanceView({this.onBack});
 
   @override
   State<_AttendanceView> createState() => _AttendanceViewState();
@@ -97,34 +106,44 @@ class _AttendanceViewState extends State<_AttendanceView> {
             }
           },
           builder: (context, state) {
+            final Widget child;
             if (state is AttendanceLoading || state is AttendanceInitial) {
-              return const ShimmerListLoading();
-            }
-
-            if (state is AttendanceError) {
-              return _ErrorView(
+              child = const ShimmerListLoading();
+            } else if (state is AttendanceError) {
+              child = _ErrorView(
                 message: state.message,
                 onRetry: () =>
                     context.read<AttendanceBloc>().add(const LoadAttendance()),
               );
-            }
-
-            if (state is AttendanceLoaded) {
+            } else if (state is AttendanceLoaded) {
               if (state.selectedSite != null) {
-                return _SiteActivitiesDetailView(
+                child = _SiteActivitiesDetailView(
                   key: ValueKey('site_${state.selectedSite!.siteId}'),
                   state: state,
                   searchController: _activitySearchController,
                 );
+              } else {
+                child = _SitesListView(
+                  key: const ValueKey('sites_list'),
+                  state: state,
+                  searchController: _siteSearchController,
+                  onBack: widget.onBack,
+                );
               }
-              return _SitesListView(
-                key: const ValueKey('sites_list'),
-                state: state,
-                searchController: _siteSearchController,
-              );
+            } else {
+              child = const SizedBox.shrink();
             }
 
-            return const SizedBox.shrink();
+            return PopScope(
+              canPop: state is! AttendanceLoaded || state.selectedSite == null,
+              onPopInvokedWithResult: (didPop, result) {
+                if (didPop) return;
+                if (state is AttendanceLoaded && state.selectedSite != null) {
+                  context.read<AttendanceBloc>().add(const BackToSitesList());
+                }
+              },
+              child: child,
+            );
           },
         ),
       ),
@@ -139,11 +158,13 @@ class _AttendanceViewState extends State<_AttendanceView> {
 class _SitesListView extends StatelessWidget {
   final AttendanceLoaded state;
   final TextEditingController searchController;
+  final VoidCallback? onBack;
 
   const _SitesListView({
     super.key,
     required this.state,
     required this.searchController,
+    this.onBack,
   });
 
   @override
@@ -157,15 +178,59 @@ class _SitesListView extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
-          // ── Screen Header ──────────────────────────────────────────────────
-          Text(
-            'Attendance',
-            style: GoogleFonts.outfit(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: AppColors.secondary,
-              letterSpacing: -0.3,
-            ),
+          // ── Screen Header with Back Button ─────────────────────────────────
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              InkWell(
+                onTap: () {
+                  if (onBack != null) {
+                    onBack!();
+                  } else {
+                    Navigator.of(context).maybePop();
+                  }
+                },
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: _kBorder),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.03),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.arrow_back_rounded,
+                    size: 20,
+                    color: AppColors.secondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Attendance',
+                      style: GoogleFonts.outfit(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.secondary,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 4),
           Text(
@@ -1075,38 +1140,70 @@ class _ActivityVisitCard extends StatelessWidget {
                     ),
                   )
                 else if (isOnSite)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFFDE68A)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFD97706),
-                            shape: BoxShape.circle,
+                  StreamBuilder<LocationTrackingStatus>(
+                    stream: LocationTrackingService.instance.statusStream,
+                    initialData: LocationTrackingService.instance.currentStatus,
+                    builder: (context, snapshot) {
+                      final status = snapshot.data;
+                      final isThisTracking = status != null &&
+                          status.isTracking &&
+                          status.activityId == activity.id;
+                      final isOnHold = isThisTracking && status.isOnHold;
+
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isOnHold
+                              ? const Color(0xFFFEF3C7)
+                              : (isThisTracking
+                                  ? const Color(0xFFDCFCE7)
+                                  : const Color(0xFFFEF3C7)),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: isOnHold
+                                ? const Color(0xFFFDE68A)
+                                : (isThisTracking
+                                    ? const Color(0xFF86EFAC)
+                                    : const Color(0xFFFDE68A)),
                           ),
                         ),
-                        const SizedBox(width: 5),
-                        Text(
-                          'On Site',
-                          style: GoogleFonts.outfit(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFFD97706),
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: isOnHold
+                                    ? const Color(0xFFD97706)
+                                    : (isThisTracking
+                                        ? const Color(0xFF16A34A)
+                                        : const Color(0xFFD97706)),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              isThisTracking
+                                  ? (isOnHold ? 'On Hold · Stationary' : 'Tracking 5m')
+                                  : 'On Site',
+                              style: GoogleFonts.outfit(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: isOnHold
+                                    ? const Color(0xFF92400E)
+                                    : (isThisTracking
+                                        ? const Color(0xFF166534)
+                                        : const Color(0xFFD97706)),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      );
+                    },
                   )
                 else
                   Container(

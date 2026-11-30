@@ -11,6 +11,12 @@ class TrackingConfig {
     this.distanceFilterMeters = AppConfig.distanceFilterMeters,
     this.stationaryRadiusMeters = AppConfig.stationaryRadiusMeters,
     this.stationarySeconds = 300,
+    this.activityId,
+    this.baseUrl,
+    this.sessionCookie,
+    this.csrfToken,
+    this.authToken,
+    this.origin,
   });
 
   final String sessionId;
@@ -20,6 +26,12 @@ class TrackingConfig {
   final double distanceFilterMeters;
   final double stationaryRadiusMeters;
   final int stationarySeconds;
+  final String? activityId;
+  final String? baseUrl;
+  final String? sessionCookie;
+  final String? csrfToken;
+  final String? authToken;
+  final String? origin;
 
   Map<String, Object?> toMap() => {
         'sessionId': sessionId,
@@ -29,6 +41,12 @@ class TrackingConfig {
         'distanceFilterMeters': distanceFilterMeters,
         'stationaryRadiusMeters': stationaryRadiusMeters,
         'stationarySeconds': stationarySeconds,
+        if (activityId != null) 'activityId': activityId,
+        if (baseUrl != null) 'baseUrl': baseUrl,
+        if (sessionCookie != null) 'sessionCookie': sessionCookie,
+        if (csrfToken != null) 'csrfToken': csrfToken,
+        if (authToken != null) 'authToken': authToken,
+        if (origin != null) 'origin': origin,
       };
 }
 

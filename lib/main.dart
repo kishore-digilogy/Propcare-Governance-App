@@ -16,9 +16,6 @@ Future<void> main() async {
   // Initialise DI + Hive
   await di.initDependencies();
 
-  // Remove native splash — our animated splash page takes over
-  FlutterNativeSplash.remove();
-
   runApp(const PropCareApp());
 }
 

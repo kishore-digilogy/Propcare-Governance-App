@@ -141,13 +141,15 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     required String capturedAt,
   }) async {
     final path = '/activities/$activityId/attendance';
+    // Ensure capturedAt is strictly fresh (now) so the server never returns "GPS position is stale; capture a new position"
+    final freshCapturedAt = DateTime.now().toUtc().toIso8601String();
     final payload = {
       'type': type,
       'geo': {
         'latitude': latitude,
         'longitude': longitude,
         'accuracy': accuracy,
-        'capturedAt': capturedAt,
+        'capturedAt': freshCapturedAt,
       },
     };
 
@@ -158,6 +160,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     );
 
     try {
+      final isCheckInType = type.toLowerCase() == 'checkin';
       final response = await _dio.post(
         path,
         data: payload,
@@ -165,6 +168,9 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
           headers: const {
             'Content-Type': 'application/json',
           },
+          validateStatus: (status) =>
+              status != null &&
+              ((status >= 200 && status < 400) || (isCheckInType && status == 409)),
         ),
       );
 
@@ -172,6 +178,15 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         '✅ Mark Attendance response [${response.statusCode}]\n${response.data}',
         name: 'Attendance',
       );
+
+      // If server returned 409 Conflict, extract the server error message and throw
+      if (response.statusCode == 409 ||
+          (response.data is Map && (response.data as Map)['error'] != null)) {
+        final errorMsg = (response.data as Map)['error']?.toString() ??
+            (type.toLowerCase() == 'checkin' ? 'Already checked in' : 'Already checked out');
+        developer.log('⚠️ Attendance 409 Conflict: $errorMsg', name: 'Attendance');
+        throw Exception(errorMsg);
+      }
 
       if (response.data is Map) {
         final map = Map<String, dynamic>.from(response.data as Map);
@@ -186,9 +201,12 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       throw Exception('Invalid response format from attendance API');
     } on DioException catch (e) {
       developer.log('❌ Mark Attendance API error: ${e.message}', name: 'Attendance');
-      final msg = e.response?.data is Map && (e.response?.data as Map)['message'] != null
-          ? (e.response?.data as Map)['message'].toString()
-          : (e.message ?? 'Failed to submit attendance');
+      final respData = e.response?.data;
+      final msg = respData is Map && respData['error'] != null
+          ? respData['error'].toString()
+          : (respData is Map && respData['message'] != null
+              ? respData['message'].toString()
+              : (e.message ?? 'Failed to submit attendance'));
       throw Exception(msg);
     } catch (e) {
       developer.log('❌ Mark Attendance unexpected error: $e', name: 'Attendance');

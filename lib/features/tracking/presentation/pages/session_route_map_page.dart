@@ -1,13 +1,21 @@
+import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../../core/services/location_tracking_service.dart';
+import '../../../../core/storage/hive_storage.dart';
+import '../../../../core/storage/storage_keys.dart';
 import '../../../../injection_container.dart';
+import '../../../activities/data/datasources/activities_remote_datasource.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/geo.dart';
 import '../../core/widgets/geo_address_text.dart';
 import '../../core/widgets/google_route_map.dart';
 import '../../data/models/attendance.dart';
 import '../../data/models/day_story.dart';
+import '../../data/models/site_attendance.dart';
 import '../../data/models/tracking.dart';
 import '../../services/geo_address_service.dart';
 import '../../services/tracking_controller.dart';
@@ -15,14 +23,37 @@ import '../../services/tracking_controller.dart';
 /// Full-screen visual Route Map page for a single duty session.
 /// Displays clear tracking polyline, distinct markers for Clock In, Clock Out,
 /// Holds, Sites, and Current Location, plus an interactive step inspector.
+/// Supports both local session summary and live Server Route Trail (/api/activities/{id}/location-trail).
 class SessionRouteMapPage extends StatefulWidget {
-  final DaySessionSummary sessionSummary;
-  final DateTime sessionDate;
+  final DaySessionSummary? sessionSummary;
+  final DateTime? sessionDate;
+  final String? activityId;
+  final String? activityTitle;
+  final String? siteName;
+  final String? siteCode;
+  final double? siteLatitude;
+  final double? siteLongitude;
+  final double? siteGeoRadiusMeters;
+  final String? activityStatus;
+  final Map<String, dynamic>? serverTracking;
+  final Map<String, dynamic>? trailData;
+  final Map<String, dynamic>? sessionData;
 
   const SessionRouteMapPage({
     super.key,
-    required this.sessionSummary,
-    required this.sessionDate,
+    this.sessionSummary,
+    this.sessionDate,
+    this.activityId,
+    this.activityTitle,
+    this.siteName,
+    this.siteCode,
+    this.siteLatitude,
+    this.siteLongitude,
+    this.siteGeoRadiusMeters,
+    this.activityStatus,
+    this.serverTracking,
+    this.trailData,
+    this.sessionData,
   });
 
   @override
@@ -34,7 +65,11 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
   GoogleMapController? _mapController;
 
   bool _isLoadingLocations = true;
+  bool _isServerRoute = false;
+  int _serverPingCount = 0;
   List<LocationRecord> _sessionLocations = [];
+  List<Map<String, dynamic>> _serverTrailItems = [];
+  Map<String, dynamic>? _rawTrailData;
   MapType _mapType = MapType.normal;
   int _selectedStepIndex = 0;
 
@@ -42,22 +77,312 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
   void initState() {
     super.initState();
     _controller = sl<AppController>();
+    if (widget.trailData != null) {
+      _rawTrailData = widget.trailData;
+      if (widget.trailData!['items'] is List) {
+        _serverTrailItems = List<Map<String, dynamic>>.from(
+          (widget.trailData!['items'] as List).whereType<Map>(),
+        );
+      }
+    }
     _loadSessionRoute();
   }
 
-  Future<void> _loadSessionRoute() async {
-    try {
-      final locs = await _controller.locationsForSession(
-        widget.sessionSummary.attendance.sessionId,
-      );
-      if (mounted) {
-        setState(() {
-          _sessionLocations = locs;
-          _isLoadingLocations = false;
-        });
-        _precacheAddresses();
+  double? _extractDouble(Map map, List<String> keys) {
+    for (final key in keys) {
+      final v = map[key];
+      if (v is num) return v.toDouble();
+      if (v is String) {
+        final parsed = double.tryParse(v);
+        if (parsed != null) return parsed;
       }
-    } catch (_) {
+    }
+    return null;
+  }
+
+  double _calculateTrailDistance(List<LocationRecord> records) {
+    if (records.length < 2) return 0.0;
+    double total = 0.0;
+    for (var i = 0; i < records.length - 1; i++) {
+      total += Geolocator.distanceBetween(
+        records[i].latitude,
+        records[i].longitude,
+        records[i + 1].latitude,
+        records[i + 1].longitude,
+      );
+    }
+    return total;
+  }
+
+  List<SessionStep> _buildStepsFromServerTrail(List<Map<String, dynamic>> items) {
+    final sorted = [...items]..sort((a, b) {
+      final tA = a['capturedAt'] ?? a['createdAt'] ?? '';
+      final tB = b['capturedAt'] ?? b['createdAt'] ?? '';
+      return tA.toString().compareTo(tB.toString());
+    });
+
+    final steps = <SessionStep>[];
+    for (var i = 0; i < sorted.length; i++) {
+      final it = sorted[i];
+      final prev = i > 0 ? sorted[i - 1] : null;
+
+      final lat = (it['latitude'] as num?)?.toDouble() ?? 0.0;
+      final lng = (it['longitude'] as num?)?.toDouble() ?? 0.0;
+      final acc = (it['accuracy'] as num?)?.toDouble() ?? 10.0;
+      final timeStr = it['capturedAt'] ?? it['createdAt'];
+      final time = timeStr != null
+          ? (DateTime.tryParse(timeStr.toString())?.toLocal() ?? DateTime.now())
+          : DateTime.now();
+
+      final src = (it['source']?.toString() ?? 'PING').toUpperCase();
+
+      double distFromPrev = 0.0;
+      if (prev != null) {
+        final pLat = (prev['latitude'] as num?)?.toDouble() ?? 0.0;
+        final pLng = (prev['longitude'] as num?)?.toDouble() ?? 0.0;
+        if (pLat != 0 && pLng != 0 && lat != 0 && lng != 0) {
+          distFromPrev = Geolocator.distanceBetween(pLat, pLng, lat, lng);
+        }
+      }
+
+      Duration? interval;
+      if (prev != null) {
+        final pStr = prev['capturedAt'] ?? prev['createdAt'];
+        final pTime = pStr != null ? DateTime.tryParse(pStr.toString())?.toLocal() : null;
+        if (pTime != null) {
+          interval = time.difference(pTime);
+        }
+      }
+
+      SessionStepType type;
+      String title;
+      String subtitle;
+
+      if (src == 'CHECKIN') {
+        type = SessionStepType.checkIn;
+        title = 'Punch In';
+        subtitle = 'Duty Check In';
+      } else if (src == 'CHECKOUT') {
+        type = SessionStepType.checkOut;
+        title = 'Punch Out';
+        subtitle = 'Duty Check Out';
+      } else {
+        if (distFromPrev < 20.0) {
+          type = SessionStepType.hold;
+          title = 'Halt';
+          subtitle = interval != null && interval.inMinutes > 0 ? 'Hold · ${interval.inMinutes}m' : 'Stationary Position';
+        } else {
+          type = SessionStepType.siteClockIn;
+          title = 'Travel';
+          subtitle = '${Fmt.distance(distFromPrev)} moved';
+        }
+      }
+
+      steps.add(
+        SessionStep(
+          time: time,
+          type: type,
+          title: title,
+          subtitle: subtitle,
+          location: GeoPoint(lat, lng),
+          accuracy: acc,
+          duration: interval,
+        ),
+      );
+    }
+    return steps;
+  }
+
+  List<SessionStep> get _effectiveSteps {
+    if (widget.sessionSummary != null) {
+      return widget.sessionSummary!.steps;
+    }
+    if (_serverTrailItems.isNotEmpty) {
+      return _buildStepsFromServerTrail(_serverTrailItems);
+    }
+    return _effectiveSummary.steps;
+  }
+
+  DaySessionSummary get _effectiveSummary {
+    if (widget.sessionSummary != null) {
+      return widget.sessionSummary!;
+    }
+
+    final now = widget.sessionDate ?? DateTime.now();
+    final isCompleted = widget.activityStatus == 'COMPLETED';
+    final hasLocations = _sessionLocations.isNotEmpty;
+    final firstLoc = hasLocations ? _sessionLocations.first : null;
+    final lastLoc = hasLocations ? _sessionLocations.last : null;
+
+    final rawCheckIn = _rawTrailData?['checkInAt']?.toString() ??
+        widget.sessionData?['checkInAt']?.toString() ??
+        widget.serverTracking?['startedAt']?.toString();
+    final rawCheckOut = _rawTrailData?['checkOutAt']?.toString() ??
+        widget.sessionData?['checkOutAt']?.toString() ??
+        widget.serverTracking?['stoppedAt']?.toString();
+
+    final checkInLat = firstLoc?.latitude ?? widget.siteLatitude ?? 13.0827;
+    final checkInLng = firstLoc?.longitude ?? widget.siteLongitude ?? 80.2707;
+    final checkInTime = rawCheckIn != null && rawCheckIn.isNotEmpty
+        ? (DateTime.tryParse(rawCheckIn)?.toLocal() ?? firstLoc?.recordedAt ?? now)
+        : (firstLoc?.recordedAt ?? now);
+
+    final checkOutTime = rawCheckOut != null && rawCheckOut.isNotEmpty
+        ? DateTime.tryParse(rawCheckOut)?.toLocal()
+        : (isCompleted ? (lastLoc?.recordedAt ?? now) : null);
+
+    final durationSeconds = (checkOutTime != null && checkOutTime.isAfter(checkInTime))
+        ? checkOutTime.difference(checkInTime).inSeconds
+        : (hasLocations && firstLoc != null && lastLoc != null && lastLoc.recordedAt.isAfter(firstLoc.recordedAt)
+            ? lastLoc.recordedAt.difference(firstLoc.recordedAt).inSeconds
+            : 0);
+
+    final distanceMeters = (_rawTrailData?['tracking'] is Map && _rawTrailData!['tracking']['distanceMeters'] is num)
+        ? (_rawTrailData!['tracking']['distanceMeters'] as num).toDouble()
+        : (widget.serverTracking?['distanceMeters'] is num
+            ? (widget.serverTracking!['distanceMeters'] as num).toDouble()
+            : _calculateTrailDistance(_sessionLocations));
+
+    return DaySessionSummary(
+      sessionIndex: 1,
+      attendance: AttendanceRecord(
+        id: widget.activityId ?? 'server_activity',
+        employeeId: 'current_user',
+        sessionId: widget.activityId ?? 'server_session',
+        officeId: widget.siteCode ?? 'site',
+        checkInAt: checkInTime,
+        checkInLatitude: checkInLat,
+        checkInLongitude: checkInLng,
+        checkInAccuracy: firstLoc?.accuracy.toDouble() ?? 10.0,
+        checkInBattery: 100,
+        checkOutAt: checkOutTime,
+        checkOutLatitude: isCompleted ? (lastLoc?.latitude) : null,
+        checkOutLongitude: isCompleted ? (lastLoc?.longitude) : null,
+        checkOutAccuracy: isCompleted ? (lastLoc?.accuracy.toDouble()) : null,
+        status: isCompleted ? AttendanceStatus.completed : AttendanceStatus.active,
+        totalDurationSeconds: durationSeconds,
+        createdAt: checkInTime,
+      ),
+      distanceMeters: distanceMeters,
+      siteVisitCount: 1,
+      siteNames: [widget.siteName ?? 'Site'],
+      siteVisits: widget.siteLatitude != null && widget.siteLongitude != null
+          ? [
+              SiteAttendance(
+                id: 'site_${widget.activityId ?? "target"}',
+                employeeId: 'current_user',
+                sessionId: widget.activityId ?? 'server_session',
+                siteId: widget.siteCode ?? 'site',
+                siteName: widget.siteName ?? 'Target Site',
+                checkInAt: checkInTime,
+                checkInLatitude: widget.siteLatitude!,
+                checkInLongitude: widget.siteLongitude!,
+                checkInAccuracy: 10,
+                checkInBattery: 100,
+                status: isCompleted ? SiteVisitStatus.completed : SiteVisitStatus.active,
+                durationSeconds: 0,
+              ),
+            ]
+          : [],
+      stationaryEvents: [],
+    );
+  }
+
+  void _processServerTrailItems(List<Map<String, dynamic>> items, String effectiveActivityId) {
+    final trailLocations = <LocationRecord>[];
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      final lat = _extractDouble(item, ['latitude', 'lat']) ??
+          (item['geo'] is Map ? _extractDouble(item['geo'] as Map, ['latitude', 'lat']) : null);
+      final lng = _extractDouble(item, ['longitude', 'lng', 'lon']) ??
+          (item['geo'] is Map ? _extractDouble(item['geo'] as Map, ['longitude', 'lng', 'lon']) : null);
+      final acc = _extractDouble(item, ['accuracy', 'acc']) ??
+          (item['geo'] is Map ? _extractDouble(item['geo'] as Map, ['accuracy', 'acc']) : 10.0) ?? 10.0;
+      final timeStr = item['capturedAt'] ?? item['recordedAt'] ?? item['timestamp'] ?? item['createdAt'];
+      final capturedAt = timeStr != null
+          ? (DateTime.tryParse(timeStr.toString()) ?? DateTime.now())
+          : DateTime.now();
+
+      if (lat != null && lng != null) {
+        trailLocations.add(
+          LocationRecord(
+            id: 'server_ping_$i',
+            employeeId: 'user',
+            sessionId: effectiveActivityId,
+            latitude: lat,
+            longitude: lng,
+            accuracy: acc,
+            battery: 100,
+            platform: 'app',
+            movementStatus: MovementStatus.moving,
+            recordedAt: capturedAt,
+          ),
+        );
+      }
+    }
+    _sessionLocations = trailLocations;
+  }
+
+  Future<void> _loadSessionRoute() async {
+    final effectiveActivityId = widget.activityId ??
+        LocationTrackingService.instance.activeActivityId ??
+        HiveStorage.getString(StorageKeys.activeTrackingActivityId) ??
+        'session';
+
+    if (_serverTrailItems.isNotEmpty) {
+      _processServerTrailItems(_serverTrailItems, effectiveActivityId);
+      setState(() {
+        _isServerRoute = true;
+        _serverPingCount = _serverTrailItems.length;
+        _isLoadingLocations = false;
+      });
+      _precacheAddresses();
+      return;
+    }
+
+    if (effectiveActivityId.isNotEmpty && effectiveActivityId != 'session') {
+      try {
+        final fullTrail = await ActivitiesRemoteDataSourceImpl().getLocationTrailFull(effectiveActivityId);
+        _rawTrailData = fullTrail;
+        if (fullTrail['items'] is List) {
+          _serverTrailItems = List<Map<String, dynamic>>.from(
+            (fullTrail['items'] as List).whereType<Map>(),
+          );
+        }
+        if (_serverTrailItems.isNotEmpty && mounted) {
+          _processServerTrailItems(_serverTrailItems, effectiveActivityId);
+          setState(() {
+            _isServerRoute = true;
+            _serverPingCount = _serverTrailItems.length;
+            _isLoadingLocations = false;
+          });
+          _precacheAddresses();
+          return;
+        }
+      } catch (e) {
+        developer.log('Server trail load failed: $e');
+      }
+    }
+
+    // Fallback to local session locations if sessionSummary is available
+    if (widget.sessionSummary != null) {
+      try {
+        final locs = await _controller.locationsForSession(
+          widget.sessionSummary!.attendance.sessionId,
+        );
+        if (mounted) {
+          setState(() {
+            _sessionLocations = locs;
+            _isLoadingLocations = false;
+          });
+          _precacheAddresses();
+        }
+      } catch (_) {
+        if (mounted) {
+          setState(() => _isLoadingLocations = false);
+        }
+      }
+    } else {
       if (mounted) {
         setState(() => _isLoadingLocations = false);
       }
@@ -65,15 +390,16 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
   }
 
   void _precacheAddresses() {
-    final att = widget.sessionSummary.attendance;
+    final summary = _effectiveSummary;
+    final att = summary.attendance;
     GeoAddressService.instance.resolve(att.checkInLatitude, att.checkInLongitude);
     if (att.checkOutLatitude != null && att.checkOutLongitude != null) {
       GeoAddressService.instance.resolve(att.checkOutLatitude!, att.checkOutLongitude!);
     }
-    for (final stop in widget.sessionSummary.stationaryEvents) {
+    for (final stop in summary.stationaryEvents) {
       GeoAddressService.instance.resolve(stop.latitude, stop.longitude);
     }
-    for (final site in widget.sessionSummary.siteVisits) {
+    for (final site in summary.siteVisits) {
       GeoAddressService.instance.resolve(site.checkInLatitude, site.checkInLongitude);
     }
   }
@@ -101,14 +427,15 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
     }
 
     // Fallback connecting key step locations if fine breadcrumbs are not yet loaded
+    final summary = _effectiveSummary;
     final points = <LatLng>[];
-    final att = widget.sessionSummary.attendance;
+    final att = summary.attendance;
     points.add(LatLng(att.checkInLatitude, att.checkInLongitude));
 
-    for (final stop in widget.sessionSummary.stationaryEvents) {
+    for (final stop in summary.stationaryEvents) {
       points.add(LatLng(stop.latitude, stop.longitude));
     }
-    for (final site in widget.sessionSummary.siteVisits) {
+    for (final site in summary.siteVisits) {
       points.add(LatLng(site.checkInLatitude, site.checkInLongitude));
     }
     if (att.checkOutLatitude != null && att.checkOutLongitude != null) {
@@ -121,9 +448,10 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
     final pts = _polylinePoints();
     if (pts.length < 2) return {};
 
+    final summary = _effectiveSummary;
     return {
       Polyline(
-        polylineId: PolylineId('route_${widget.sessionSummary.attendance.sessionId}'),
+        polylineId: PolylineId('route_${summary.attendance.sessionId}'),
         points: pts,
         color: const Color(0xFF2563EB),
         width: 5,
@@ -135,9 +463,71 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
     };
   }
 
+  Set<Circle> _circles() {
+    final circles = <Circle>{};
+    if (widget.siteLatitude != null && widget.siteLongitude != null) {
+      circles.add(
+        Circle(
+          circleId: const CircleId('site_geofence_boundary'),
+          center: LatLng(widget.siteLatitude!, widget.siteLongitude!),
+          radius: widget.siteGeoRadiusMeters ?? 150.0,
+          fillColor: const Color(0x222563EB),
+          strokeColor: const Color(0xFF2563EB),
+          strokeWidth: 2,
+        ),
+      );
+    }
+    return circles;
+  }
+
   Set<Marker> _markers() {
     final markers = <Marker>{};
-    final att = widget.sessionSummary.attendance;
+
+    if (_serverTrailItems.isNotEmpty) {
+      final steps = _effectiveSteps;
+      for (var i = 0; i < steps.length; i++) {
+        final step = steps[i];
+        final loc = step.location;
+        if (loc == null) continue;
+
+        double hue = BitmapDescriptor.hueBlue;
+        if (step.type == SessionStepType.checkIn) hue = BitmapDescriptor.hueGreen;
+        if (step.type == SessionStepType.checkOut) hue = BitmapDescriptor.hueRed;
+        if (step.type == SessionStepType.hold) hue = BitmapDescriptor.hueOrange;
+
+        markers.add(
+          Marker(
+            markerId: MarkerId('marker_server_step_$i'),
+            position: LatLng(loc.latitude, loc.longitude),
+            icon: BitmapDescriptor.defaultMarkerWithHue(hue),
+            infoWindow: InfoWindow(
+              title: '${i + 1}. ${step.title} · ${Fmt.time(step.time)}',
+              snippet: GeoAddressService.instance.getCached(loc.latitude, loc.longitude) ??
+                  '${loc.latitude.toStringAsFixed(4)}, ${loc.longitude.toStringAsFixed(4)}',
+            ),
+          ),
+        );
+      }
+
+      // Target Site Marker if site coordinates are provided
+      if (widget.siteLatitude != null && widget.siteLongitude != null) {
+        markers.add(
+          Marker(
+            markerId: const MarkerId('marker_target_site_geofence'),
+            position: LatLng(widget.siteLatitude!, widget.siteLongitude!),
+            icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
+            infoWindow: InfoWindow(
+              title: '🏢 ${widget.siteName ?? "Target Site"}',
+              snippet: 'Geofence Radius: ${(widget.siteGeoRadiusMeters ?? 150).toInt()}m',
+            ),
+          ),
+        );
+      }
+      return markers;
+    }
+
+    final summary = _effectiveSummary;
+    final att = summary.attendance;
 
     // 🟢 1. Clock In Marker (Green)
     markers.add(
@@ -154,8 +544,8 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
     );
 
     // ⏸️ 2. Hold Markers (Orange / Amber)
-    for (var i = 0; i < widget.sessionSummary.stationaryEvents.length; i++) {
-      final stop = widget.sessionSummary.stationaryEvents[i];
+    for (var i = 0; i < summary.stationaryEvents.length; i++) {
+      final stop = summary.stationaryEvents[i];
       markers.add(
         Marker(
           markerId: MarkerId('marker_hold_${stop.id}'),
@@ -171,8 +561,8 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
     }
 
     // 🏢 3. Site Markers (Azure / Blue)
-    for (var i = 0; i < widget.sessionSummary.siteVisits.length; i++) {
-      final site = widget.sessionSummary.siteVisits[i];
+    for (var i = 0; i < summary.siteVisits.length; i++) {
+      final site = summary.siteVisits[i];
       markers.add(
         Marker(
           markerId: MarkerId('marker_site_${site.id}'),
@@ -181,6 +571,21 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
           infoWindow: InfoWindow(
             title: '🏢 Site: ${site.siteName}',
             snippet: 'Visited ${Fmt.time(site.checkInAt)} · ${site.status.label}',
+          ),
+        ),
+      );
+    }
+
+    // 🏢 3b. Target Site Marker if site coordinates are provided
+    if (widget.siteLatitude != null && widget.siteLongitude != null) {
+      markers.add(
+        Marker(
+          markerId: const MarkerId('marker_target_site_geofence'),
+          position: LatLng(widget.siteLatitude!, widget.siteLongitude!),
+          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
+          infoWindow: InfoWindow(
+            title: '🏢 ${widget.siteName ?? "Target Site"}',
+            snippet: 'Geofence Radius: ${(widget.siteGeoRadiusMeters ?? 150).toInt()}m',
           ),
         ),
       );
@@ -226,20 +631,30 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
     if (controller == null) return;
 
     final allPoints = <LatLng>[];
-    final att = widget.sessionSummary.attendance;
-    allPoints.add(LatLng(att.checkInLatitude, att.checkInLongitude));
+    for (final p in _polylinePoints()) {
+      allPoints.add(p);
+    }
 
-    if (att.checkOutLatitude != null && att.checkOutLongitude != null) {
-      allPoints.add(LatLng(att.checkOutLatitude!, att.checkOutLongitude!));
-    }
-    for (final stop in widget.sessionSummary.stationaryEvents) {
-      allPoints.add(LatLng(stop.latitude, stop.longitude));
-    }
-    for (final site in widget.sessionSummary.siteVisits) {
-      allPoints.add(LatLng(site.checkInLatitude, site.checkInLongitude));
-    }
-    for (final loc in _sessionLocations) {
-      allPoints.add(LatLng(loc.latitude, loc.longitude));
+    if (allPoints.isEmpty) {
+      final summary = _effectiveSummary;
+      final att = summary.attendance;
+      allPoints.add(LatLng(att.checkInLatitude, att.checkInLongitude));
+
+      if (att.checkOutLatitude != null && att.checkOutLongitude != null) {
+        allPoints.add(LatLng(att.checkOutLatitude!, att.checkOutLongitude!));
+      }
+      for (final stop in summary.stationaryEvents) {
+        allPoints.add(LatLng(stop.latitude, stop.longitude));
+      }
+      for (final site in summary.siteVisits) {
+        allPoints.add(LatLng(site.checkInLatitude, site.checkInLongitude));
+      }
+      if (widget.siteLatitude != null && widget.siteLongitude != null) {
+        allPoints.add(LatLng(widget.siteLatitude!, widget.siteLongitude!));
+      }
+      for (final loc in _sessionLocations) {
+        allPoints.add(LatLng(loc.latitude, loc.longitude));
+      }
     }
 
     if (allPoints.isEmpty) return;
@@ -280,15 +695,17 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
     final loc = step.location;
     if (loc != null) {
       controller.animateCamera(
-        CameraUpdate.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 17),
+        CameraUpdate.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 16.5),
       );
 
-      final markerId = switch (step.type) {
-        SessionStepType.checkIn => const MarkerId('marker_clock_in'),
-        SessionStepType.checkOut => const MarkerId('marker_clock_out'),
-        SessionStepType.hold => null,
-        SessionStepType.siteClockIn || SessionStepType.siteClockOut => null,
-      };
+      final markerId = _serverTrailItems.isNotEmpty
+          ? MarkerId('marker_server_step_$index')
+          : switch (step.type) {
+              SessionStepType.checkIn => const MarkerId('marker_clock_in'),
+              SessionStepType.checkOut => const MarkerId('marker_clock_out'),
+              SessionStepType.hold => null,
+              SessionStepType.siteClockIn || SessionStepType.siteClockOut => null,
+            };
 
       if (markerId != null) {
         Future<void>.delayed(const Duration(milliseconds: 300), () {
@@ -300,10 +717,11 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
 
   @override
   Widget build(BuildContext context) {
-    final att = widget.sessionSummary.attendance;
+    final summary = _effectiveSummary;
+    final att = summary.attendance;
     final isCompleted = att.status == AttendanceStatus.completed;
     final isInterrupted = att.status == AttendanceStatus.interrupted;
-    final steps = widget.sessionSummary.steps;
+    final steps = _effectiveSteps;
 
     final statusLabel = isCompleted
         ? 'COMPLETED'
@@ -321,7 +739,9 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
             ? const Color(0xFFFFFBEB)
             : const Color(0xFFEFF6FF);
 
-    final initialTarget = LatLng(att.checkInLatitude, att.checkInLongitude);
+    final initialTarget = (steps.isNotEmpty && steps.first.location != null)
+        ? LatLng(steps.first.location!.latitude, steps.first.location!.longitude)
+        : LatLng(att.checkInLatitude, att.checkInLongitude);
 
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A),
@@ -335,6 +755,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
                     mapType: _mapType,
                     markers: _markers(),
                     polylines: _polylines(),
+                    circles: _circles(),
                     zoomControlsEnabled: false,
                     myLocationButtonEnabled: false,
                     compassEnabled: true,
@@ -346,7 +767,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
                     },
                   )
                 : _MapFallbackCanvas(
-                    sessionSummary: widget.sessionSummary,
+                    sessionSummary: summary,
                     routePoints: _polylinePoints(),
                   ),
           ),
@@ -397,28 +818,34 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
                             children: [
                               Row(
                                 children: [
-                                  Text(
-                                    'SESSION #${widget.sessionSummary.sessionIndex} ROUTE',
-                                    style: GoogleFonts.outfit(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: const Color(0xFF0F172A),
-                                      letterSpacing: 0.3,
+                                  Flexible(
+                                    child: Text(
+                                      widget.siteName != null
+                                          ? '${widget.siteName!.toUpperCase()} ROUTE'
+                                          : 'SESSION #${summary.sessionIndex} ROUTE',
+                                      style: GoogleFonts.outfit(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: const Color(0xFF0F172A),
+                                        letterSpacing: 0.3,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                   const SizedBox(width: 8),
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: statusBg,
+                                      color: _isServerRoute ? const Color(0xFFECFDF5) : statusBg,
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Text(
-                                      statusLabel,
+                                      _isServerRoute ? 'SERVER TRAIL ($_serverPingCount PINGS)' : statusLabel,
                                       style: GoogleFonts.outfit(
                                         fontSize: 9.5,
                                         fontWeight: FontWeight.w700,
-                                        color: statusColor,
+                                        color: _isServerRoute ? const Color(0xFF059669) : statusColor,
                                       ),
                                     ),
                                   ),
@@ -426,12 +853,16 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
                               ),
                               const SizedBox(height: 1),
                               Text(
-                                Fmt.date(widget.sessionDate),
+                                widget.sessionDate != null
+                                    ? Fmt.date(widget.sessionDate!)
+                                    : (widget.activityTitle ?? Fmt.date(DateTime.now())),
                                 style: GoogleFonts.outfit(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w500,
                                   color: const Color(0xFF64748B),
                                 ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),
@@ -545,7 +976,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
                             iconColor: const Color(0xFF7C3AED),
                             iconBg: const Color(0xFFF5F3FF),
                             label: 'Duration',
-                            value: Fmt.duration(widget.sessionSummary.duration),
+                            value: Fmt.duration(summary.duration),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -555,7 +986,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
                             iconColor: const Color(0xFF059669),
                             iconBg: const Color(0xFFECFDF5),
                             label: 'Distance',
-                            value: Fmt.distance(widget.sessionSummary.distanceMeters),
+                            value: Fmt.distance(summary.distanceMeters),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -565,7 +996,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
                             iconColor: const Color(0xFF2563EB),
                             iconBg: const Color(0xFFEFF6FF),
                             label: 'Sites',
-                            value: '${widget.sessionSummary.siteVisitCount}',
+                            value: '${summary.siteVisitCount}',
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -575,7 +1006,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
                             iconColor: const Color(0xFFD97706),
                             iconBg: const Color(0xFFFFFBEB),
                             label: 'Holds',
-                            value: '${widget.sessionSummary.stationaryEvents.length}',
+                            value: '${summary.stationaryEvents.length}',
                           ),
                         ),
                       ],

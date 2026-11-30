@@ -29,6 +29,10 @@ import 'tracking/demo_location.dart';
 import 'tracking/native_tracking_platform.dart';
 import 'tracking/simulated_tracking_platform.dart';
 import 'tracking/tracking_platform.dart';
+import '../../../core/config/app_config.dart' as global_config;
+import '../../../core/services/location_tracking_service.dart';
+import '../../../core/storage/hive_storage.dart';
+import '../../../core/storage/storage_keys.dart';
 
 /// The single source of truth for the signed-in employee's day.
 ///
@@ -1268,6 +1272,13 @@ class AppController extends ChangeNotifier {
     employeeId: s.employeeId,
     platform: isMobile ? defaultTargetPlatform.name : 'simulated',
     stationarySeconds: AppConfig.stationaryThreshold.inSeconds,
+    activityId: LocationTrackingService.instance.activeActivityId ??
+        HiveStorage.getString(StorageKeys.activeTrackingActivityId),
+    baseUrl: global_config.AppConfig.baseUrl,
+    sessionCookie: HiveStorage.getString(StorageKeys.sessionCookie),
+    csrfToken: HiveStorage.getString(StorageKeys.csrfToken),
+    authToken: HiveStorage.getString(StorageKeys.authToken),
+    origin: global_config.AppConfig.appOrigin,
   );
 
   void _resetSessionState() {
@@ -1452,6 +1463,25 @@ class AppController extends ChangeNotifier {
         _safeNotify();
       }
     });
+  }
+
+  /// Called from a Geolocator position stream (e.g. inside a dialog) to push
+  /// a fresh GPS fix into this controller so that all listeners (including
+  /// the check-in dialog's location card) automatically rebuild.
+  void updatePositionFromStream(dynamic pos) {
+    // `pos` is a geolocator `Position` object; we read lat/lng via duck-typing
+    // to avoid importing geolocator in this file.
+    try {
+      final lat = (pos as dynamic).latitude as double;
+      final lng = (pos as dynamic).longitude as double;
+      final acc = (pos as dynamic).accuracy as double;
+      position = GeoPoint(lat, lng);
+      accuracy = acc;
+      positionAt = DateTime.now();
+      positionSimulated = false;
+      _resolveCurrentAddress();
+      _safeNotify();
+    } catch (_) {}
   }
 
   @override

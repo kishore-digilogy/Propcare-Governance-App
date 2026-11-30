@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:propcare_governance/core/services/location_service.dart';
+import 'package:propcare_governance/core/services/location_tracking_service.dart';
 import 'package:propcare_governance/features/attendance/data/datasources/attendance_remote_datasource.dart';
 import 'package:propcare_governance/features/attendance/data/models/attendance_site_model.dart';
 import 'package:propcare_governance/features/attendance/data/models/site_activity_model.dart';
@@ -354,6 +355,122 @@ void main() {
       expect(find.text('Check In to Site'), findsNothing);
       expect(find.text('Check In'), findsNothing);
       expect(find.text('Check Out'), findsNothing);
+    });
+
+    testWidgets('AttendancePage displays back button and triggers onBack/pop', (tester) async {
+      bool backCalled = false;
+      final siteItem = AttendanceSiteItemModel.fromJson(sampleSiteJson);
+      final siteData = AttendanceBySiteModel(
+        items: [siteItem],
+        pending: 1,
+        completed: 0,
+      );
+      final activitiesData = SiteActivitiesResponseModel(
+        items: const [],
+        total: 0,
+        limit: 100,
+        offset: 0,
+        pending: 0,
+        completed: 0,
+      );
+      final ds = MockAttendanceRemoteDataSource(
+        siteData: siteData,
+        activitiesData: activitiesData,
+      );
+      final bloc = AttendanceBloc(dataSource: ds);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AttendancePage(
+            bloc: bloc,
+            onBack: () => backCalled = true,
+          ),
+        ),
+      );
+
+      bloc.add(const LoadAttendance());
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+
+      expect(backCalled, isTrue);
+    });
+
+    test('AttendanceBloc and RemoteDataSource handle 409 already checked in smoothly and starts tracking', () async {
+      LocationTrackingService.disableTimerForTesting = true;
+      LocationTrackingService.mockPingSender = (_, __) async => true;
+      addTearDown(() {
+        LocationTrackingService.disableTimerForTesting = false;
+        LocationTrackingService.mockPingSender = null;
+      });
+
+      final initialActivity = ActivityVisitModel.fromJson(sampleActivityJson);
+      final siteItem = AttendanceSiteItemModel.fromJson(sampleSiteJson);
+      final siteData = AttendanceBySiteModel(
+        items: [siteItem],
+        pending: 1,
+        completed: 0,
+      );
+      final activitiesData = SiteActivitiesResponseModel(
+        items: [initialActivity],
+        total: 1,
+        limit: 100,
+        offset: 0,
+        pending: 1,
+        completed: 0,
+      );
+
+      final ds = MockAttendanceRemoteDataSource(
+        siteData: siteData,
+        activitiesData: activitiesData,
+      );
+      final bloc = AttendanceBloc(dataSource: ds);
+
+      final loadFuture = expectLater(
+        bloc.stream,
+        emitsInOrder([
+          isA<AttendanceLoading>(),
+          isA<AttendanceLoaded>(),
+        ]),
+      );
+      bloc.add(const LoadAttendance());
+      await loadFuture;
+
+      final selectFuture = expectLater(
+        bloc.stream,
+        emitsInOrder([
+          isA<AttendanceLoaded>().having((s) => s.isActivitiesLoading, 'loading', true),
+          isA<AttendanceLoaded>().having((s) => s.isActivitiesLoading, 'loading', false),
+        ]),
+      );
+      bloc.add(SelectAttendanceSite(siteItem));
+      await selectFuture;
+
+      final checkInFuture = expectLater(
+        bloc.stream,
+        emitsInOrder([
+          isA<AttendanceLoaded>().having((s) => s.submittingActivityId, 'submitting', isNotNull),
+          isA<AttendanceLoaded>()
+              .having((s) => s.submittingActivityId, 'submitting', isNull)
+              .having((s) => s.attendanceActionMessage, 'msg', 'Checked in successfully'),
+        ]),
+      );
+      bloc.add(const MarkActivityAttendance(
+        activityId: 'ec164953-6a78-4fde-bf1f-17fe9efeab9d',
+        type: 'checkin',
+        latitude: 12.9760,
+        longitude: 80.2595,
+        accuracy: 10.0,
+        capturedAt: '2026-11-28T09:00:00.000Z',
+      ));
+      await checkInFuture;
+
+      expect(LocationTrackingService.instance.isTracking, isTrue);
+
+      await LocationTrackingService.instance.stopTracking();
+      await bloc.close();
     });
   });
 }

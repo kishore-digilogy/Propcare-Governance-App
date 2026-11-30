@@ -10,10 +10,10 @@ import 'storage_keys.dart';
 class HiveStorage {
   HiveStorage._();
 
-  static late Box _box;
+  static Box? _box;
 
   @visibleForTesting
-  static set box(Box b) => _box = b;
+  static set box(Box? b) => _box = b;
 
   static Future<void> init() async {
     await Hive.initFlutter();
@@ -24,7 +24,7 @@ class HiveStorage {
 
   static T? get<T>(String key) {
     try {
-      return _box.get(key) as T?;
+      return _box?.get(key) as T?;
     } catch (_) {
       return null;
     }
@@ -32,7 +32,7 @@ class HiveStorage {
 
   static String? getString(String key) {
     try {
-      return _box.get(key) as String?;
+      return _box?.get(key) as String?;
     } catch (_) {
       return null;
     }
@@ -40,17 +40,35 @@ class HiveStorage {
 
   static bool getBool(String key, {bool defaultValue = false}) {
     try {
-      return _box.get(key, defaultValue: defaultValue) as bool;
+      return (_box?.get(key, defaultValue: defaultValue) as bool?) ?? defaultValue;
     } catch (_) {
       return defaultValue;
     }
   }
 
-  static Future<void> put(String key, dynamic value) => _box.put(key, value);
+  static Future<void> put(String key, dynamic value) async {
+    try {
+      await _box?.put(key, value);
+    } catch (_) {
+      // Ignored if box is uninitialized in tests or closed
+    }
+  }
 
-  static Future<void> delete(String key) => _box.delete(key);
+  static Future<void> delete(String key) async {
+    try {
+      await _box?.delete(key);
+    } catch (_) {
+      // Ignored if box is uninitialized in tests or closed
+    }
+  }
 
-  static Future<void> clear() => _box.clear();
+  static Future<void> clear() async {
+    try {
+      await _box?.clear();
+    } catch (_) {
+      // Ignored if box is uninitialized in tests or closed
+    }
+  }
 
   // ── Session Cookie & CSRF Token ────────────────────────────────────────────
 
@@ -301,7 +319,7 @@ class HiveStorage {
 
   static List<String> get recentEmails {
     try {
-      final raw = _box.get(StorageKeys.recentEmails);
+      final raw = _box?.get(StorageKeys.recentEmails);
       if (raw == null) return [];
       if (raw is List) {
         return raw

@@ -754,4 +754,6 @@ class DashboardModel {
       j['workspace'] as Map<String, dynamic>? ?? {},
     ),
   );
+
+  static final empty = DashboardModel.fromJson({});
 }

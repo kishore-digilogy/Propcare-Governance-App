@@ -485,6 +485,9 @@ class ActivityDetailModel extends Equatable {
     this.openItems = const [],
   });
 
+  bool get isCompleted => activity.isCompleted;
+  String? get completedAt => activity.completedAt;
+
   factory ActivityDetailModel.fromJson(Map<String, dynamic> json) {
     return ActivityDetailModel(
       activity: ActivityItemDetailModel.fromJson(

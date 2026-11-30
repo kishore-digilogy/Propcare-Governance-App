@@ -22,11 +22,14 @@ class AppConfig {
   /// Backend API path prefix
   static const String apiPrefix = '/api';
 
-  /// Application origin matching server APP_ORIGIN (default http://localhost:5173).
-  static const String appOrigin = String.fromEnvironment(
-    'APP_ORIGIN',
-    defaultValue: 'http://localhost:5173',
-  );
+  /// Application origin matching server APP_ORIGIN (defaults to active root URL, e.g. https://stagegovernance.digilogy.dev).
+  static String get appOrigin {
+    const customOrigin = String.fromEnvironment('APP_ORIGIN');
+    if (customOrigin.isNotEmpty) {
+      return customOrigin;
+    }
+    return rootUrl;
+  }
 
   /// Returns the base API URL for the currently active environment.
   static String get baseUrl {

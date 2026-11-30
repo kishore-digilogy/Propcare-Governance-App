@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:propcare_governance/core/services/location_service.dart';
 import 'package:propcare_governance/core/models/meta_model.dart';
 import 'package:propcare_governance/core/services/meta_service.dart';
 import 'package:propcare_governance/core/storage/hive_storage.dart';
@@ -115,9 +116,34 @@ class MockMmrMisRemoteDataSource implements ActivitiesRemoteDataSource {
     String? note,
     List<dynamic>? answers,
     List<dynamic>? findings,
+    LocationResult? geo,
   }) async {
     throw UnimplementedError();
   }
+
+  @override
+  Future<bool> sendLocationPing({
+    required String activityId,
+    required double latitude,
+    required double longitude,
+    required double accuracy,
+    required String capturedAt,
+  }) async => true;
+
+  @override
+  Future<List<Map<String, dynamic>>> getLocationTrail(String activityId) async => [];
+
+  @override
+  Future<Map<String, dynamic>> getLocationTrailFull(String activityId) async => {};
+
+  @override
+  Future<List<Map<String, dynamic>>> getMyTracking({bool activeOnly = false}) async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> getLiveTracking({
+    bool activeOnly = true,
+    String? siteId,
+  }) async => [];
 
   @override
   Future<ActivityItemDetailModel> sendMomEmail({

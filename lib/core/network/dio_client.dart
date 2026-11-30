@@ -17,7 +17,8 @@ class DioClient {
     return _instance!;
   }
 
-  /// Rebuilds or updates baseUrl when switching environments at runtime.
+  /// Rebuilds or updates baseU
+  /// rl when switching environments at runtime.
   static void updateEnvironment(AppEnvironment env) {
     AppConfig.setEnvironment(env);
     if (_instance != null) {
@@ -31,7 +32,8 @@ class DioClient {
         baseUrl: AppConfig.baseUrl,
         connectTimeout: const Duration(seconds: 30),
         receiveTimeout: const Duration(seconds: 30),
-        validateStatus: (status) => status != null && status >= 200 && status < 400,
+        validateStatus: (status) =>
+            status != null && status >= 200 && status < 400,
         headers: const {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -54,10 +56,47 @@ class DioClient {
 class FallbackHostInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
-    final isConnectionFailure = err.type == DioExceptionType.connectionError ||
+    final rawMsg = '${err.message ?? ''} ${err.error ?? ''}';
+    final isConnectionClosed =
+        rawMsg.contains('Connection closed before full header') ||
+        err.type == DioExceptionType.connectionError;
+
+    // 1. First attempt: Auto-retry on the SAME host to resolve socket reuse / keep-alive race conditions
+    final retryCount = (err.requestOptions.extra['retry_count'] as int?) ?? 0;
+    if (isConnectionClosed && retryCount < 2) {
+      developer.log(
+        '🔄 Connection dropped or closed by server (${err.requestOptions.path}). Retrying (attempt ${retryCount + 1}/2)...',
+        name: 'DioClient',
+      );
+
+      await Future.delayed(Duration(milliseconds: 400 * (retryCount + 1)));
+
+      try {
+        final dio = DioClient.instance;
+        final response = await dio.request(
+          err.requestOptions.path,
+          data: err.requestOptions.data,
+          queryParameters: err.requestOptions.queryParameters,
+          options: Options(
+            method: err.requestOptions.method,
+            headers: err.requestOptions.headers,
+            extra: {...err.requestOptions.extra, 'retry_count': retryCount + 1},
+          ),
+        );
+        return handler.resolve(response);
+      } catch (retryErr) {
+        if (retryErr is DioException) {
+          err = retryErr;
+        }
+      }
+    }
+
+    final isConnectionFailure =
+        err.type == DioExceptionType.connectionError ||
         err.type == DioExceptionType.connectionTimeout;
 
-    if (isConnectionFailure && err.requestOptions.extra['retried_fallback'] != true) {
+    if (isConnectionFailure &&
+        err.requestOptions.extra['retried_fallback'] != true) {
       final fallbackBase = AppConfig.fallbackBaseUrl;
       final currentBase = err.requestOptions.baseUrl.isNotEmpty
           ? err.requestOptions.baseUrl
@@ -75,7 +114,8 @@ class FallbackHostInterceptor extends Interceptor {
               baseUrl: fallbackBase,
               connectTimeout: const Duration(seconds: 15),
               receiveTimeout: const Duration(seconds: 15),
-              validateStatus: (status) => status != null && status >= 200 && status < 400,
+              validateStatus: (status) =>
+                  status != null && status >= 200 && status < 400,
               headers: err.requestOptions.headers,
             ),
           );
@@ -83,10 +123,7 @@ class FallbackHostInterceptor extends Interceptor {
           final retryOptions = Options(
             method: err.requestOptions.method,
             headers: err.requestOptions.headers,
-            extra: {
-              ...err.requestOptions.extra,
-              'retried_fallback': true,
-            },
+            extra: {...err.requestOptions.extra, 'retried_fallback': true},
           );
 
           final response = await fallbackDio.request(

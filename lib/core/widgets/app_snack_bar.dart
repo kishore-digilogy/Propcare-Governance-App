@@ -50,6 +50,27 @@ class AppSnackBar {
     );
   }
 
+  /// Show an error toast from any dynamic error / Exception
+  static void showError(
+    BuildContext context, {
+    required dynamic error,
+    String? title,
+    Duration duration = const Duration(seconds: 5),
+    VoidCallback? onAction,
+    String? actionLabel,
+  }) {
+    final parsed = AppErrorHandler.parse(error, defaultTitle: title);
+    show(
+      context,
+      message: parsed.message,
+      title: title ?? parsed.title,
+      type: SnackBarType.error,
+      duration: duration,
+      onAction: onAction,
+      actionLabel: actionLabel,
+    );
+  }
+
   /// Show a warning toast
   static void warning(
     BuildContext context, {

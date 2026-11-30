@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../../core/services/location_service.dart';
 import '../../data/models/activity_site_summary_model.dart';
 
 abstract class ActivitiesEvent extends Equatable {
@@ -169,6 +170,7 @@ class SubmitActivityVisit extends ActivitiesEvent {
   final String? note;
   final List<dynamic>? answers;
   final List<dynamic>? findings;
+  final LocationResult? geo;
 
   const SubmitActivityVisit({
     required this.activityId,
@@ -177,6 +179,7 @@ class SubmitActivityVisit extends ActivitiesEvent {
     this.note,
     this.answers,
     this.findings,
+    this.geo,
   });
 
   @override
@@ -187,6 +190,7 @@ class SubmitActivityVisit extends ActivitiesEvent {
         note,
         answers,
         findings,
+        geo,
       ];
 }
 

@@ -107,6 +107,12 @@ class TrackingBridge(
         when (call.method) {
             "startTracking" -> startTracking(call, result)
             "stopTracking" -> stopTracking(result)
+            "updateConfig" -> updateConfig(call, result)
+            "setAppInForeground" -> {
+                val isForeground = call.argument<Boolean>("isForeground") ?: false
+                TrackingService.setAppInForeground(context, isForeground)
+                result.success(true)
+            }
             "isTracking" -> result.success(TrackingService.isTracking(context))
             "getStatus" -> result.success(status())
             "getPendingRecords" -> result.success(TrackingQueue.pending(context))
@@ -143,6 +149,12 @@ class TrackingBridge(
                 TrackingService.KEY_STATIONARY_SECONDS,
                 (call.argument<Any>("stationarySeconds") as? Number)?.toLong() ?: 300L,
             )
+            call.argument<String>("activityId")?.let { putExtra(TrackingService.KEY_ACTIVITY_ID, it) }
+            call.argument<String>("baseUrl")?.let { putExtra(TrackingService.KEY_BASE_URL, it) }
+            call.argument<String>("sessionCookie")?.let { putExtra(TrackingService.KEY_SESSION_COOKIE, it) }
+            call.argument<String>("csrfToken")?.let { putExtra(TrackingService.KEY_CSRF_TOKEN, it) }
+            call.argument<String>("authToken")?.let { putExtra(TrackingService.KEY_AUTH_TOKEN, it) }
+            call.argument<String>("origin")?.let { putExtra(TrackingService.KEY_ORIGIN, it) }
         }
         try {
             ContextCompat.startForegroundService(context, intent)
@@ -155,10 +167,31 @@ class TrackingBridge(
     private fun stopTracking(result: MethodChannel.Result) {
         try {
             context.stopService(Intent(context, TrackingService::class.java))
-            prefs.edit().putBoolean(TrackingService.KEY_TRACKING, false).apply()
+            prefs.edit()
+                .putBoolean(TrackingService.KEY_TRACKING, false)
+                .putString(TrackingService.KEY_ACTIVITY_ID, "")
+                .apply()
             result.success(true)
         } catch (error: Exception) {
             result.error("stop_failed", error.message ?: "Unable to stop tracking.", null)
+        }
+    }
+
+    private fun updateConfig(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            val editor = prefs.edit()
+            call.argument<String>("activityId")?.let { editor.putString(TrackingService.KEY_ACTIVITY_ID, it) }
+            call.argument<String>("baseUrl")?.let { editor.putString(TrackingService.KEY_BASE_URL, it) }
+            call.argument<String>("sessionCookie")?.let { editor.putString(TrackingService.KEY_SESSION_COOKIE, it) }
+            call.argument<String>("csrfToken")?.let { editor.putString(TrackingService.KEY_CSRF_TOKEN, it) }
+            call.argument<String>("authToken")?.let { editor.putString(TrackingService.KEY_AUTH_TOKEN, it) }
+            call.argument<String>("origin")?.let { editor.putString(TrackingService.KEY_ORIGIN, it) }
+            call.argument<Number>("lastPingAt")?.let { editor.putLong(TrackingService.KEY_LAST_PING_AT, it.toLong()) }
+            call.argument<Boolean>("isAppInForeground")?.let { editor.putBoolean(TrackingService.KEY_APP_IN_FOREGROUND, it) }
+            editor.apply()
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("update_failed", error.message ?: "Unable to update config.", null)
         }
     }
 

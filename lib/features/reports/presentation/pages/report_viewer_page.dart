@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/errors/error_handler.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/app_snack_bar.dart';
 import '../../data/datasources/reports_remote_datasource.dart';
 
 const _kBlue = Color(0xFF1A73E8);
@@ -76,10 +78,16 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
       }
     } catch (e) {
       if (mounted) {
+        final parsed = AppErrorHandler.parse(e);
         setState(() {
-          _errorMessage = 'Failed to load report data. Please try again.';
+          _errorMessage = parsed.message;
           _isLoading = false;
         });
+        AppSnackBar.showError(
+          context,
+          error: e,
+          title: parsed.title,
+        );
       }
     }
   }

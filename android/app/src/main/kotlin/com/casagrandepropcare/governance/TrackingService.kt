@@ -58,6 +58,25 @@ class TrackingService : Service(), LocationListener {
         const val KEY_LAST_FIX_AT = "lastFixAt"
         const val KEY_PROVIDER = "provider"
         const val KEY_STATE = "stationaryState"
+        const val KEY_ACTIVITY_ID = "activityId"
+        const val KEY_BASE_URL = "baseUrl"
+        const val KEY_SESSION_COOKIE = "sessionCookie"
+        const val KEY_CSRF_TOKEN = "csrfToken"
+        const val KEY_AUTH_TOKEN = "authToken"
+        const val KEY_ORIGIN = "origin"
+        const val KEY_LAST_PING_AT = "lastPingAt"
+        const val KEY_APP_IN_FOREGROUND = "isAppInForeground"
+
+        fun setAppInForeground(context: Context, inForeground: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_APP_IN_FOREGROUND, inForeground)
+                .apply()
+        }
+
+        fun isAppInForeground(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_APP_IN_FOREGROUND, false)
 
         private const val CHANNEL_ID = "propcare_tracking"
         private const val NOTIFICATION_ID = 4711
@@ -114,6 +133,132 @@ class TrackingService : Service(), LocationListener {
     private var updatesRegistered = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastLocationForPing: Location? = null
+    private val pingIntervalMs = 5 * 60 * 1000L // 5 minutes native background ping
+    private var lastCapturedLat = Double.NaN
+    private var lastCapturedLng = Double.NaN
+    private var capturedStationaryForCurrentLocation = false
+
+    private val locationPingRunnable = object : Runnable {
+        override fun run() {
+            triggerBackgroundPing()
+            if (updatesRegistered) {
+                mainHandler.postDelayed(this, pingIntervalMs)
+            }
+        }
+    }
+
+    private fun triggerBackgroundPing() {
+        if (isAppInForeground(this)) {
+            android.util.Log.d("TrackingService", "App in foreground; skipping native Kotlin ping (handled by Flutter).")
+            return
+        }
+        val loc = lastLocationForPing ?: try {
+            locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+        } catch (_: Exception) {
+            null
+        }
+        if (loc != null) {
+            sendLocationPing(loc)
+        }
+    }
+
+    private fun sendLocationPing(location: Location) {
+        if (isAppInForeground(this)) {
+            android.util.Log.d("TrackingService", "App in foreground; skipping native Kotlin ping (handled by Flutter).")
+            return
+        }
+
+        val activityId = prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
+        val baseUrl = prefs.getString(KEY_BASE_URL, "https://stagegovernance.digilogy.dev/api") ?: "https://stagegovernance.digilogy.dev/api"
+        val sessionCookie = prefs.getString(KEY_SESSION_COOKIE, "") ?: ""
+        val csrfToken = prefs.getString(KEY_CSRF_TOKEN, "") ?: ""
+        val authToken = prefs.getString(KEY_AUTH_TOKEN, "") ?: ""
+        val origin = prefs.getString(KEY_ORIGIN, "https://stagegovernance.digilogy.dev") ?: "https://stagegovernance.digilogy.dev"
+
+        if (activityId.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        val lastPing = prefs.getLong(KEY_LAST_PING_AT, 0L)
+        // Rate-limit check: Server requires min 180s (3m), our cycle is 5m (300s).
+        if (lastPing > 0 && (now - lastPing) < 180_000L) {
+            android.util.Log.d("TrackingService", "Skipping Kotlin ping: last ping was ${(now - lastPing) / 1000}s ago (< 180s limit).")
+            return
+        }
+
+        Thread {
+            try {
+                val cleanBase = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+                val normalizedBase = if (cleanBase.endsWith("api/")) cleanBase else "${cleanBase}api/"
+                val urlStr = "${normalizedBase}activities/$activityId/location-pings"
+                val url = java.net.URL(urlStr)
+                val conn = url.openConnection() as java.net.HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.connectTimeout = 15000
+                conn.readTimeout = 15000
+                conn.doOutput = true
+                conn.doInput = true
+
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.setRequestProperty("Accept", "application/json")
+                conn.setRequestProperty("X-PropCare-Request", "1")
+                conn.setRequestProperty("Origin", origin)
+
+                if (sessionCookie.isNotEmpty()) {
+                    val cookie = if (sessionCookie.startsWith("pc_session=")) sessionCookie else "pc_session=$sessionCookie"
+                    conn.setRequestProperty("Cookie", cookie)
+                }
+                if (csrfToken.isNotEmpty()) {
+                    conn.setRequestProperty("X-CSRF-Token", csrfToken)
+                }
+                if (authToken.isNotEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer $authToken")
+                }
+
+                val isoFormat = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                val capturedAt = isoFormat.format(java.util.Date(System.currentTimeMillis()))
+
+                val geoObj = JSONObject().apply {
+                    put("latitude", location.latitude)
+                    put("longitude", location.longitude)
+                    put("accuracy", location.accuracy.toInt().coerceAtLeast(1))
+                    put("capturedAt", capturedAt)
+                }
+                val payload = JSONObject().apply {
+                    put("geo", geoObj)
+                }
+
+                val bodyBytes = payload.toString().toByteArray(Charsets.UTF_8)
+                conn.outputStream.use { os ->
+                    os.write(bodyBytes)
+                    os.flush()
+                }
+
+                val responseCode = conn.responseCode
+                if (responseCode == 200 || responseCode == 201) {
+                    prefs.edit().putLong(KEY_LAST_PING_AT, System.currentTimeMillis()).apply()
+                    android.util.Log.d("TrackingService", "📍 Native Kotlin background location ping SUCCESS for $activityId [${location.latitude}, ${location.longitude}] (HTTP $responseCode)")
+                } else if (responseCode == 429) {
+                    prefs.edit().putLong(KEY_LAST_PING_AT, System.currentTimeMillis()).apply()
+                    android.util.Log.w("TrackingService", "⚠️ Native Kotlin background location ping rate limited (429). Will wait 5 minutes.")
+                } else {
+                    val errBody = try {
+                        conn.errorStream?.bufferedReader()?.use { it.readText() }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    android.util.Log.w("TrackingService", "⚠️ Native Kotlin background location ping response $responseCode for $activityId: $errBody")
+                }
+                conn.disconnect()
+            } catch (e: Exception) {
+                android.util.Log.e("TrackingService", "❌ Native Kotlin background location ping error: ${e.message}", e)
+            }
+        }.start()
+    }
+
     private val stationaryHeartbeatRunnable = object : Runnable {
         override fun run() {
             checkStationaryHeartbeat()
@@ -210,7 +355,14 @@ class TrackingService : Service(), LocationListener {
         stationarySeconds = intent?.getLongExtra(KEY_STATIONARY_SECONDS, 0L)?.takeIf { it > 0 }
             ?: prefs.getLong(KEY_STATIONARY_SECONDS, 300L)
 
-        prefs.edit()
+        val actId = intent?.getStringExtra(KEY_ACTIVITY_ID) ?: prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
+        val bUrl = intent?.getStringExtra(KEY_BASE_URL) ?: prefs.getString(KEY_BASE_URL, "") ?: ""
+        val sCookie = intent?.getStringExtra(KEY_SESSION_COOKIE) ?: prefs.getString(KEY_SESSION_COOKIE, "") ?: ""
+        val csrf = intent?.getStringExtra(KEY_CSRF_TOKEN) ?: prefs.getString(KEY_CSRF_TOKEN, "") ?: ""
+        val token = intent?.getStringExtra(KEY_AUTH_TOKEN) ?: prefs.getString(KEY_AUTH_TOKEN, "") ?: ""
+        val orig = intent?.getStringExtra(KEY_ORIGIN) ?: prefs.getString(KEY_ORIGIN, "") ?: ""
+
+        val editor = prefs.edit()
             .putString(KEY_SESSION_ID, sessionId)
             .putString(KEY_EMPLOYEE_ID, employeeId)
             .putString(KEY_PLATFORM, platform)
@@ -219,7 +371,14 @@ class TrackingService : Service(), LocationListener {
             .putFloat(KEY_STATIONARY_RADIUS, stationaryRadius.toFloat())
             .putLong(KEY_STATIONARY_SECONDS, stationarySeconds)
             .putLong(KEY_STARTED_AT, prefs.getLong(KEY_STARTED_AT, System.currentTimeMillis()))
-            .apply()
+
+        if (actId.isNotEmpty()) editor.putString(KEY_ACTIVITY_ID, actId)
+        if (bUrl.isNotEmpty()) editor.putString(KEY_BASE_URL, bUrl)
+        if (sCookie.isNotEmpty()) editor.putString(KEY_SESSION_COOKIE, sCookie)
+        if (csrf.isNotEmpty()) editor.putString(KEY_CSRF_TOKEN, csrf)
+        if (token.isNotEmpty()) editor.putString(KEY_AUTH_TOKEN, token)
+        if (orig.isNotEmpty()) editor.putString(KEY_ORIGIN, orig)
+        editor.apply()
     }
 
     // ── Location updates ─────────────────────────────────────────────────────
@@ -254,8 +413,13 @@ class TrackingService : Service(), LocationListener {
                 )
             }
             updatesRegistered = true
+            lastCapturedLat = Double.NaN
+            lastCapturedLng = Double.NaN
+            capturedStationaryForCurrentLocation = false
             mainHandler.removeCallbacks(stationaryHeartbeatRunnable)
             mainHandler.postDelayed(stationaryHeartbeatRunnable, 3_000L)
+            mainHandler.removeCallbacks(locationPingRunnable)
+            mainHandler.postDelayed(locationPingRunnable, pingIntervalMs)
 
             // Seed with the last known fix so the map is not empty on resume.
             val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
@@ -286,6 +450,10 @@ class TrackingService : Service(), LocationListener {
 
     private fun stopUpdates() {
         mainHandler.removeCallbacks(stationaryHeartbeatRunnable)
+        mainHandler.removeCallbacks(locationPingRunnable)
+        lastCapturedLat = Double.NaN
+        lastCapturedLng = Double.NaN
+        capturedStationaryForCurrentLocation = false
         if (!updatesRegistered) return
         try {
             locationManager.removeUpdates(this)
@@ -350,6 +518,41 @@ class TrackingService : Service(), LocationListener {
         val stationary = activeId != null ||
             (location.hasSpeed() && location.speed < 0.5f)
 
+        // ── Smart local DB capture: capture on movement (e.g. bike), hold when stationary ──
+        val distFromLastCaptured = if (lastCapturedLat.isNaN() || lastCapturedLng.isNaN()) {
+            Double.MAX_VALUE
+        } else {
+            distanceBetween(lastCapturedLat, lastCapturedLng, lat, lng)
+        }
+
+        val hasMoved = distFromLastCaptured >= distanceFilter
+        val isStayingSameLocation = distFromLastCaptured < stationaryRadius && (stationary || (location.hasSpeed() && location.speed < 0.8f))
+
+        var shouldCaptureToLocalDb = false
+
+        if (distFromLastCaptured >= stationaryRadius) {
+            // User moved away to a new location (e.g. riding bike)!
+            // Capture all location points while moving.
+            capturedStationaryForCurrentLocation = false
+            shouldCaptureToLocalDb = true
+        } else if (hasMoved && !isStayingSameLocation) {
+            // Moving in progress (bike riding between points)
+            capturedStationaryForCurrentLocation = false
+            shouldCaptureToLocalDb = true
+        } else {
+            // Staying in the same location (distance < stationaryRadius)
+            if (!capturedStationaryForCurrentLocation) {
+                // Must capture at least 1 coordinate for this location!
+                capturedStationaryForCurrentLocation = true
+                shouldCaptureToLocalDb = true
+                android.util.Log.d("TrackingService", "📍 Captured 1st coordinate for stationary location [$lat, $lng]. Holding further duplicate records.")
+            } else {
+                // User is staying in the same location: DO NOT capture again to local DB!
+                shouldCaptureToLocalDb = false
+                android.util.Log.d("TrackingService", "⏸️ User stationary at same location (dist: ${distFromLastCaptured.toInt()}m). Hold active, skipping duplicate local capture.")
+            }
+        }
+
         val record = JSONObject()
             .put("type", "location")
             .put("id", UUID.randomUUID().toString())
@@ -366,9 +569,22 @@ class TrackingService : Service(), LocationListener {
             .put("recordedAt", now)
             .put("source", "native")
 
-        TrackingQueue.append(this, record)
+        if (shouldCaptureToLocalDb) {
+            lastCapturedLat = lat
+            lastCapturedLng = lng
+            TrackingQueue.append(this, record)
+        }
         broadcast(record)
         prefs.edit().putLong(KEY_LAST_FIX_AT, now).putString(KEY_PROVIDER, location.provider).apply()
+
+        // ── Native background 5-minute ping directly to API ──────────────────
+        lastLocationForPing = location
+        if (!isAppInForeground(this)) {
+            val lastPing = prefs.getLong(KEY_LAST_PING_AT, 0L)
+            if (lastPing == 0L || (now - lastPing) >= pingIntervalMs) {
+                sendLocationPing(location)
+            }
+        }
     }
 
     // ── Stationary state machine (mirror of StationaryDetector in Dart) ──────

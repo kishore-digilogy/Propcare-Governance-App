@@ -10,7 +10,6 @@ import '../../../../core/router/app_router.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/state_avatar.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../../activities/presentation/pages/activities_page.dart';
@@ -18,6 +17,7 @@ import '../../../activities/presentation/pages/activity_execution_page.dart';
 import '../../../activities/presentation/pages/checklist_report_page.dart';
 import '../../../activities/presentation/pages/mmr_mis_page.dart';
 import '../../../activities/presentation/pages/rr_page.dart';
+import '../../../attendance/presentation/pages/attendance_page.dart';
 import '../../../governance_matrix/presentation/pages/governance_matrix_page.dart';
 import '../../../issues/presentation/pages/issues_page.dart';
 import '../../../reports/presentation/pages/reports_page.dart';
@@ -101,11 +101,13 @@ class _DashboardView extends StatelessWidget {
                     return const ShimmerDashboardLoading();
                   }
                   if (state is DashboardError) {
-                    return _ErrorView(
-                      message: state.message,
-                      onRetry: () => context.read<DashboardBloc>().add(
-                        const LoadDashboard(),
-                      ),
+                    final isRestricted = state.message.toLowerCase().contains('403') ||
+                        state.message.toLowerCase().contains('forbidden');
+                    return _Body(
+                      data: DashboardModel.empty,
+                      categoryError: state.message,
+                      isOverviewRestricted: isRestricted,
+                      isFiltering: false,
                     );
                   }
                   if (state is DashboardLoaded) {
@@ -114,6 +116,8 @@ class _DashboardView extends StatelessWidget {
                       selectedZoneId: state.selectedZoneId,
                       selectedClusterId: state.selectedClusterId,
                       selectedRole: state.selectedRole,
+                      categoryError: state.categoryError,
+                      isOverviewRestricted: state.isOverviewRestricted,
                       isFiltering: false,
                     );
                   }
@@ -719,6 +723,8 @@ class _Body extends StatefulWidget {
   final String? selectedClusterId;
   final String? selectedRole;
   final bool isFiltering;
+  final String? categoryError;
+  final bool isOverviewRestricted;
 
   const _Body({
     required this.data,
@@ -726,6 +732,8 @@ class _Body extends StatefulWidget {
     this.selectedClusterId,
     this.selectedRole,
     this.isFiltering = false,
+    this.categoryError,
+    this.isOverviewRestricted = false,
   });
 
   @override
@@ -735,14 +743,15 @@ class _Body extends StatefulWidget {
 class _BodyState extends State<_Body> {
   late final PageController _pageController;
   final ScrollController _scrollController = ScrollController();
-  int _activeToggle = 0; // 0: Governance Overview, 1: Quick Actions
+  late int _activeToggle; // 0: Governance Overview, 1: Quick Actions
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0.0);
   static const double _maxHeroOffset = 136.0;
 
   @override
   void initState() {
     super.initState();
-    _pageController = PageController(initialPage: 0);
+    _activeToggle = widget.isOverviewRestricted ? 1 : 0;
+    _pageController = PageController(initialPage: _activeToggle);
   }
 
   @override
@@ -775,7 +784,11 @@ class _BodyState extends State<_Body> {
     if (notification.metrics.axis == Axis.vertical) {
       final clamped = notification.metrics.pixels.clamp(0.0, _maxHeroOffset);
       if (_scrollOffset.value != clamped) {
-        _scrollOffset.value = clamped;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _scrollOffset.value != clamped) {
+            _scrollOffset.value = clamped;
+          }
+        });
       }
     }
     return false;
@@ -916,7 +929,11 @@ class _BodyState extends State<_Body> {
 
               if (widget.isFiltering)
                 const _DashboardBelowFilterShimmer()
-              else ...[
+              else if (widget.isOverviewRestricted) ...[
+                _buildOverviewRestrictedCard(context),
+              ] else if (widget.categoryError != null && data.counts.sites == 0) ...[
+                _buildCategoryErrorCard(context, widget.categoryError!),
+              ] else ...[
                 // ── Top 4 Site Stat Cards (Total Sites: 15, Live Sites: 9, Lost Sites: 6, Special Attention: 0)
                 _WebTopStatCards(data: data),
                 const SizedBox(height: 14),
@@ -1002,6 +1019,253 @@ class _BodyState extends State<_Body> {
         key: const PageStorageKey('quick_actions_page'),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: const [_QuickActionsGridView()],
+      ),
+    );
+  }
+
+  Widget _buildOverviewRestrictedCard(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEE2E2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.shield_outlined,
+                  color: Color(0xFFEF4444),
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Governance Analytics Restricted',
+                      style: GoogleFonts.outfit(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Executive overview view is not permitted for your account role',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        color: const Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Your account does not have permission to view executive analytics. You can still manage all your assigned activities, attendance, and sites below:',
+            style: GoogleFonts.outfit(
+              fontSize: 13,
+              color: const Color(0xFF334155),
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                onPressed: () {
+                  setState(() => _activeToggle = 1);
+                  _pageController.animateToPage(
+                    1,
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeInOut,
+                  );
+                },
+                icon: const Icon(Icons.bolt_rounded, size: 16),
+                label: const Text('View Quick Actions'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _kBlue,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const ActivitiesPage(isTeam: false),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.verified_outlined, size: 16),
+                label: const Text('My Governance'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF0F172A),
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const AttendancePage(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                label: const Text('Attendance'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF0F172A),
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCategoryErrorCard(BuildContext context, String error) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFFED7AA)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF7ED),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.cloud_off_rounded,
+                  color: Color(0xFFEA580C),
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Unable to Load Governance Analytics',
+                      style: GoogleFonts.outfit(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Temporary server issue loading this category',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        color: const Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'We could not load the governance overview charts from the server. Your other categories, quick actions, and assigned visits are still available.',
+            style: GoogleFonts.outfit(
+              fontSize: 13,
+              color: const Color(0xFF475569),
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              ElevatedButton.icon(
+                onPressed: () {
+                  context.read<DashboardBloc>().add(LoadDashboard(
+                        zoneId: widget.selectedZoneId,
+                        clusterId: widget.selectedClusterId,
+                        role: widget.selectedRole,
+                      ));
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Retry Overview'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _kBlue,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: () {
+                  setState(() => _activeToggle = 1);
+                  _pageController.animateToPage(
+                    1,
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeInOut,
+                  );
+                },
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF0F172A),
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: const Text('Go to Quick Actions'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1429,8 +1693,22 @@ class _QuickActionsGridView extends StatelessWidget {
         ),
       ];
     } else {
-      // Others (HR, Operations, EHS, etc. as shown in image)
+      // Others (HR, Operations, EHS, RA, etc. as shown in image)
       items = [
+        (
+          title: 'My Governance',
+          subtitle: 'Assigned checklist audits & visits',
+          icon: Icons.verified_outlined,
+          iconColor: const Color(0xFF2563EB),
+          bgColor: const Color(0xFFEFF6FF),
+        ),
+        (
+          title: 'Attendance',
+          subtitle: 'Site visit check-in, check-out & geo tracking',
+          icon: Icons.calendar_today_rounded,
+          iconColor: const Color(0xFF059669),
+          bgColor: const Color(0xFFECFDF5),
+        ),
         (
           title: 'Reports',
           subtitle: 'Governance visits, metrics & performance exports',
@@ -1500,6 +1778,27 @@ class _QuickActionsGridView extends StatelessWidget {
   }
 
   void _handleQuickActionTap(BuildContext context, String title) {
+    if (title == 'My Governance') {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const ActivitiesPage(isTeam: false)),
+      );
+      return;
+    }
+
+    if (title == 'Attendance') {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const AttendancePage()),
+      );
+      return;
+    }
+
+    if (title == 'All Sites' || title == 'Sites') {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const AllSitesPage()),
+      );
+      return;
+    }
+
     if (title == 'Checklist Report') {
       Navigator.of(
         context,
@@ -7611,21 +7910,4 @@ class _TC extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Error view
-// ─────────────────────────────────────────────────────────────────────────────
 
-class _ErrorView extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  const _ErrorView({required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return AppErrorView(
-      error: message,
-      customTitle: 'Failed to Load Dashboard',
-      onRetry: onRetry,
-    );
-  }
-}
