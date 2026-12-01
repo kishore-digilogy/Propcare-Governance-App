@@ -16,8 +16,8 @@ import '../../../activities/data/models/site_activity_item_model.dart';
 import '../../../attendance/data/datasources/attendance_remote_datasource.dart';
 import '../../core/utils/formatters.dart';
 import '../../services/tracking_controller.dart';
+import '../pages/clock_in_page.dart';
 import '../pages/field_tracking_page.dart';
-import '../pages/tracking_session_history_page.dart';
 import 'activity_picker_bottom_sheet.dart';
 
 /// Clean & Compact Attendance Duty Card for Dashboard Header.
@@ -54,43 +54,55 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
   }
 
   bool _isMapActive(Map<String, dynamic> item) {
-    // 1. Direct status and tracking flags
-    final status = item['status']?.toString().toUpperCase();
-    final active = item['active'];
-    final trackingActive = item['trackingActive'];
-    final type = item['type']?.toString().toLowerCase();
     final checkOutAt = item['checkOutAt'];
-
-    if (active == true || trackingActive == true || status == 'ACTIVE') {
-      return true;
-    }
-    if (type == 'checkin' && (checkOutAt == null || checkOutAt.toString().isEmpty)) {
-      return true;
+    if (checkOutAt != null && checkOutAt.toString().trim().isNotEmpty) {
+      return false; // Already checked out
     }
 
-    // 2. Inner tracking object
+    final trackingActive = item['trackingActive'];
+    if (trackingActive == true) return true;
+    if (trackingActive == false) return false;
+
+    final active = item['active'];
+    final status = item['status']?.toString().toUpperCase();
+    final type = item['type']?.toString().toLowerCase();
+
+    if (active == true || status == 'ACTIVE') return true;
+    if (type == 'checkin') return true;
+
     final tracking = item['tracking'];
-    if (tracking is Map && tracking['active'] == true) {
-      return true;
+    if (tracking is Map) {
+      if (tracking['active'] == true) return true;
+      if (tracking['stoppedAt'] != null &&
+          tracking['stoppedAt'].toString().trim().isNotEmpty) {
+        return false;
+      }
     }
 
-    // 3. Inner activity object
     final activity = item['activity'];
     if (activity is Map) {
-      final actStatus = activity['status']?.toString().toUpperCase();
       final actGeo = activity['geo'];
       if (actGeo is Map) {
+        final actCheckOut = actGeo['checkOutAt'];
+        if (actCheckOut != null && actCheckOut.toString().trim().isNotEmpty) {
+          return false;
+        }
         final actTracking = actGeo['tracking'];
-        if (actTracking is Map && actTracking['active'] == true) {
-          return true;
-        }
-        if (actGeo['checkInAt'] != null && actGeo['checkOutAt'] == null) {
-          return true;
-        }
+        if (actTracking is Map && actTracking['active'] == true) return true;
+        if (actGeo['checkInAt'] != null && actCheckOut == null) return true;
       }
-      if (actStatus == 'ACTIVE' || actStatus == 'ON SITE' || actStatus == 'IN_PROGRESS') {
+      final actStatus = activity['status']?.toString().toUpperCase();
+      if (actStatus == 'ACTIVE' ||
+          actStatus == 'ON SITE' ||
+          actStatus == 'IN_PROGRESS') {
         return true;
       }
+    }
+
+    // Checked in, not yet checked out
+    final checkInAt = item['checkInAt'];
+    if (checkInAt != null && checkInAt.toString().trim().isNotEmpty) {
+      return true;
     }
     return false;
   }
@@ -175,24 +187,24 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
             });
           }
           return;
-        } else if (activeList.isNotEmpty || !storedCheckedIn) {
-          // Server returned tracking data and NO active session found: show Check In!
-          await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
-          await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
-          await HiveStorage.delete(StorageKeys.activeTrackingStartTime);
-
-          if (LocationTrackingService.instance.isTracking) {
-            await LocationTrackingService.instance.stopTracking();
-          }
-
-          if (mounted) {
-            setState(() {
-              _isServerCheckedIn = false;
-              _serverCheckedInActivityId = null;
-            });
-          }
-          return;
         }
+
+        // No active session on server — always restore checked-out / ready UI
+        await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
+        await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
+        await HiveStorage.delete(StorageKeys.activeTrackingStartTime);
+
+        if (LocationTrackingService.instance.isTracking) {
+          await LocationTrackingService.instance.stopTracking();
+        }
+
+        if (mounted) {
+          setState(() {
+            _isServerCheckedIn = false;
+            _serverCheckedInActivityId = null;
+          });
+        }
+        return;
       } catch (e) {
         developer.log('Check server attendance notice: $e', name: 'Dashboard');
         // On network failure, retain local storage state gracefully
@@ -272,11 +284,8 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
             isDutyStored ||
             isTrackingActive ||
             _controller.isCheckedIn;
-        final isLive = isTrackingActive || _controller.isTrackingLive || isCheckedIn;
-        final distanceToOffice = _controller.distanceToOffice;
-        final insideOffice =
-            distanceToOffice != null &&
-            _controller.isInsideOffice(distanceToOffice);
+        final isLive =
+            isTrackingActive || _controller.isTrackingLive || isCheckedIn;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -299,18 +308,12 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
               const SizedBox(height: 12),
             ],
 
-            // ── Clean Single Duty Attendance Card ─────────────────────
-            _AttendanceDutyCard(
-              controller: _controller,
+            // ── Welcome check-in card (opens dedicated Clock In page)
+            _WelcomeCheckInCard(
               isCheckedIn: isCheckedIn,
               isLive: isLive,
-              insideOffice: insideOffice,
-              distanceToOffice: distanceToOffice,
               isLoading: _isLoadingServerStatus,
-              onCheckIn: _handleOfficeCheckIn,
-              onCheckOut: _handleOfficeCheckOut,
-              onOpenTrackingPage: _openTrackingPage,
-              onOpenHistory: _openHistoryPage,
+              onOpenClockIn: () => _openClockInPage(),
             ),
           ],
         );
@@ -318,16 +321,25 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
     );
   }
 
+  void _openClockInPage() {
+    Navigator.of(context)
+        .push(
+      MaterialPageRoute(
+        builder: (_) => const ClockInPage(),
+      ),
+    )
+        .then((_) async {
+      if (!mounted) return;
+      // Re-sync immediately so clock-out restores "Ready to start your day?"
+      setState(() => _isLoadingServerStatus = true);
+      await _checkServerAttendanceStatus();
+    });
+  }
+
   void _openTrackingPage() {
     Navigator.of(
       context,
     ).push(MaterialPageRoute(builder: (_) => const FieldTrackingPage()));
-  }
-
-  void _openHistoryPage() {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const TrackingSessionHistoryPage()),
-    );
   }
 
   Future<bool> _ensureLocationPermissionsForDuty() async {
@@ -520,7 +532,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => _ConfirmDutyCheckInDialog(
+      builder: (ctx) => ConfirmDutyCheckInDialog(
         controller: _controller,
         onConfirm: (selectedActivity) async {
           final loc = await LocationService.getCurrentLocation();
@@ -535,6 +547,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
               longitude: loc.longitude,
               accuracy: loc.accuracy,
               capturedAt: loc.capturedAt,
+              batteryPercent: loc.batteryPercent,
             );
           }
 
@@ -639,7 +652,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => _ConfirmDutyCheckOutDialog(
+      builder: (ctx) => ConfirmDutyCheckOutDialog(
         controller: _controller,
         defaultActivityId: activeId,
         onConfirm: (selectedActivity) async {
@@ -655,6 +668,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
                 longitude: loc.longitude,
                 accuracy: loc.accuracy,
                 capturedAt: loc.capturedAt,
+                batteryPercent: loc.batteryPercent,
               );
             } catch (e) {
               developer.log('Check-out notice: $e', name: 'Dashboard');
@@ -696,329 +710,233 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Day Duty Attendance Card
+// Welcome check-in card (dashboard)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _AttendanceDutyCard extends StatelessWidget {
-  final AppController controller;
+class _WelcomeCheckInCard extends StatelessWidget {
   final bool isCheckedIn;
   final bool isLive;
-  final bool insideOffice;
-  final double? distanceToOffice;
   final bool isLoading;
-  final VoidCallback onCheckIn;
-  final VoidCallback onCheckOut;
-  final VoidCallback onOpenTrackingPage;
-  final VoidCallback onOpenHistory;
+  final VoidCallback onOpenClockIn;
 
-  const _AttendanceDutyCard({
-    required this.controller,
+  const _WelcomeCheckInCard({
     required this.isCheckedIn,
     required this.isLive,
-    required this.insideOffice,
-    required this.distanceToOffice,
     this.isLoading = false,
-    required this.onCheckIn,
-    required this.onCheckOut,
-    required this.onOpenTrackingPage,
-    required this.onOpenHistory,
+    required this.onOpenClockIn,
   });
+
+  String get _userFirstName {
+    final raw = HiveStorage.userName?.trim();
+    if (raw != null && raw.isNotEmpty && raw != 'null') {
+      return raw.split(RegExp(r'\s+')).first;
+    }
+    final profile = HiveStorage.userProfile;
+    final fromProfile = profile?['name'] ?? profile?['fullName'] ?? profile?['firstName'];
+    if (fromProfile != null && fromProfile.toString().trim().isNotEmpty) {
+      return fromProfile.toString().trim().split(RegExp(r'\s+')).first;
+    }
+    return 'there';
+  }
+
+  String get _greeting {
+    final hour = DateTime.now().hour;
+    // Match dashboard greeting windows: morning < 12, afternoon < 17, else evening
+    if (hour >= 4 && hour < 12) return 'Good Morning';
+    if (hour >= 12 && hour < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  }
+
+  IconData get _greetingIcon {
+    final hour = DateTime.now().hour;
+    if (hour >= 4 && hour < 12) return Icons.wb_sunny_rounded; // morning
+    if (hour >= 12 && hour < 17) return Icons.wb_twilight_rounded; // afternoon
+    return Icons.nights_stay_rounded; // evening / night
+  }
+
+  Color get _greetingIconColor {
+    final hour = DateTime.now().hour;
+    if (hour >= 4 && hour < 12) return const Color(0xFFFFB300);
+    if (hour >= 12 && hour < 17) return const Color(0xFFFF8A00);
+    return const Color(0xFF5C6BC0);
+  }
+
+  String get _formattedDate {
+    const days = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    final now = DateTime.now();
+    return '${days[now.weekday - 1]}, ${months[now.month - 1]} ${now.day}';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final attendance = controller.attendance;
+    final ctaLabel = isLoading
+        ? 'Syncing...'
+        : isCheckedIn
+            ? 'Open'
+            : 'Check in';
+    final prompt = isCheckedIn
+        ? (isLive ? 'Duty tracking is live' : 'You are on duty')
+        : 'Ready to start your day?';
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: const Color(0xFFE8F5E9),
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: isLive
-              ? const Color(0xFF10B981).withValues(alpha: 0.35)
-              : const Color(0xFFE2E8F0),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isLive ? const Color(0x0C10B981) : const Color(0x0A0F172A),
-            blurRadius: 18,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Header Status Row
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _StatusBeacon(
-                label: isLive
-                    ? 'TRACKING LIVE'
-                    : isCheckedIn
-                    ? 'DUTY PAUSED'
-                    : 'OFF DUTY',
-                color: isLive
-                    ? const Color(0xFF10B981)
-                    : isCheckedIn
-                    ? const Color(0xFFF59E0B)
-                    : const Color(0xFF64748B),
-                isPulsing: isLive,
-              ),
-              const Spacer(),
-              // Session History Button
-              InkWell(
-                onTap: onOpenHistory,
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.history_rounded,
-                        size: 13,
-                        color: Color(0xFF2563EB),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'History',
-                        style: GoogleFonts.outfit(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF2563EB),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              // GPS Accuracy Pill
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.gps_fixed_rounded,
-                      size: 12,
-                      color: Color(0xFF0284C7),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      controller.position != null
-                          ? '±${controller.accuracy.round()}m'
-                          : 'GPS Ready',
-                      style: GoogleFonts.outfit(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF334155),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // ── Timer & Duty Status
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: isCheckedIn
-                        ? [const Color(0xFF10B981), const Color(0xFF059669)]
-                        : [const Color(0xFF3B82F6), const Color(0xFF1D4ED8)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color:
-                          (isCheckedIn
-                                  ? const Color(0xFF10B981)
-                                  : const Color(0xFF3B82F6))
-                              .withValues(alpha: 0.25),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Icon(
-                  isCheckedIn ? Icons.timer_outlined : Icons.touch_app_rounded,
-                  color: Colors.white,
-                  size: 26,
-                ),
-              ),
-              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isCheckedIn ? 'ON DUTY TIME' : 'DAILY ATTENDANCE',
+                      _formattedDate,
                       style: GoogleFonts.outfit(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                        color: const Color(0xFF64748B),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFF4CAF50),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    if (isCheckedIn)
-                      _LiveClockWidget(
-                        startAt: attendance?.checkInAt ??
-                            (HiveStorage.getString(StorageKeys.activeTrackingStartTime) != null
-                                ? DateTime.tryParse(HiveStorage.getString(StorageKeys.activeTrackingStartTime)!)
-                                : null) ??
-                            DateTime.now(),
-                        endAt: attendance?.checkOutAt,
-                      )
-                    else
-                      Text(
-                        'Not Checked In',
-                        style: GoogleFonts.outfit(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF0F172A),
-                        ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '$_greeting, $_userFirstName.',
+                      style: GoogleFonts.outfit(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF1A1A1A),
+                        height: 1.2,
                       ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      isCheckedIn
+                          ? 'Stay productive — your field duty session is active.'
+                          : 'Have a great day with full of productivity and good vibes!',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w400,
+                        color: const Color(0xFF757575),
+                        height: 1.35,
+                      ),
+                    ),
                   ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                width: 52,
+                height: 52,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  _greetingIcon,
+                  color: _greetingIconColor,
+                  size: 28,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-
-          // ── Current Address / Geofence Snippet (With Permission Request & Multi-Line Address)
-          _LocationFieldTile(
-            controller: controller,
-            insideOffice: insideOffice,
-            distanceToOffice: distanceToOffice,
-            onOpenHistory: onOpenHistory,
-          ),
           const SizedBox(height: 16),
-
-          // ── Main Attendance Actions
-          if (isCheckedIn)
-            Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 46,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB),
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
+          Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            elevation: 0.5,
+            shadowColor: Colors.black26,
+            child: InkWell(
+              onTap: isLoading ? null : onOpenClockIn,
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5F5F5),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      onPressed: onOpenTrackingPage,
-                      icon: const Icon(Icons.explore_rounded, size: 18),
-                      label: Text(
-                        'Field Map & Sites →',
+                      child: Icon(
+                        isCheckedIn
+                            ? Icons.timer_outlined
+                            : Icons.meeting_room_rounded,
+                        color: const Color(0xFFFF8A00),
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        prompt,
                         style: GoogleFonts.outfit(
-                          fontSize: 13.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
+                          color: const Color(0xFF1A1A1A),
                         ),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  height: 46,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      backgroundColor: const Color(0xFFEF4444),
-                      disabledBackgroundColor: const Color(0xFFFCA5A5),
-                      disabledForegroundColor: Colors.white70,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                    ),
-                    onPressed: (controller.busy || isLoading) ? null : onCheckOut,
-                    icon: (controller.busy || isLoading)
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF8A00),
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: isLoading
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              ctaLabel,
+                              style: GoogleFonts.outfit(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
                             ),
-                          )
-                        : const Icon(Icons.logout_rounded, size: 18),
-                    label: Text(
-                      isLoading ? 'Syncing...' : 'Check Out',
-                      style: GoogleFonts.outfit(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                      ),
                     ),
-                  ),
-                ),
-              ],
-            )
-          else
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2563EB),
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: const Color(0xFF93C5FD),
-                  disabledForegroundColor: Colors.white70,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                onPressed: (controller.busy || isLoading) ? null : onCheckIn,
-                icon: (controller.busy || isLoading)
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.fingerprint_rounded, size: 20),
-                label: Text(
-                  isLoading ? 'Syncing Duty Status...' : 'Check In for Duty',
-                  style: GoogleFonts.outfit(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  ],
                 ),
               ),
             ),
+          ),
         ],
       ),
     );
@@ -1156,13 +1074,11 @@ class _LocationFieldTile extends StatefulWidget {
   final AppController controller;
   final bool insideOffice;
   final double? distanceToOffice;
-  final VoidCallback onOpenHistory;
 
   const _LocationFieldTile({
     required this.controller,
     required this.insideOffice,
     required this.distanceToOffice,
-    required this.onOpenHistory,
   });
 
   @override
@@ -1300,11 +1216,7 @@ class _LocationFieldTileState extends State<_LocationFieldTile> {
 
     return InkWell(
       onTap: () {
-        if (!hasAddress && controller.position == null) {
-          controller.refreshCurrentPosition(silent: false);
-        } else {
-          widget.onOpenHistory();
-        }
+        controller.refreshCurrentPosition(silent: false);
       },
       borderRadius: BorderRadius.circular(14),
       child: Container(
@@ -1427,8 +1339,8 @@ class _NoticePill extends StatelessWidget {
   }
 }
 
-class _ConfirmDutyCheckInDialog extends StatefulWidget {
-  const _ConfirmDutyCheckInDialog({
+class ConfirmDutyCheckInDialog extends StatefulWidget {
+  const ConfirmDutyCheckInDialog({
     required this.controller,
     required this.onConfirm,
   });
@@ -1437,11 +1349,11 @@ class _ConfirmDutyCheckInDialog extends StatefulWidget {
   final Future<void> Function(SiteActivityItemModel? selectedActivity) onConfirm;
 
   @override
-  State<_ConfirmDutyCheckInDialog> createState() =>
-      _ConfirmDutyCheckInDialogState();
+  State<ConfirmDutyCheckInDialog> createState() =>
+      ConfirmDutyCheckInDialogState();
 }
 
-class _ConfirmDutyCheckInDialogState extends State<_ConfirmDutyCheckInDialog> {
+class ConfirmDutyCheckInDialogState extends State<ConfirmDutyCheckInDialog> {
   bool _isSubmitting = false;
   List<SiteActivityItemModel> _activities = [];
   SiteActivityItemModel? _selectedActivity;
@@ -1529,19 +1441,8 @@ class _ConfirmDutyCheckInDialogState extends State<_ConfirmDutyCheckInDialog> {
         _checkedOutActivityIds = checkedOut;
         _loadingActivities = false;
 
-        // Auto-select the first fresh activity that is NOT completed, NOT checked in, and NOT checked out
-        final available = _activities.where((a) {
-          final isCompleted = a.status.toUpperCase() == 'COMPLETED';
-          final isIn = _checkedInActivityIds.contains(a.id);
-          final isOut = _checkedOutActivityIds.contains(a.id);
-          return !isCompleted && !isIn && !isOut;
-        }).toList();
-
-        if (available.isNotEmpty) {
-          _selectedActivity = available.first;
-        } else {
-          _selectedActivity = null;
-        }
+        // Do not auto-select — activity is optional for daily duty check-in.
+        _selectedActivity = null;
       });
     } catch (_) {
       if (mounted) {
@@ -1557,7 +1458,7 @@ class _ConfirmDutyCheckInDialogState extends State<_ConfirmDutyCheckInDialog> {
       context,
       title: 'Select Governance Activity',
       subtitle:
-          'Choose your destination site visit to perform GPS inspection and complete visit.',
+          'Optional — pick a site visit, or leave empty for daily duty check-in.',
       activities: _activities,
       selectedActivity: _selectedActivity,
       allowCompletedSelection: false,
@@ -1567,18 +1468,62 @@ class _ConfirmDutyCheckInDialogState extends State<_ConfirmDutyCheckInDialog> {
       isCheckInMode: true,
     );
 
-    if (selected != null && mounted) {
+    if (!mounted) return;
+    // null from picker means user dismissed; keep current selection.
+    // To clear, use the clear action on the field.
+    if (selected != null) {
       setState(() => _selectedActivity = selected);
     }
   }
 
+  Future<bool> _confirmCheckInWithoutActivity() async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          'No activity selected',
+          style: GoogleFonts.outfit(fontWeight: FontWeight.w700, fontSize: 16),
+        ),
+        content: Text(
+          'Check in for daily duty without an assigned site activity? You can still track location.',
+          style: GoogleFonts.outfit(
+            fontSize: 13.5,
+            color: const Color(0xFF475569),
+            height: 1.4,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF64748B),
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              'Continue',
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF2563EB),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return result == true;
+  }
+
   Future<void> _handleConfirm() async {
-    if (_activities.isNotEmpty && _selectedActivity == null) {
-      AppSnackBar.show(
-        context,
-        message: 'Please select an assigned activity to proceed.',
-      );
-      return;
+    if (_selectedActivity == null) {
+      final ok = await _confirmCheckInWithoutActivity();
+      if (!ok) return;
     }
     setState(() => _isSubmitting = true);
     try {
@@ -1742,7 +1687,7 @@ class _ConfirmDutyCheckInDialogState extends State<_ConfirmDutyCheckInDialog> {
                       ),
                       const SizedBox(width: 5),
                       Text(
-                        'ASSIGNED SITE & ACTIVITY',
+                        'SITE & ACTIVITY (OPTIONAL)',
                         style: GoogleFonts.outfit(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
@@ -1784,20 +1729,24 @@ class _ConfirmDutyCheckInDialogState extends State<_ConfirmDutyCheckInDialog> {
                                       ? '${_selectedActivity!.siteName} — ${_selectedActivity!.title}'
                                       : (_loadingActivities
                                           ? 'Loading activities...'
-                                          : 'No assigned activity'),
+                                          : 'Optional — for daily duty leave empty'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.outfit(
                                     fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF0F172A),
+                                    fontWeight: _selectedActivity != null
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: _selectedActivity != null
+                                        ? const Color(0xFF0F172A)
+                                        : const Color(0xFF64748B),
                                   ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   _selectedActivity != null
                                       ? '${_selectedActivity!.code} · ${_selectedActivity!.roleLabel}'
-                                      : 'Tap to pick an assigned visit',
+                                      : 'Tap to pick a site visit if needed',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.outfit(
@@ -1829,6 +1778,22 @@ class _ConfirmDutyCheckInDialogState extends State<_ConfirmDutyCheckInDialog> {
                                   fontWeight: FontWeight.w600,
                                   color: const Color(0xFF2563EB),
                                 ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Clear activity',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 28,
+                                minHeight: 28,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _selectedActivity = null),
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: Color(0xFF94A3B8),
                               ),
                             ),
                           ],
@@ -2095,8 +2060,8 @@ class _ConfirmDutyCheckInDialogState extends State<_ConfirmDutyCheckInDialog> {
   }
 }
 
-class _ConfirmDutyCheckOutDialog extends StatefulWidget {
-  const _ConfirmDutyCheckOutDialog({
+class ConfirmDutyCheckOutDialog extends StatefulWidget {
+  const ConfirmDutyCheckOutDialog({
     required this.controller,
     this.defaultActivityId,
     required this.onConfirm,
@@ -2107,12 +2072,12 @@ class _ConfirmDutyCheckOutDialog extends StatefulWidget {
   final Future<void> Function(SiteActivityItemModel? selectedActivity) onConfirm;
 
   @override
-  State<_ConfirmDutyCheckOutDialog> createState() =>
-      _ConfirmDutyCheckOutDialogState();
+  State<ConfirmDutyCheckOutDialog> createState() =>
+      ConfirmDutyCheckOutDialogState();
 }
 
-class _ConfirmDutyCheckOutDialogState
-    extends State<_ConfirmDutyCheckOutDialog> {
+class ConfirmDutyCheckOutDialogState
+    extends State<ConfirmDutyCheckOutDialog> {
   bool _isSubmitting = false;
   List<SiteActivityItemModel> _activities = [];
   SiteActivityItemModel? _selectedActivity;

@@ -77,6 +77,7 @@ abstract class ActivitiesRemoteDataSource {
     required double longitude,
     required double accuracy,
     required String capturedAt,
+    int? batteryPercent,
   });
 
   Future<List<Map<String, dynamic>>> getLocationTrail(String activityId);
@@ -88,6 +89,17 @@ abstract class ActivitiesRemoteDataSource {
   Future<List<Map<String, dynamic>>> getLiveTracking({
     bool activeOnly = true,
     String? siteId,
+    int? limit,
+    int? offset,
+    String? date,
+  });
+
+  Future<Map<String, dynamic>> getLiveTrackingFull({
+    bool activeOnly = false,
+    String? siteId,
+    int? limit,
+    int? offset,
+    String? date,
   });
 }
 
@@ -432,6 +444,7 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     required double longitude,
     required double accuracy,
     required String capturedAt,
+    int? batteryPercent,
   }) async {
     final path = '/activities/$activityId/location-pings';
     final freshCapturedAt = (capturedAt.isNotEmpty &&
@@ -445,6 +458,7 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
         'longitude': longitude,
         'accuracy': accuracy,
         'capturedAt': freshCapturedAt,
+        if (batteryPercent != null) 'batteryPercent': batteryPercent,
       },
     };
     final response = await _dio.post(path, data: payload);
@@ -517,23 +531,58 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
   Future<List<Map<String, dynamic>>> getLiveTracking({
     bool activeOnly = true,
     String? siteId,
+    int? limit,
+    int? offset,
+    String? date,
   }) async {
-    final path = '/activities/tracking/live';
-    final queryParams = <String, dynamic>{
-      if (activeOnly) 'active': 'true',
-      if (siteId != null && siteId.isNotEmpty) 'siteId': siteId,
-    };
-    final response = await _dio.get(path, queryParameters: queryParams);
-    if (response.data is List) {
+    final full = await getLiveTrackingFull(
+      activeOnly: activeOnly,
+      siteId: siteId,
+      limit: limit,
+      offset: offset,
+      date: date,
+    );
+    if (full['items'] is List) {
       return List<Map<String, dynamic>>.from(
-        (response.data as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
+        (full['items'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
       );
-    } else if (response.data is Map && response.data['users'] is List) {
+    } else if (full['users'] is List) {
       return List<Map<String, dynamic>>.from(
-        (response.data['users'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
+        (full['users'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
       );
     }
     return [];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getLiveTrackingFull({
+    bool activeOnly = false,
+    String? siteId,
+    int? limit,
+    int? offset,
+    String? date,
+  }) async {
+    const path = '/activities/tracking/live';
+    final queryParams = <String, dynamic>{
+      'active': activeOnly ? 'true' : 'false',
+      if (limit != null) 'limit': limit,
+      if (offset != null) 'offset': offset,
+      if (date != null && date.isNotEmpty) 'date': date,
+      if (siteId != null && siteId.isNotEmpty) 'siteId': siteId,
+    };
+    final response = await _dio.get(path, queryParameters: queryParams);
+    if (response.data is Map<String, dynamic>) {
+      return response.data as Map<String, dynamic>;
+    } else if (response.data is Map) {
+      return Map<String, dynamic>.from(response.data as Map);
+    } else if (response.data is List) {
+      return {
+        'items': List<Map<String, dynamic>>.from(
+          (response.data as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)),
+        ),
+      };
+    }
+    return {};
   }
 }
 

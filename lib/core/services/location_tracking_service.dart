@@ -19,6 +19,8 @@ import 'location_service.dart';
 class LocationTrackingStatus {
   final bool isTracking;
   final String? activityId;
+  final String? siteId;
+  final String? sessionId;
   final String? siteName;
   final bool isOnHold;
   final LocationResult? lastPingLocation;
@@ -30,6 +32,8 @@ class LocationTrackingStatus {
   const LocationTrackingStatus({
     this.isTracking = false,
     this.activityId,
+    this.siteId,
+    this.sessionId,
     this.siteName,
     this.isOnHold = false,
     this.lastPingLocation,
@@ -42,6 +46,8 @@ class LocationTrackingStatus {
   LocationTrackingStatus copyWith({
     bool? isTracking,
     String? activityId,
+    String? siteId,
+    String? sessionId,
     String? siteName,
     bool? isOnHold,
     LocationResult? lastPingLocation,
@@ -53,6 +59,8 @@ class LocationTrackingStatus {
     return LocationTrackingStatus(
       isTracking: isTracking ?? this.isTracking,
       activityId: activityId ?? this.activityId,
+      siteId: siteId ?? this.siteId,
+      sessionId: sessionId ?? this.sessionId,
       siteName: siteName ?? this.siteName,
       isOnHold: isOnHold ?? this.isOnHold,
       lastPingLocation: lastPingLocation ?? this.lastPingLocation,
@@ -91,6 +99,8 @@ class LocationTrackingService with WidgetsBindingObserver {
 
   bool get isTracking => _status.isTracking;
   String? get activeActivityId => _status.activityId;
+  String? get activeSiteId => _status.siteId;
+  String? get activeSessionId => _status.sessionId;
   bool get isOnHold => _status.isOnHold;
 
   /// Movement threshold (in meters). If movement is less than this, user is on hold.
@@ -132,7 +142,19 @@ class LocationTrackingService with WidgetsBindingObserver {
     final savedActivityId = HiveStorage.getString(
       StorageKeys.activeTrackingActivityId,
     );
-    if (savedActivityId != null && savedActivityId.isNotEmpty) {
+    final savedSiteId = HiveStorage.getString(StorageKeys.activeTrackingSiteId);
+    final savedSessionId =
+        HiveStorage.getString(StorageKeys.activeTrackingSessionId);
+    final dutyOn = HiveStorage.get<bool>(StorageKeys.isDutyCheckedIn) ?? false;
+    final canResume = dutyOn ||
+        (savedActivityId != null && savedActivityId.isNotEmpty) ||
+        (savedSessionId != null && savedSessionId.isNotEmpty) ||
+        (savedSiteId != null && savedSiteId.isNotEmpty);
+
+    if (canResume) {
+      final trackingKey = (savedActivityId != null && savedActivityId.isNotEmpty)
+          ? savedActivityId
+          : (savedSessionId ?? savedSiteId ?? 'duty_tracking');
       final savedSiteName = HiveStorage.getString(
         StorageKeys.activeTrackingSiteName,
       );
@@ -166,7 +188,9 @@ class LocationTrackingService with WidgetsBindingObserver {
       _updateStatus(
         LocationTrackingStatus(
           isTracking: true,
-          activityId: savedActivityId,
+          activityId: trackingKey,
+          siteId: savedSiteId,
+          sessionId: savedSessionId,
           siteName: savedSiteName,
           pingsSent: pingsCount,
           lastPingLocation: lastLoc,
@@ -176,28 +200,40 @@ class LocationTrackingService with WidgetsBindingObserver {
       );
 
       _startTimer();
-      _syncNativeTracking(savedActivityId);
+      _syncNativeTracking(
+        activityId: trackingKey,
+        siteId: savedSiteId,
+      );
       developer.log(
-        'Resumed active tracking for activity $savedActivityId (Pings: $pingsCount)',
+        'Resumed active tracking for $trackingKey (Pings: $pingsCount)',
         name: 'LocationTracking',
       );
     }
   }
 
-  /// Starts continuous 5-minute tracking for an activity upon check-in.
+  /// Starts continuous 5-minute tracking upon check-in.
+  /// [activityId] and [siteId] are optional; tracking can run with only [sessionId] / duty flag.
   Future<void> startTracking({
-    required String activityId,
+    String? activityId,
+    String? siteId,
+    String? sessionId,
     String? siteName,
     LocationResult? initialLocation,
   }) async {
-    // If already tracking another activity, stop previous first
-    if (_status.isTracking && _status.activityId != activityId) {
+    final trackingKey = (activityId != null && activityId.isNotEmpty)
+        ? activityId
+        : (sessionId ?? siteId ?? 'duty_tracking');
+
+    // If already tracking another session, stop previous first
+    if (_status.isTracking && _status.activityId != trackingKey) {
       await stopTracking();
     }
 
     _status = LocationTrackingStatus(
       isTracking: true,
-      activityId: activityId,
+      activityId: trackingKey,
+      siteId: siteId,
+      sessionId: sessionId,
       siteName: siteName,
       lastPingLocation: initialLocation,
       lastPingTime: initialLocation != null ? DateTime.now() : null,
@@ -208,7 +244,17 @@ class LocationTrackingService with WidgetsBindingObserver {
     _statusController.add(_status);
 
     // Persist in local storage
-    await HiveStorage.put(StorageKeys.activeTrackingActivityId, activityId);
+    await HiveStorage.put(StorageKeys.activeTrackingActivityId, trackingKey);
+    if (siteId != null && siteId.isNotEmpty) {
+      await HiveStorage.put(StorageKeys.activeTrackingSiteId, siteId);
+    } else {
+      await HiveStorage.delete(StorageKeys.activeTrackingSiteId);
+    }
+    if (sessionId != null && sessionId.isNotEmpty) {
+      await HiveStorage.put(StorageKeys.activeTrackingSessionId, sessionId);
+    } else {
+      await HiveStorage.delete(StorageKeys.activeTrackingSessionId);
+    }
     if (siteName != null) {
       await HiveStorage.put(StorageKeys.activeTrackingSiteName, siteName);
     }
@@ -234,9 +280,9 @@ class LocationTrackingService with WidgetsBindingObserver {
 
     _startTimer();
     _startMovementStream();
-    _syncNativeTracking(activityId);
+    _syncNativeTracking(activityId: trackingKey, siteId: siteId);
     developer.log(
-      'Started location tracking for $activityId (every ${pingInterval.inMinutes} mins)',
+      'Started location tracking for $trackingKey (every ${pingInterval.inMinutes} mins)',
       name: 'LocationTracking',
     );
   }
@@ -248,7 +294,7 @@ class LocationTrackingService with WidgetsBindingObserver {
     _stopMovementStream();
 
     final actId = _status.activityId;
-    _syncNativeTracking('');
+    _syncNativeTracking(activityId: '', siteId: '');
     _status = const LocationTrackingStatus(
       isTracking: false,
       message: 'Tracking stopped',
@@ -257,6 +303,8 @@ class LocationTrackingService with WidgetsBindingObserver {
 
     // Clean up local storage
     await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
+    await HiveStorage.delete(StorageKeys.activeTrackingSiteId);
+    await HiveStorage.delete(StorageKeys.activeTrackingSessionId);
     await HiveStorage.delete(StorageKeys.activeTrackingSiteName);
     await HiveStorage.delete(StorageKeys.activeTrackingStartTime);
     await HiveStorage.delete(StorageKeys.activeTrackingLastLat);
@@ -270,10 +318,11 @@ class LocationTrackingService with WidgetsBindingObserver {
     );
   }
 
-  void _syncNativeTracking(String? activityId) {
+  void _syncNativeTracking({String? activityId, String? siteId}) {
     try {
       NativeTrackingPlatform.syncNativeConfig(
         activityId: activityId,
+        siteId: siteId,
         baseUrl: AppConfig.baseUrl,
         sessionCookie: HiveStorage.getString(StorageKeys.sessionCookie),
         csrfToken: HiveStorage.getString(StorageKeys.csrfToken),
@@ -342,7 +391,17 @@ class LocationTrackingService with WidgetsBindingObserver {
     final activityId =
         _status.activityId ??
         HiveStorage.getString(StorageKeys.activeTrackingActivityId);
-    if (activityId == null || activityId.isEmpty) {
+    final siteId =
+        _status.siteId ?? HiveStorage.getString(StorageKeys.activeTrackingSiteId);
+    final sessionId = _status.sessionId ??
+        HiveStorage.getString(StorageKeys.activeTrackingSessionId);
+    // siteId is optional — allow pings while tracking / with a session (daily duty).
+    final hasContext = (activityId != null && activityId.isNotEmpty) ||
+        (siteId != null && siteId.isNotEmpty) ||
+        (sessionId != null && sessionId.isNotEmpty) ||
+        _status.isTracking ||
+        (HiveStorage.get<bool>(StorageKeys.isDutyCheckedIn) ?? false);
+    if (!hasContext) {
       if (!_status.isTracking) _pingTimer?.cancel();
       return;
     }
@@ -402,7 +461,7 @@ class LocationTrackingService with WidgetsBindingObserver {
           final rec = LocationRecord(
             id: const Uuid().v4(),
             employeeId: 'current_user',
-            sessionId: activityId,
+            sessionId: activityId ?? siteId ?? 'duty_tracking',
             latitude: currentLoc.latitude,
             longitude: currentLoc.longitude,
             accuracy: currentLoc.accuracy,
@@ -447,10 +506,14 @@ class LocationTrackingService with WidgetsBindingObserver {
               longitude: pendingRecords.last.longitude,
               accuracy: pendingRecords.last.accuracy,
               capturedAt: DateTime.now().toUtc().toIso8601String(),
+              batteryPercent: currentLoc.batteryPercent ??
+                  (pendingRecords.last.battery > 0
+                      ? pendingRecords.last.battery
+                      : null),
             )
           : currentLoc;
 
-      final sent = await _sendPing(activityId, locToSend);
+      final sent = await _sendPing(locToSend, siteId: siteId);
       if (sent && trackingRepo != null && pendingRecords.isNotEmpty) {
         for (final record in pendingRecords) {
           await trackingRepo.markLocationSynced(record.id);
@@ -469,21 +532,31 @@ class LocationTrackingService with WidgetsBindingObserver {
     }
   }
 
-  /// Sends the POST /api/activities/{id}/location-pings request.
-  Future<bool> _sendPing(String activityId, LocationResult loc) async {
+  /// Sends POST /api/attendance/pings (site-based; activity optional).
+  Future<bool> _sendPing(LocationResult loc, {String? siteId}) async {
+    final effectiveSiteId = siteId ??
+        _status.siteId ??
+        HiveStorage.getString(StorageKeys.activeTrackingSiteId);
+    final trackingKey = _status.activityId ??
+        HiveStorage.getString(StorageKeys.activeTrackingActivityId) ??
+        effectiveSiteId ??
+        'duty';
+
     if (mockPingSender != null) {
-      final success = await mockPingSender!(activityId, loc);
+      final success = await mockPingSender!(trackingKey, loc);
       if (success) _recordSuccessfulPing(loc);
       return success;
     }
 
-    final path = '/activities/$activityId/location-pings';
+    const path = '/attendance/pings';
+    // New API: pings body is `{ geo }` only (active session resolved server-side).
     final payload = {
       'geo': {
         'latitude': loc.latitude,
         'longitude': loc.longitude,
         'accuracy': loc.accuracy.round(),
         'capturedAt': DateTime.now().toUtc().toIso8601String(),
+        if (loc.batteryPercent != null) 'batteryPercent': loc.batteryPercent,
       },
     };
 
@@ -494,13 +567,13 @@ class LocationTrackingService with WidgetsBindingObserver {
       if (statusCode == 200 || statusCode == 201) {
         _recordSuccessfulPing(loc);
         developer.log(
-          '📍 Location ping sent successfully for $activityId [${loc.latitude}, ${loc.longitude}]',
+          '📍 Location ping sent successfully for $trackingKey [${loc.latitude}, ${loc.longitude}]',
           name: 'LocationTracking',
         );
         return true;
       } else if (statusCode == 429) {
         developer.log(
-          '⚠️ Location ping rate limited (429) for $activityId. Storing in local DB and waiting 5 min.',
+          '⚠️ Location ping rate limited (429) for $trackingKey. Storing in local DB and waiting 5 min.',
           name: 'LocationTracking',
         );
         final now = DateTime.now();

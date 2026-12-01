@@ -29,6 +29,32 @@ class UserFriendlyError {
 class AppErrorHandler {
   AppErrorHandler._();
 
+  /// True for HTTP 403 / Forbidden (including stringified errors).
+  static bool isForbidden(dynamic error) {
+    if (error is DioException) {
+      return error.response?.statusCode == 403;
+    }
+    final lower = error?.toString().toLowerCase() ?? '';
+    return lower.contains('403') ||
+        lower.contains('forbidden') ||
+        lower.contains('access restricted');
+  }
+
+  /// Best-effort API path for logging (e.g. `/reports/transition.csv`).
+  static String apiPathOf(dynamic error) {
+    if (error is DioException) {
+      final path = error.requestOptions.path;
+      if (path.isNotEmpty) return path;
+      return error.requestOptions.uri.path;
+    }
+    final text = error?.toString() ?? '';
+    final match = RegExp(r'\(API:\s*([^)]+)\)').firstMatch(text);
+    if (match != null) return match.group(1)!.trim();
+    final pathMatch = RegExp(r'(/[a-zA-Z0-9_\-./]+\.csv|/api/[^\s)]+)').firstMatch(text);
+    if (pathMatch != null) return pathMatch.group(1)!;
+    return text;
+  }
+
   static UserFriendlyError parse(dynamic error, {String? defaultTitle}) {
     if (error == null) {
       return UserFriendlyError(

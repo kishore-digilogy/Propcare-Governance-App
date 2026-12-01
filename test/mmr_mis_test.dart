@@ -143,7 +143,15 @@ class MockMmrMisRemoteDataSource implements ActivitiesRemoteDataSource {
   Future<List<Map<String, dynamic>>> getLiveTracking({
     bool activeOnly = true,
     String? siteId,
+    int? limit,
   }) async => [];
+
+  @override
+  Future<Map<String, dynamic>> getLiveTrackingFull({
+    bool activeOnly = false,
+    String? siteId,
+    int? limit,
+  }) async => {};
 
   @override
   Future<ActivityItemDetailModel> sendMomEmail({

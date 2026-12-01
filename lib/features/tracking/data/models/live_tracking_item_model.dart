@@ -1,0 +1,168 @@
+class LiveTrackingItemModel {
+  final String sessionId;
+  final String activityId;
+  final String title;
+  final String status;
+  final String role;
+  final String? scheduledDate;
+  final String? dueDate;
+  final String? visitDate;
+  final String? day;
+  final String siteId;
+  final String siteName;
+  final String siteCode;
+  final double? siteLatitude;
+  final double? siteLongitude;
+  final double geoRadiusMeters;
+  final String userId;
+  final String userName;
+  final String userRole;
+  final DateTime? checkInAt;
+  final DateTime? checkOutAt;
+  final DateTime? completedAt;
+  final bool trackingActive;
+  final DateTime? lastPingAt;
+  final int pingCount;
+  final double? lastLatitude;
+  final double? lastLongitude;
+  final double? lastDistanceMeters;
+  final bool? lastInsideGeofence;
+  final int? checkInBatteryPercent;
+  final int? checkOutBatteryPercent;
+  final int? lastBatteryPercent;
+
+  const LiveTrackingItemModel({
+    this.sessionId = '',
+    required this.activityId,
+    required this.title,
+    required this.status,
+    required this.role,
+    this.scheduledDate,
+    this.dueDate,
+    this.visitDate,
+    this.day,
+    required this.siteId,
+    required this.siteName,
+    required this.siteCode,
+    this.siteLatitude,
+    this.siteLongitude,
+    this.geoRadiusMeters = 150,
+    required this.userId,
+    required this.userName,
+    required this.userRole,
+    this.checkInAt,
+    this.checkOutAt,
+    this.completedAt,
+    this.trackingActive = false,
+    this.lastPingAt,
+    this.pingCount = 0,
+    this.lastLatitude,
+    this.lastLongitude,
+    this.lastDistanceMeters,
+    this.lastInsideGeofence,
+    this.checkInBatteryPercent,
+    this.checkOutBatteryPercent,
+    this.lastBatteryPercent,
+  });
+
+  bool get isLive => trackingActive && checkOutAt == null;
+  bool get isOpenVisit => checkInAt != null && checkOutAt == null;
+
+  /// Daily duty (no linked activity) — viewed under Daily attendance.
+  bool get isDailyDuty {
+    final act = activityId.trim();
+    return act.isEmpty || act.toLowerCase() == 'null';
+  }
+
+  /// Key used to load a trail: activity for site visits, session for daily duty.
+  String get trailKey {
+    if (!isDailyDuty && activityId.isNotEmpty) return activityId;
+    if (sessionId.isNotEmpty) return sessionId;
+    return activityId;
+  }
+
+  String get initials {
+    final parts = userName.trim().split(RegExp(r'\s+'));
+    if (parts.isEmpty || parts.first.isEmpty) return '?';
+    if (parts.length == 1) {
+      return parts.first.substring(0, parts.first.length.clamp(0, 2)).toUpperCase();
+    }
+    final a = parts.first.isNotEmpty ? parts.first[0] : '';
+    final b = parts.last.isNotEmpty ? parts.last[0] : '';
+    return ('$a$b').toUpperCase();
+  }
+
+  factory LiveTrackingItemModel.fromJson(Map<String, dynamic> json) {
+    DateTime? parseDt(dynamic v) {
+      if (v == null) return null;
+      return DateTime.tryParse(v.toString());
+    }
+
+    double? parseD(dynamic v) {
+      if (v is num) return v.toDouble();
+      return double.tryParse(v?.toString() ?? '');
+    }
+
+    int? parseBattery(dynamic v) {
+      if (v == null) return null;
+      if (v is num) return v.toInt().clamp(0, 100);
+      return int.tryParse(v.toString())?.clamp(0, 100);
+    }
+
+    String? nullish(dynamic v) {
+      if (v == null) return null;
+      final s = v.toString().trim();
+      if (s.isEmpty || s.toLowerCase() == 'null') return null;
+      return s;
+    }
+
+    final tracking =
+        json['tracking'] is Map ? Map<String, dynamic>.from(json['tracking'] as Map) : null;
+
+    final activityId = nullish(json['activityId']) ?? '';
+    final sessionId = nullish(json['sessionId']) ?? '';
+
+    return LiveTrackingItemModel(
+      sessionId: sessionId,
+      activityId: activityId,
+      title: json['title']?.toString() ??
+          (activityId.isEmpty ? 'Daily site check-in' : 'Visit'),
+      status: json['status']?.toString() ?? '',
+      role: json['role']?.toString() ?? json['userRole']?.toString() ?? '',
+      scheduledDate: json['scheduledDate']?.toString(),
+      dueDate: json['dueDate']?.toString(),
+      visitDate: json['visitDate']?.toString(),
+      day: json['day']?.toString(),
+      siteId: json['siteId']?.toString() ?? '',
+      siteName: json['siteName']?.toString() ?? 'Site',
+      siteCode: json['siteCode']?.toString() ?? '',
+      siteLatitude: parseD(json['siteLatitude']),
+      siteLongitude: parseD(json['siteLongitude']),
+      geoRadiusMeters: parseD(json['geoRadiusMeters']) ?? 150,
+      userId: json['userId']?.toString() ?? '',
+      userName: json['userName']?.toString() ?? 'Officer',
+      userRole: json['userRole']?.toString() ?? json['role']?.toString() ?? '',
+      checkInAt: parseDt(json['checkInAt']),
+      checkOutAt: parseDt(json['checkOutAt']),
+      completedAt: parseDt(json['completedAt']),
+      trackingActive: json['trackingActive'] == true ||
+          tracking?['active'] == true,
+      lastPingAt: parseDt(json['lastPingAt']) ?? parseDt(tracking?['lastPingAt']),
+      pingCount: (json['pingCount'] as num?)?.toInt() ??
+          (tracking?['pingCount'] as num?)?.toInt() ??
+          0,
+      lastLatitude: parseD(json['lastLatitude']),
+      lastLongitude: parseD(json['lastLongitude']),
+      lastDistanceMeters: parseD(json['lastDistanceMeters']),
+      lastInsideGeofence: json['lastInsideGeofence'] is bool
+          ? json['lastInsideGeofence'] as bool
+          : (tracking?['lastInsideGeofence'] is bool
+              ? tracking!['lastInsideGeofence'] as bool
+              : null),
+      checkInBatteryPercent: parseBattery(json['checkInBatteryPercent']),
+      checkOutBatteryPercent: parseBattery(json['checkOutBatteryPercent']),
+      lastBatteryPercent: parseBattery(json['lastBatteryPercent']) ??
+          parseBattery(tracking?['lastBatteryPercent']),
+    );
+  }
+}

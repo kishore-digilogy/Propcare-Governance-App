@@ -22,6 +22,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         static let provider = "propcare.tracking.provider"
         static let state = "propcare.tracking.stationaryState"
         static let activityId = "propcare.tracking.activityId"
+        static let siteId = "propcare.tracking.siteId"
         static let baseUrl = "propcare.tracking.baseUrl"
         static let sessionCookie = "propcare.tracking.sessionCookie"
         static let csrfToken = "propcare.tracking.csrfToken"
@@ -86,12 +87,14 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         manager.activityType = .otherNavigation
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
-        manager.allowsBackgroundLocationUpdates = true
+        // Do NOT enable allowsBackgroundLocationUpdates until authorized + tracking starts.
+        // Setting it unconditionally at launch can assert/crash on iOS.
 
         restoreConfig()
         restoreState()
 
         if defaults.bool(forKey: Keys.tracking) {
+            applyBackgroundLocationUpdatesIfAllowed()
             manager.startUpdatingLocation()
             if CLLocationManager.significantLocationChangeMonitoringAvailable() {
                 manager.startMonitoringSignificantLocationChanges()
@@ -179,6 +182,9 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         if let actId = args["activityId"] as? String {
             defaults.set(actId, forKey: Keys.activityId)
         }
+        if let site = args["siteId"] as? String {
+            defaults.set(site, forKey: Keys.siteId)
+        }
         if let base = args["baseUrl"] as? String {
             defaults.set(base, forKey: Keys.baseUrl)
         }
@@ -216,8 +222,8 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         defaults.set(true, forKey: Keys.tracking)
         manager.distanceFilter = distanceFilter
         manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.allowsBackgroundLocationUpdates = true
         manager.pausesLocationUpdatesAutomatically = false
+        applyBackgroundLocationUpdatesIfAllowed()
 
         requestAuthorizationIfNeeded()
         manager.startUpdatingLocation()
@@ -241,6 +247,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         if CLLocationManager.significantLocationChangeMonitoringAvailable() {
             manager.stopMonitoringSignificantLocationChanges()
         }
+        manager.allowsBackgroundLocationUpdates = false
         flushStationaryOnStop()
         anchor = nil
         anchorSince = nil
@@ -253,6 +260,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         clearState()
         defaults.set(false, forKey: Keys.tracking)
         defaults.removeObject(forKey: Keys.activityId)
+        defaults.removeObject(forKey: Keys.siteId)
         emitStatus(false)
         result(true)
     }
@@ -264,6 +272,9 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         }
         if let actId = args["activityId"] as? String {
             defaults.set(actId, forKey: Keys.activityId)
+        }
+        if let site = args["siteId"] as? String {
+            defaults.set(site, forKey: Keys.siteId)
         }
         if let base = args["baseUrl"] as? String {
             defaults.set(base, forKey: Keys.baseUrl)
@@ -315,15 +326,35 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         }
     }
 
+    /// Enables background location only when permission allows it.
+    /// Always is preferred; WhenInUse still allows foreground updates without the BG flag.
+    private func applyBackgroundLocationUpdatesIfAllowed() {
+        let status: CLAuthorizationStatus
+        if #available(iOS 14.0, *) {
+            status = manager.authorizationStatus
+        } else {
+            status = CLLocationManager.authorizationStatus()
+        }
+
+        switch status {
+        case .authorizedAlways:
+            manager.allowsBackgroundLocationUpdates = true
+        default:
+            manager.allowsBackgroundLocationUpdates = false
+        }
+    }
+
     // ── CLLocationManagerDelegate ────────────────────────────────────────────
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         if #available(iOS 14.0, *) {
             switch manager.authorizationStatus {
             case .denied, .restricted:
+                manager.allowsBackgroundLocationUpdates = false
                 emitError("Location permission was denied. Open Settings to allow tracking.")
             case .authorizedAlways, .authorizedWhenInUse:
                 if defaults.bool(forKey: Keys.tracking) {
+                    applyBackgroundLocationUpdatesIfAllowed()
                     manager.startUpdatingLocation()
                 }
             default:
@@ -334,7 +365,12 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
 
     func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
         if status == .denied || status == .restricted {
+            manager.allowsBackgroundLocationUpdates = false
             emitError("Location permission was denied. Open Settings to allow tracking.")
+        } else if status == .authorizedAlways || status == .authorizedWhenInUse {
+            if defaults.bool(forKey: Keys.tracking) {
+                applyBackgroundLocationUpdatesIfAllowed()
+            }
         }
     }
 
@@ -469,7 +505,14 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             return
         }
 
-        guard let activityId = defaults.string(forKey: Keys.activityId), !activityId.isEmpty else { return }
+        let siteId = defaults.string(forKey: Keys.siteId) ?? ""
+        let activityId = defaults.string(forKey: Keys.activityId) ?? ""
+        let sessionKey = defaults.string(forKey: Keys.sessionId) ?? sessionId
+        // Geo-only pings; allow while tracking even without site/activity (daily duty).
+        guard defaults.bool(forKey: Keys.tracking) ||
+                !siteId.isEmpty ||
+                !activityId.isEmpty ||
+                !sessionKey.isEmpty else { return }
 
         let nowMs = Date().timeIntervalSince1970 * 1000
         let lastPing = defaults.double(forKey: Keys.lastPingAt)
@@ -481,7 +524,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         let rawBase = defaults.string(forKey: Keys.baseUrl) ?? "https://stagegovernance.digilogy.dev/api"
         let cleanBase = rawBase.hasSuffix("/") ? rawBase : "\(rawBase)/"
         let normalizedBase = cleanBase.hasSuffix("api/") ? cleanBase : "\(cleanBase)api/"
-        guard let url = URL(string: "\(normalizedBase)activities/\(activityId)/location-pings") else { return }
+        guard let url = URL(string: "\(normalizedBase)attendance/pings") else { return }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -511,6 +554,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         let capturedAt = isoFormatter.string(from: Date())
 
         let accuracyInt = max(1, Int(location.horizontalAccuracy.rounded()))
+        // New API: pings body is `{ geo }` only.
         let payload: [String: Any] = [
             "geo": [
                 "latitude": location.coordinate.latitude,
@@ -523,16 +567,19 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         guard let httpBody = try? JSONSerialization.data(withJSONObject: payload) else { return }
         request.httpBody = httpBody
 
+        let label = !sessionKey.isEmpty
+            ? sessionKey
+            : (!siteId.isEmpty ? siteId : (!activityId.isEmpty ? activityId : "duty"))
         let task = URLSession.shared.dataTask(with: request) { [weak self] _, response, error in
             if let httpResponse = response as? HTTPURLResponse {
                 if httpResponse.statusCode == 200 || httpResponse.statusCode == 201 {
                     self?.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
-                    print("📍 Native Swift iOS background location ping SUCCESS for \(activityId) [\(location.coordinate.latitude), \(location.coordinate.longitude)] (HTTP \(httpResponse.statusCode))")
+                    print("📍 Native Swift iOS background location ping SUCCESS for \(label) [\(location.coordinate.latitude), \(location.coordinate.longitude)] (HTTP \(httpResponse.statusCode))")
                 } else if httpResponse.statusCode == 429 {
                     self?.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
                     print("⚠️ Native Swift iOS background location ping rate limited (429). Will wait 5 minutes.")
                 } else {
-                    print("⚠️ Native Swift iOS background location ping response \(httpResponse.statusCode) for \(activityId)")
+                    print("⚠️ Native Swift iOS background location ping response \(httpResponse.statusCode) for \(label)")
                 }
             } else if let error = error {
                 print("❌ Native Swift iOS background location ping error: \(error.localizedDescription)")

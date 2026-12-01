@@ -7,7 +7,7 @@ import '../../../activities/presentation/pages/activities_page.dart';
 import '../../../activities/presentation/pages/checklist_report_page.dart';
 import '../../../activities/presentation/pages/mmr_mis_page.dart';
 import '../../../activities/presentation/pages/rr_page.dart';
-import '../../../attendance/presentation/pages/attendance_page.dart';
+import '../../../tracking/presentation/pages/location_tracking_page.dart';
 import '../../../issues/presentation/pages/issues_page.dart';
 import '../../../mom/presentation/pages/mom_page.dart';
 import '../../../reports/presentation/pages/report_viewer_page.dart';
@@ -305,7 +305,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
           ),
           const ActivitiesPage(isTeam: false), // 6
           const ActivitiesPage(isTeam: true), // 7
-          const AttendancePage(), // 8
+          const LocationTrackingPage(), // 8 Attendance / Location Tracking
           const ReportsPage(), // 9
           const MomPage(), // 10
           const PlaceholderPageView( // 11

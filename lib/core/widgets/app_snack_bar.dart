@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -38,6 +39,11 @@ class AppSnackBar {
     VoidCallback? onAction,
     String? actionLabel,
   }) {
+    // 403s: log API only — no toast.
+    if (AppErrorHandler.isForbidden(message)) {
+      debugPrint('403 Forbidden → ${AppErrorHandler.apiPathOf(message)}');
+      return;
+    }
     final parsed = AppErrorHandler.parse(message, defaultTitle: title ?? 'Notice');
     show(
       context,
@@ -59,6 +65,11 @@ class AppSnackBar {
     VoidCallback? onAction,
     String? actionLabel,
   }) {
+    // 403s: log API only — no toast.
+    if (AppErrorHandler.isForbidden(error)) {
+      debugPrint('403 Forbidden → ${AppErrorHandler.apiPathOf(error)}');
+      return;
+    }
     final parsed = AppErrorHandler.parse(error, defaultTitle: title);
     show(
       context,

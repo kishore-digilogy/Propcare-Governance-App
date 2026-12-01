@@ -749,6 +749,7 @@ class _SiteActivitiesDetailView extends StatelessWidget {
               longitude: loc.longitude,
               accuracy: loc.accuracy,
               capturedAt: loc.capturedAt,
+              batteryPercent: loc.batteryPercent,
             ),
           );
     } catch (e) {

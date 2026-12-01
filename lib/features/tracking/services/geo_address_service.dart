@@ -74,11 +74,17 @@ class GeoAddressService {
   }
 
   /// Returns cached address synchronously if available, or null.
-  String? getCached(double lat, double lng) {
+  /// [skipKnownPlaces] avoids returning static office/site labels for live GPS.
+  String? getCached(
+    double lat,
+    double lng, {
+    bool skipKnownPlaces = false,
+  }) {
     final key = _cacheKey(lat, lng);
     if (_cache.containsKey(key)) {
       return _cache[key];
     }
+    if (skipKnownPlaces) return null;
     // Check known places
     final pt = GeoPoint(lat, lng);
     for (final p in _knownPlaces) {
@@ -92,8 +98,14 @@ class GeoAddressService {
   }
 
   /// Asynchronously resolves coordinates to a readable street/neighborhood address.
-  Future<String?> resolve(double lat, double lng) async {
-    final cached = getCached(lat, lng);
+  /// Pass [liveGps] true for the "You are here" marker so we always prefer
+  /// reverse-geocoded street address over static office/site labels.
+  Future<String?> resolve(
+    double lat,
+    double lng, {
+    bool liveGps = false,
+  }) async {
+    final cached = getCached(lat, lng, skipKnownPlaces: liveGps);
     if (cached != null) return cached;
 
     final key = _cacheKey(lat, lng);
@@ -123,6 +135,11 @@ class GeoAddressService {
       debugPrint('GeoAddressService reverse geocode error: $e');
     } finally {
       _inFlight.remove(key);
+    }
+
+    if (liveGps) {
+      // Last resort for live GPS: short coordinate label, never a stale office name.
+      return '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
     }
 
     // Fallback: check closest known place within 1 km

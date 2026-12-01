@@ -150,6 +150,7 @@ class TrackingBridge(
                 (call.argument<Any>("stationarySeconds") as? Number)?.toLong() ?: 300L,
             )
             call.argument<String>("activityId")?.let { putExtra(TrackingService.KEY_ACTIVITY_ID, it) }
+            call.argument<String>("siteId")?.let { putExtra(TrackingService.KEY_SITE_ID, it) }
             call.argument<String>("baseUrl")?.let { putExtra(TrackingService.KEY_BASE_URL, it) }
             call.argument<String>("sessionCookie")?.let { putExtra(TrackingService.KEY_SESSION_COOKIE, it) }
             call.argument<String>("csrfToken")?.let { putExtra(TrackingService.KEY_CSRF_TOKEN, it) }
@@ -170,6 +171,7 @@ class TrackingBridge(
             prefs.edit()
                 .putBoolean(TrackingService.KEY_TRACKING, false)
                 .putString(TrackingService.KEY_ACTIVITY_ID, "")
+                .putString(TrackingService.KEY_SITE_ID, "")
                 .apply()
             result.success(true)
         } catch (error: Exception) {
@@ -181,6 +183,7 @@ class TrackingBridge(
         try {
             val editor = prefs.edit()
             call.argument<String>("activityId")?.let { editor.putString(TrackingService.KEY_ACTIVITY_ID, it) }
+            call.argument<String>("siteId")?.let { editor.putString(TrackingService.KEY_SITE_ID, it) }
             call.argument<String>("baseUrl")?.let { editor.putString(TrackingService.KEY_BASE_URL, it) }
             call.argument<String>("sessionCookie")?.let { editor.putString(TrackingService.KEY_SESSION_COOKIE, it) }
             call.argument<String>("csrfToken")?.let { editor.putString(TrackingService.KEY_CSRF_TOKEN, it) }

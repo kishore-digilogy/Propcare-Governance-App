@@ -22,6 +22,8 @@ class StorageKeys {
   // Continuous Location Tracking
   static const String isDutyCheckedIn = 'is_duty_checked_in';
   static const String activeTrackingActivityId = 'active_tracking_activity_id';
+  static const String activeTrackingSiteId = 'active_tracking_site_id';
+  static const String activeTrackingSessionId = 'active_tracking_session_id';
   static const String activeTrackingSiteName = 'active_tracking_site_name';
   static const String activeTrackingStartTime = 'active_tracking_start_time';
   static const String activeTrackingLastPingTime = 'active_tracking_last_ping_time';

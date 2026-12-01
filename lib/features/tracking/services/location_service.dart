@@ -143,7 +143,10 @@ class LocationService {
 
   Future<PermissionReport> requestPermissions() => checkPermissions(request: true);
 
-  Future<LocationFix> currentFix({bool allowSimulatedFallback = true}) async {
+  Future<LocationFix> currentFix({
+    bool allowSimulatedFallback = true,
+    bool forceFresh = false,
+  }) async {
     if (!isMobile) {
       return LocationFix(
         point: DemoLocationProvider.instance.position,
@@ -175,8 +178,9 @@ class LocationService {
       last = await Geolocator.getLastKnownPosition();
     } catch (_) {}
 
-    // Fast path: if a recent fix (within 15 minutes) is already cached by OS, return immediately
-    if (last != null) {
+    // Fast path: recent OS cache — skip when caller needs a brand-new fix
+    // (e.g. attendance map refresh after emulator/GPS location change).
+    if (!forceFresh && last != null) {
       final age = DateTime.now().difference(last.timestamp);
       if (age < const Duration(minutes: 15)) {
         return LocationFix(
@@ -190,9 +194,9 @@ class LocationService {
 
     try {
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 5),
+        locationSettings: LocationSettings(
+          accuracy: forceFresh ? LocationAccuracy.best : LocationAccuracy.high,
+          timeLimit: Duration(seconds: forceFresh ? 10 : 5),
         ),
       );
       return LocationFix(

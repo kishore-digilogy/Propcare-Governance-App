@@ -810,12 +810,15 @@ class AppController extends ChangeNotifier {
   Future<void> openLocationSettingsPage() =>
       _location.openLocationSettingsPage();
 
-  Future<void> refreshCurrentPosition({bool silent = false}) async {
+  Future<void> refreshCurrentPosition({
+    bool silent = false,
+    bool forceFresh = false,
+  }) async {
     if (isLocatingPosition) return;
     isLocatingPosition = true;
     _safeNotify();
     try {
-      final fix = await _location.currentFix();
+      final fix = await _location.currentFix(forceFresh: forceFresh);
       position = fix.point;
       accuracy = fix.accuracy;
       positionAt = fix.timestamp;

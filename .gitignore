@@ -12,6 +12,13 @@
 .swiftpm/
 migrate_working_dir/
 
+# Secrets / env (never commit real keys)
+.env
+.env.local
+.env.*.local
+ios/Flutter/Secrets.xcconfig
+android/secrets.properties
+
 # IntelliJ related
 *.iml
 *.ipr

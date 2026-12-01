@@ -11,6 +11,7 @@ import '../../../../injection_container.dart';
 import '../../../activities/data/datasources/activities_remote_datasource.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/geo.dart';
+import '../../core/utils/map_efficiency.dart';
 import '../../core/widgets/geo_address_text.dart';
 import '../../core/widgets/google_route_map.dart';
 import '../../data/models/attendance.dart';
@@ -194,11 +195,11 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
   }
 
   List<SessionStep> get _effectiveSteps {
-    if (widget.sessionSummary != null) {
-      return widget.sessionSummary!.steps;
-    }
     if (_serverTrailItems.isNotEmpty) {
       return _buildStepsFromServerTrail(_serverTrailItems);
+    }
+    if (widget.sessionSummary != null) {
+      return widget.sessionSummary!.steps;
     }
     return _effectiveSummary.steps;
   }
@@ -445,7 +446,8 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
   }
 
   Set<Polyline> _polylines() {
-    final pts = _polylinePoints();
+    // GPS breadcrumbs only — no paid Directions / Roads routing calls.
+    final pts = MapEfficiency.downsampleLatLng(_polylinePoints());
     if (pts.length < 2) return {};
 
     final summary = _effectiveSummary;
@@ -758,6 +760,12 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
                     circles: _circles(),
                     zoomControlsEnabled: false,
                     myLocationButtonEnabled: false,
+                    myLocationEnabled: false,
+                    mapToolbarEnabled: false,
+                    buildingsEnabled: false,
+                    indoorViewEnabled: false,
+                    trafficEnabled: false,
+                    tiltGesturesEnabled: false,
                     compassEnabled: true,
                     onMapCreated: (ctrl) {
                       _mapController = ctrl;

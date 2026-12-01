@@ -59,6 +59,7 @@ class TrackingService : Service(), LocationListener {
         const val KEY_PROVIDER = "provider"
         const val KEY_STATE = "stationaryState"
         const val KEY_ACTIVITY_ID = "activityId"
+        const val KEY_SITE_ID = "siteId"
         const val KEY_BASE_URL = "baseUrl"
         const val KEY_SESSION_COOKIE = "sessionCookie"
         const val KEY_CSRF_TOKEN = "csrfToken"
@@ -171,13 +172,17 @@ class TrackingService : Service(), LocationListener {
         }
 
         val activityId = prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
+        val siteId = prefs.getString(KEY_SITE_ID, "") ?: ""
+        val sessionKey = prefs.getString(KEY_SESSION_ID, "") ?: ""
+        val tracking = prefs.getBoolean(KEY_TRACKING, false)
         val baseUrl = prefs.getString(KEY_BASE_URL, "https://stagegovernance.digilogy.dev/api") ?: "https://stagegovernance.digilogy.dev/api"
         val sessionCookie = prefs.getString(KEY_SESSION_COOKIE, "") ?: ""
         val csrfToken = prefs.getString(KEY_CSRF_TOKEN, "") ?: ""
         val authToken = prefs.getString(KEY_AUTH_TOKEN, "") ?: ""
         val origin = prefs.getString(KEY_ORIGIN, "https://stagegovernance.digilogy.dev") ?: "https://stagegovernance.digilogy.dev"
 
-        if (activityId.isEmpty()) return
+        // Geo-only pings; allow while tracking even without site/activity (daily duty).
+        if (!tracking && siteId.isEmpty() && activityId.isEmpty() && sessionKey.isEmpty()) return
 
         val now = System.currentTimeMillis()
         val lastPing = prefs.getLong(KEY_LAST_PING_AT, 0L)
@@ -191,7 +196,7 @@ class TrackingService : Service(), LocationListener {
             try {
                 val cleanBase = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
                 val normalizedBase = if (cleanBase.endsWith("api/")) cleanBase else "${cleanBase}api/"
-                val urlStr = "${normalizedBase}activities/$activityId/location-pings"
+                val urlStr = "${normalizedBase}attendance/pings"
                 val url = java.net.URL(urlStr)
                 val conn = url.openConnection() as java.net.HttpURLConnection
                 conn.requestMethod = "POST"
@@ -227,6 +232,7 @@ class TrackingService : Service(), LocationListener {
                     put("accuracy", location.accuracy.toInt().coerceAtLeast(1))
                     put("capturedAt", capturedAt)
                 }
+                // New API: pings body is `{ geo }` only.
                 val payload = JSONObject().apply {
                     put("geo", geoObj)
                 }
@@ -237,10 +243,16 @@ class TrackingService : Service(), LocationListener {
                     os.flush()
                 }
 
+                val label = when {
+                    sessionKey.isNotEmpty() -> sessionKey
+                    siteId.isNotEmpty() -> siteId
+                    activityId.isNotEmpty() -> activityId
+                    else -> "duty"
+                }
                 val responseCode = conn.responseCode
                 if (responseCode == 200 || responseCode == 201) {
                     prefs.edit().putLong(KEY_LAST_PING_AT, System.currentTimeMillis()).apply()
-                    android.util.Log.d("TrackingService", "📍 Native Kotlin background location ping SUCCESS for $activityId [${location.latitude}, ${location.longitude}] (HTTP $responseCode)")
+                    android.util.Log.d("TrackingService", "📍 Native Kotlin background location ping SUCCESS for $label [${location.latitude}, ${location.longitude}] (HTTP $responseCode)")
                 } else if (responseCode == 429) {
                     prefs.edit().putLong(KEY_LAST_PING_AT, System.currentTimeMillis()).apply()
                     android.util.Log.w("TrackingService", "⚠️ Native Kotlin background location ping rate limited (429). Will wait 5 minutes.")
@@ -250,7 +262,7 @@ class TrackingService : Service(), LocationListener {
                     } catch (_: Exception) {
                         null
                     }
-                    android.util.Log.w("TrackingService", "⚠️ Native Kotlin background location ping response $responseCode for $activityId: $errBody")
+                    android.util.Log.w("TrackingService", "⚠️ Native Kotlin background location ping response $responseCode for $label: $errBody")
                 }
                 conn.disconnect()
             } catch (e: Exception) {
@@ -356,6 +368,7 @@ class TrackingService : Service(), LocationListener {
             ?: prefs.getLong(KEY_STATIONARY_SECONDS, 300L)
 
         val actId = intent?.getStringExtra(KEY_ACTIVITY_ID) ?: prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
+        val siteIdExtra = intent?.getStringExtra(KEY_SITE_ID) ?: prefs.getString(KEY_SITE_ID, "") ?: ""
         val bUrl = intent?.getStringExtra(KEY_BASE_URL) ?: prefs.getString(KEY_BASE_URL, "") ?: ""
         val sCookie = intent?.getStringExtra(KEY_SESSION_COOKIE) ?: prefs.getString(KEY_SESSION_COOKIE, "") ?: ""
         val csrf = intent?.getStringExtra(KEY_CSRF_TOKEN) ?: prefs.getString(KEY_CSRF_TOKEN, "") ?: ""
@@ -373,6 +386,7 @@ class TrackingService : Service(), LocationListener {
             .putLong(KEY_STARTED_AT, prefs.getLong(KEY_STARTED_AT, System.currentTimeMillis()))
 
         if (actId.isNotEmpty()) editor.putString(KEY_ACTIVITY_ID, actId)
+        if (siteIdExtra.isNotEmpty()) editor.putString(KEY_SITE_ID, siteIdExtra)
         if (bUrl.isNotEmpty()) editor.putString(KEY_BASE_URL, bUrl)
         if (sCookie.isNotEmpty()) editor.putString(KEY_SESSION_COOKIE, sCookie)
         if (csrf.isNotEmpty()) editor.putString(KEY_CSRF_TOKEN, csrf)

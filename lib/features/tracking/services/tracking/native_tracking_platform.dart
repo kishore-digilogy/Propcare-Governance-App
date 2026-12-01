@@ -40,6 +40,7 @@ class NativeTrackingPlatform implements TrackingPlatform {
   /// so that the native foreground service can send location pings directly in background.
   static Future<bool> syncNativeConfig({
     String? activityId,
+    String? siteId,
     String? baseUrl,
     String? sessionCookie,
     String? csrfToken,
@@ -51,6 +52,7 @@ class NativeTrackingPlatform implements TrackingPlatform {
     try {
       final result = await _channel.invokeMethod<bool>('updateConfig', {
         if (activityId != null) 'activityId': activityId,
+        if (siteId != null) 'siteId': siteId,
         if (baseUrl != null) 'baseUrl': baseUrl,
         if (sessionCookie != null) 'sessionCookie': sessionCookie,
         if (csrfToken != null) 'csrfToken': csrfToken,

@@ -5,7 +5,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/storage/hive_storage.dart';
@@ -745,7 +744,9 @@ class _BodyState extends State<_Body> {
   final ScrollController _scrollController = ScrollController();
   late int _activeToggle; // 0: Governance Overview, 1: Quick Actions
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0.0);
-  static const double _maxHeroOffset = 136.0;
+
+  /// How far the page must scroll before the welcome card is fully collapsed.
+  static const double _maxWelcomeCollapseOffset = 180.0;
 
   @override
   void initState() {
@@ -778,18 +779,19 @@ class _BodyState extends State<_Body> {
         curve: Curves.easeOutCubic,
       );
     }
+    _scrollOffset.value = 0.0;
   }
 
   bool _onScrollNotification(ScrollNotification notification) {
-    if (notification.metrics.axis == Axis.vertical) {
-      final clamped = notification.metrics.pixels.clamp(0.0, _maxHeroOffset);
-      if (_scrollOffset.value != clamped) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _scrollOffset.value != clamped) {
-            _scrollOffset.value = clamped;
-          }
-        });
-      }
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final clamped =
+        notification.metrics.pixels.clamp(0.0, _maxWelcomeCollapseOffset);
+    if (_scrollOffset.value != clamped) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrollOffset.value != clamped) {
+          _scrollOffset.value = clamped;
+        }
+      });
     }
     return false;
   }
@@ -800,41 +802,36 @@ class _BodyState extends State<_Body> {
     final isTabletOrDesktop = media.size.shortestSide >= 700 || media.size.width >= 900;
 
     final data = widget.data;
-    final userName = data.workspace.viewer.name.isNotEmpty
-        ? data.workspace.viewer.name
-        : (HiveStorage.userName ?? 'PropCare Administrator');
 
     return Column(
       children: [
-        // Hero Banner moves above naturally as you scroll down
+        // Welcome card collapses as content scrolls; tabs move up to fill the space.
         ValueListenableBuilder<double>(
           valueListenable: _scrollOffset,
           builder: (context, offset, child) {
-            final visibleHeight = math.max(0.0, _maxHeroOffset - offset);
-            if (visibleHeight <= 0.5) {
+            final progress =
+                (offset / _maxWelcomeCollapseOffset).clamp(0.0, 1.0);
+            final heightFactor = 1.0 - progress;
+            if (heightFactor <= 0.01) {
               return const SizedBox.shrink();
             }
             return IgnorePointer(
-              ignoring: visibleHeight < 15.0,
+              ignoring: heightFactor < 0.2,
               child: ClipRect(
-                child: SizedBox(
-                  height: visibleHeight,
-                  child: OverflowBox(
-                    minHeight: _maxHeroOffset,
-                    maxHeight: _maxHeroOffset,
-                    alignment: Alignment.topLeft,
-                    child: Transform.translate(
-                      offset: Offset(0, -offset),
-                      child: child,
-                    ),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  heightFactor: heightFactor,
+                  child: Opacity(
+                    opacity: heightFactor.clamp(0.0, 1.0),
+                    child: child,
                   ),
                 ),
               ),
             );
           },
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-            child: _HeroBanner(userName: userName),
+          child: const Padding(
+            padding: EdgeInsets.fromLTRB(16, 2, 16, 6),
+            child: DashboardTrackingHeader(),
           ),
         ),
 
@@ -906,10 +903,6 @@ class _BodyState extends State<_Body> {
             key: const PageStorageKey('governance_overview_page'),
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             children: [
-              // ── Live Field Attendance, Site Clock & Background Tracking Header
-              const DashboardTrackingHeader(),
-              const SizedBox(height: 14),
-
               // ── Interactive Filters Bar (Zone, Cluster, Role)
               _DashboardFilterBar(
                 data: data,
@@ -1266,138 +1259,6 @@ class _BodyState extends State<_Body> {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Hero Greeting Banner (with Light Blue Buildings & Clouds Illustration - Image 1)
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _HeroBanner extends StatelessWidget {
-  final String userName;
-
-  const _HeroBanner({required this.userName});
-
-  @override
-  Widget build(BuildContext context) {
-    // Dynamic greeting based on time of day
-    final hour = DateTime.now().hour;
-    final String greeting;
-    if (hour >= 4 && hour < 12) {
-      greeting = 'Good Morning,';
-    } else if (hour >= 12 && hour < 17) {
-      greeting = 'Good Afternoon,';
-    } else {
-      greeting = 'Good Evening,';
-    }
-
-    // Resolve actual user name
-    String displayName = '';
-    if (HiveStorage.userName != null &&
-        HiveStorage.userName!.trim().isNotEmpty) {
-      displayName = HiveStorage.userName!.trim();
-    } else if (userName.trim().isNotEmpty) {
-      displayName = userName.trim();
-    } else {
-      displayName = 'PropCare Admin';
-    }
-
-    if (displayName.toLowerCase().contains('administrator')) {
-      displayName = 'PropCare Admin';
-    }
-
-    final formattedName = displayName.endsWith('!')
-        ? displayName
-        : '$displayName!';
-
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Colors.white, Color(0xFFFAFCFF), Color(0xFFEEF5FE)],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(17),
-        child: Stack(
-          alignment: Alignment.centerLeft,
-          children: [
-            // Right illustration seamlessly positioned
-            Positioned(
-              right: -4,
-              bottom: 0,
-              top: 0,
-              child: Image.asset(
-                AppAssets.dashboardHeroBuildings,
-                width: 170,
-                fit: BoxFit.contain,
-                alignment: Alignment.bottomRight,
-              ),
-            ),
-            // Left text content
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 160, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    greeting,
-                    style: GoogleFonts.outfit(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF1E293B),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          formattedName,
-                          style: GoogleFonts.outfit(
-                            fontSize: formattedName.length > 16 ? 19 : 22,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF0F172A),
-                            letterSpacing: -0.4,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      const Text('👋', style: TextStyle(fontSize: 19)),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Monitor and manage governance across all modules.',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w400,
-                      color: const Color(0xFF64748B),
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

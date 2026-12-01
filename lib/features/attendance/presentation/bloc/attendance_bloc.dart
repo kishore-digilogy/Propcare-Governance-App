@@ -198,6 +198,7 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
         longitude: event.longitude,
         accuracy: event.accuracy,
         capturedAt: event.capturedAt,
+        batteryPercent: event.batteryPercent,
       );
 
       final updatedActivities = current.activitiesData?.updateActivity(updated);
@@ -216,6 +217,7 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
             longitude: event.longitude,
             accuracy: event.accuracy,
             capturedAt: event.capturedAt,
+            batteryPercent: event.batteryPercent,
           ),
         );
         await HiveStorage.put(StorageKeys.isDutyCheckedIn, true);

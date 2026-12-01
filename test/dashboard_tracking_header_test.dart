@@ -65,20 +65,15 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Header on dashboard only shows clean Daily Attendance duty card
+      // Header on dashboard shows welcome check-in card
       expect(find.byType(DashboardTrackingHeader), findsOneWidget);
-      expect(find.text('DAILY ATTENDANCE'), findsOneWidget);
-      expect(find.text('Check In for Duty'), findsOneWidget);
+      expect(find.text('Ready to start your day?'), findsOneWidget);
+      expect(find.text('Check in'), findsOneWidget);
 
       // Site clock and map are NOT in the dashboard scrollview anymore
       expect(find.text('SITE CLOCK IN / OUT'), findsNothing);
       expect(find.text('LIVE FIELD RADAR'), findsNothing);
-
-      // Verify GPS & history button (battery percentage removed)
-      expect(find.byIcon(Icons.gps_fixed_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.history_rounded), findsOneWidget);
-      expect(find.text('History'), findsOneWidget);
-      expect(find.textContaining('%'), findsNothing);
+      expect(find.text('DAILY ATTENDANCE'), findsNothing);
 
       expect(tester.takeException(), isNull);
     });

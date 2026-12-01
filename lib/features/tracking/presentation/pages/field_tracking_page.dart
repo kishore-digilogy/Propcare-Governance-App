@@ -1,5 +1,8 @@
+import 'dart:async';
+import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../injection_container.dart';
 import '../../../../core/services/location_service.dart';
@@ -14,7 +17,7 @@ import '../../core/widgets/google_route_map.dart';
 import '../../data/models/place.dart';
 import '../../services/tracking_controller.dart';
 import '../widgets/activity_picker_bottom_sheet.dart';
-import 'tracking_session_history_page.dart';
+import 'location_tracking_page.dart';
 
 /// Dedicated Field Tracking & Site Attendance Page.
 /// Opens when the user checks in or taps "Open Live Radar & Site Clock".
@@ -216,7 +219,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const TrackingSessionHistoryPage()),
+                  MaterialPageRoute(builder: (_) => const LocationTrackingPage()),
                 ),
               ),
               const SizedBox(width: 4),
@@ -301,7 +304,6 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
                 sites: sites,
                 currentPosition: _controller.position,
                 accuracy: _controller.accuracy,
-                route: _controller.recentLocations.reversed.map((e) => e.point).toList(),
                 activeSiteId: _selectedActivity?.siteId,
                 isLive: isLive,
               );
@@ -819,7 +821,6 @@ class _DedicatedLiveMapCard extends StatefulWidget {
   final List<Site> sites;
   final GeoPoint? currentPosition;
   final double accuracy;
-  final List<GeoPoint> route;
   final String? activeSiteId;
   final bool isLive;
 
@@ -828,7 +829,6 @@ class _DedicatedLiveMapCard extends StatefulWidget {
     required this.sites,
     required this.currentPosition,
     required this.accuracy,
-    required this.route,
     required this.activeSiteId,
     required this.isLive,
   });
@@ -839,9 +839,51 @@ class _DedicatedLiveMapCard extends StatefulWidget {
 
 class _DedicatedLiveMapCardState extends State<_DedicatedLiveMapCard> {
   bool _expanded = true;
+  List<Map<String, dynamic>> _liveOfficers = [];
+  bool _isLoadingLive = false;
+  LatLng? _focusedPosition;
+  String? _selectedOfficerId;
+  Timer? _refreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLiveOfficers();
+    _refreshTimer = Timer.periodic(
+      const Duration(seconds: 45),
+      (_) => _loadLiveOfficers(silent: true),
+    );
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadLiveOfficers({bool silent = false}) async {
+    if (!silent) setState(() => _isLoadingLive = true);
+    try {
+      final items = await ActivitiesRemoteDataSourceImpl().getLiveTracking(
+        activeOnly: false,
+        limit: 200,
+      );
+      if (mounted) {
+        setState(() {
+          _liveOfficers = items;
+          _isLoadingLive = false;
+        });
+      }
+    } catch (e) {
+      developer.log('Live tracking fetch failed: $e');
+      if (mounted) setState(() => _isLoadingLive = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final activeCount = _liveOfficers.where((e) => e['trackingActive'] == true).length;
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -862,13 +904,36 @@ class _DedicatedLiveMapCardState extends State<_DedicatedLiveMapCard> {
             padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
             child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF0FDF4),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.map_rounded, size: 16, color: Color(0xFF10B981)),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0FDF4),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(
+                        Icons.radar_rounded,
+                        size: 16,
+                        color: Color(0xFF10B981),
+                      ),
+                    ),
+                    if (activeCount > 0)
+                      Positioned(
+                        right: -1,
+                        top: -1,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 1.2),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(width: 8),
                 Text(
@@ -880,7 +945,68 @@ class _DedicatedLiveMapCardState extends State<_DedicatedLiveMapCard> {
                     color: const Color(0xFF1E293B),
                   ),
                 ),
+                if (_liveOfficers.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: activeCount > 0
+                          ? const Color(0xFFDCFCE7)
+                          : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: activeCount > 0
+                            ? const Color(0xFF86EFAC)
+                            : const Color(0xFFCBD5E1),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 5,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: activeCount > 0
+                                ? const Color(0xFF16A34A)
+                                : const Color(0xFF94A3B8),
+                          ),
+                        ),
+                        const SizedBox(width: 3.5),
+                        Text(
+                          '$activeCount Active',
+                          style: GoogleFonts.outfit(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: activeCount > 0
+                                ? const Color(0xFF166534)
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const Spacer(),
+                IconButton(
+                  icon: _isLoadingLive
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.8,
+                            color: Color(0xFF10B981),
+                          ),
+                        )
+                      : const Icon(
+                          Icons.refresh_rounded,
+                          size: 18,
+                          color: Color(0xFF64748B),
+                        ),
+                  tooltip: 'Refresh Live Radar',
+                  onPressed: _isLoadingLive ? null : () => _loadLiveOfficers(),
+                ),
                 IconButton(
                   icon: Icon(
                     _expanded ? Icons.unfold_less_rounded : Icons.unfold_more_rounded,
@@ -894,22 +1020,178 @@ class _DedicatedLiveMapCardState extends State<_DedicatedLiveMapCard> {
             ),
           ),
           ClipRRect(
-            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(21)),
+            borderRadius: BorderRadius.vertical(
+              bottom: Radius.circular(_expanded && _liveOfficers.isNotEmpty ? 0 : 21),
+            ),
             child: SizedBox(
-              height: _expanded ? 380 : 250,
+              height: _expanded ? 340 : 230,
               width: double.infinity,
               child: GoogleRouteMap(
                 office: widget.office,
                 sites: widget.sites,
                 current: widget.currentPosition,
                 accuracy: widget.accuracy,
-                route: widget.route,
+                route: const [], // No criss-crossing lines!
+                liveOfficers: _liveOfficers,
+                focusPosition: _focusedPosition,
                 activeSiteId: widget.activeSiteId,
-                height: _expanded ? 380 : 250,
+                height: _expanded ? 340 : 230,
                 radius: 0,
               ),
             ),
           ),
+          if (_expanded && _liveOfficers.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              decoration: const BoxDecoration(
+                color: Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(21)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2, bottom: 6),
+                    child: Row(
+                      children: [
+                        Text(
+                          'FIELD OFFICERS (${_liveOfficers.length})',
+                          style: GoogleFonts.outfit(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.6,
+                            color: const Color(0xFF64748B),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          'Tap to focus on map',
+                          style: GoogleFonts.outfit(
+                            fontSize: 9.5,
+                            color: const Color(0xFF94A3B8),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    height: 52,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _liveOfficers.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, idx) {
+                        final item = _liveOfficers[idx];
+                        final id = item['activityId']?.toString() ??
+                            item['userId']?.toString() ??
+                            '$idx';
+                        final isSelected = _selectedOfficerId == id;
+                        final isActive = item['trackingActive'] == true;
+                        final name = item['userName'] as String? ?? 'Officer';
+                        final role = item['userRole'] as String? ??
+                            item['role'] as String? ??
+                            item['title'] as String? ??
+                            '';
+                        final site = item['siteName'] as String? ?? '';
+                        final lat = (item['lastLatitude'] as num?)?.toDouble();
+                        final lng = (item['lastLongitude'] as num?)?.toDouble();
+
+                        return InkWell(
+                          onTap: () {
+                            if (lat != null && lng != null && lat != 0.0 && lng != 0.0) {
+                              setState(() {
+                                _selectedOfficerId = id;
+                                _focusedPosition = LatLng(lat, lng);
+                              });
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: isSelected ? const Color(0xFFEFF6FF) : Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: isSelected
+                                    ? const Color(0xFF3B82F6)
+                                    : const Color(0xFFE2E8F0),
+                                width: isSelected ? 1.5 : 1,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x06000000),
+                                  blurRadius: 3,
+                                  offset: Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CircleAvatar(
+                                  radius: 14,
+                                  backgroundColor: isActive
+                                      ? const Color(0xFFDCFCE7)
+                                      : const Color(0xFFF1F5F9),
+                                  child: Text(
+                                    name.isNotEmpty ? name[0].toUpperCase() : 'O',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: isActive
+                                          ? const Color(0xFF16A34A)
+                                          : const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          name,
+                                          style: GoogleFonts.outfit(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: const Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Container(
+                                          width: 5,
+                                          height: 5,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: isActive
+                                                ? const Color(0xFF10B981)
+                                                : const Color(0xFFCBD5E1),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    Text(
+                                      site.isNotEmpty ? '$site · $role' : role,
+                                      style: GoogleFonts.outfit(
+                                        fontSize: 10,
+                                        color: const Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

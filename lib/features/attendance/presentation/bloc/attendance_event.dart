@@ -68,6 +68,7 @@ class MarkActivityAttendance extends AttendanceEvent {
   final double longitude;
   final double accuracy;
   final String capturedAt;
+  final int? batteryPercent;
 
   const MarkActivityAttendance({
     required this.activityId,
@@ -76,6 +77,7 @@ class MarkActivityAttendance extends AttendanceEvent {
     required this.longitude,
     required this.accuracy,
     required this.capturedAt,
+    this.batteryPercent,
   });
 
   @override
@@ -86,6 +88,7 @@ class MarkActivityAttendance extends AttendanceEvent {
         longitude,
         accuracy,
         capturedAt,
+        batteryPercent,
       ];
 }
 

@@ -1,3 +1,5 @@
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+
 /// Supported deployment environments for PropCare Governance.
 enum AppEnvironment { stage, live }
 
@@ -7,11 +9,38 @@ enum AppEnvironment { stage, live }
 /// 1. Changing [currentEnvironment] here (e.g. `AppEnvironment.live` or `AppEnvironment.stage`).
 /// 2. Or passing `--dart-define=ENV=live` during `flutter run` / `flutter build`.
 /// 3. Or programmatically via [setEnvironment].
+///
+/// Secrets (Maps API key, etc.) live in the gitignored root `.env` file.
 class AppConfig {
   AppConfig._();
 
   /// The active environment. Defaults to Stage (or compile-time `--dart-define=ENV=live`).
   static AppEnvironment currentEnvironment = _resolveDefaultEnvironment();
+
+  /// Loads gitignored `.env` (safe if missing — falls back to dart-define / empty).
+  static Future<void> loadEnv() async {
+    await dotenv.load(fileName: '.env', isOptional: true);
+  }
+
+  static String _env(
+    String key, {
+    String defaultValue = '',
+    String fromDefine = '',
+  }) {
+    // Prefer compile-time --dart-define / --dart-define-from-file=.env
+    if (fromDefine.trim().isNotEmpty) return fromDefine.trim();
+    final fromFile = dotenv.isInitialized ? dotenv.env[key] : null;
+    if (fromFile != null && fromFile.trim().isNotEmpty) {
+      return fromFile.trim();
+    }
+    return defaultValue;
+  }
+
+  /// Google Maps SDK key (native Android/iOS also read this from platform config).
+  static String get googleMapsApiKey => _env(
+        'GOOGLE_MAPS_API_KEY',
+        fromDefine: const String.fromEnvironment('GOOGLE_MAPS_API_KEY'),
+      );
 
   /// Stage / Testing root URL
   static const String stageUrl = 'https://stagegovernance.digilogy.dev';
