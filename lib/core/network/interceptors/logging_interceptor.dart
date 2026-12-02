@@ -55,11 +55,27 @@ class LoggingInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
+    final status = err.response?.statusCode;
     final sep = '─' * 60;
+
+    // 403 = expected permission denial — log quietly, not as a crash-style ERROR.
+    if (status == 403) {
+      final log = StringBuffer()
+        ..writeln(sep)
+        ..writeln('🔒  FORBIDDEN (403)')
+        ..writeln('  URL     : ${err.requestOptions.uri}')
+        ..writeln('  Body    : ${err.response?.data}')
+        ..writeln(sep);
+      AppLogger.info(log.toString());
+      developer.log(log.toString(), name: 'HTTP');
+      super.onError(err, handler);
+      return;
+    }
+
     final log = StringBuffer()
       ..writeln(sep)
       ..writeln('❌  ERROR')
-      ..writeln('  Status  : ${err.response?.statusCode}')
+      ..writeln('  Status  : $status')
       ..writeln('  URL     : ${err.requestOptions.uri}')
       ..writeln('  Message : ${err.message}')
       ..writeln('  Body    : ${err.response?.data}')

@@ -25,15 +25,22 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
   }) async {
     const path = '/dashboard';
     final queryParameters = <String, dynamic>{};
-    if (zoneId != null && zoneId.isNotEmpty) {
-      queryParameters['zoneId'] = zoneId;
+
+    // Support multi-select: comma-separated or repeated query keys.
+    void putMulti(String key, String? raw) {
+      if (raw == null || raw.trim().isEmpty) return;
+      final parts = raw
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (parts.isEmpty) return;
+      queryParameters[key] = parts.length == 1 ? parts.first : parts;
     }
-    if (clusterId != null && clusterId.isNotEmpty) {
-      queryParameters['clusterId'] = clusterId;
-    }
-    if (role != null && role.isNotEmpty) {
-      queryParameters['role'] = role;
-    }
+
+    putMulti('zoneId', zoneId);
+    putMulti('clusterId', clusterId);
+    putMulti('role', role);
 
     final fullUrl = '${_dio.options.baseUrl}$path';
 
@@ -45,6 +52,10 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
     final response = await _dio.get(
       path,
       queryParameters: queryParameters.isNotEmpty ? queryParameters : null,
+      options: Options(
+        // Multi-select → repeated keys: zoneId=a&zoneId=b
+        listFormat: ListFormat.multi,
+      ),
     );
 
     developer.log(

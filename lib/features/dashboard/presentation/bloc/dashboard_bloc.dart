@@ -2,6 +2,7 @@ import 'dart:developer' as developer;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/services/meta_service.dart';
+import '../../../../core/storage/hive_storage.dart';
 import '../../data/datasources/dashboard_remote_datasource.dart';
 import '../../data/models/dashboard_model.dart';
 import 'dashboard_event.dart';
@@ -16,6 +17,23 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     on<LoadDashboard>(_onLoad);
   }
 
+  /// Current role always applied for scope; CRRM family uses OVERALL.
+  String? _currentRoleParam(String? explicitRole) {
+    if (explicitRole != null && explicitRole.trim().isNotEmpty) {
+      return explicitRole.trim();
+    }
+    final mine = HiveStorage.userRole?.trim();
+    if (mine == null || mine.isEmpty) return null;
+    final upper = mine.toUpperCase();
+    if (upper == 'CRRM' ||
+        upper == 'SUPER_ADMIN' ||
+        upper == 'SUPERADMIN' ||
+        upper == 'ADMIN') {
+      return 'OVERALL';
+    }
+    return mine;
+  }
+
   Future<void> _onLoad(
     LoadDashboard event,
     Emitter<DashboardState> emit,
@@ -25,12 +43,13 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
         : (state is DashboardLoading ? (state as DashboardLoading).previousData : null);
 
     final isFiltering = currentData != null;
+    final roleParam = _currentRoleParam(event.role);
 
     emit(DashboardLoading(
       previousData: currentData,
       selectedZoneId: event.zoneId,
       selectedClusterId: event.clusterId,
-      selectedRole: event.role,
+      selectedRole: roleParam,
       isFiltering: isFiltering,
     ));
     // Pre-cache global metadata (zones, clusters, sites, users) in the background
@@ -39,13 +58,16 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
       final data = await _dataSource.getDashboard(
         zoneId: event.zoneId,
         clusterId: event.clusterId,
-        role: event.role,
+        role: roleParam,
       );
       emit(DashboardLoaded(
         data,
         selectedZoneId: event.zoneId,
         selectedClusterId: event.clusterId,
-        selectedRole: event.role ?? (data.overview.selectedRole.isNotEmpty ? data.overview.selectedRole : null),
+        selectedRole: roleParam ??
+            (data.overview.selectedRole.isNotEmpty
+                ? data.overview.selectedRole
+                : null),
       ));
     } catch (e) {
       final errorStr = e.toString().toLowerCase();
@@ -62,7 +84,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
         currentData ?? DashboardModel.empty,
         selectedZoneId: event.zoneId,
         selectedClusterId: event.clusterId,
-        selectedRole: event.role,
+        selectedRole: roleParam,
         categoryError: e.toString(),
         isOverviewRestricted: is403,
       ));

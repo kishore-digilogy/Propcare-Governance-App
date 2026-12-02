@@ -188,8 +188,17 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     if (statusBucket != null && statusBucket.isNotEmpty && statusBucket != 'ALL') {
       queryParams['statusBucket'] = statusBucket.toLowerCase();
     } else if (status != null && status.isNotEmpty && status != 'ALL') {
-      if (kind != null && (kind.contains('MIS') || kind.contains('MMR') || kind.contains('RR'))) {
-        queryParams['statusBucket'] = status.toLowerCase();
+      final s = status.toLowerCase();
+      final isBucket = s == 'pending' ||
+          s == 'completed' ||
+          s == 'due' ||
+          s == 'overdue' ||
+          (kind != null &&
+              (kind.contains('MIS') ||
+                  kind.contains('MMR') ||
+                  kind.contains('RR')));
+      if (isBucket) {
+        queryParams['statusBucket'] = s == 'overdue' ? 'due' : s;
       } else {
         queryParams['status'] = status;
       }

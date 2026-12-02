@@ -113,6 +113,23 @@ class ResetActivitiesFilters extends ActivitiesEvent {
   List<Object?> get props => [];
 }
 
+class ApplyActivitiesFilters extends ActivitiesEvent {
+  final String? siteId;
+  final String? zoneId;
+  final String? clusterId;
+  final String? status;
+
+  const ApplyActivitiesFilters({
+    this.siteId,
+    this.zoneId,
+    this.clusterId,
+    this.status,
+  });
+
+  @override
+  List<Object?> get props => [siteId, zoneId, clusterId, status];
+}
+
 class SearchActivitiesQueryChanged extends ActivitiesEvent {
   final String query;
 

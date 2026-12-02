@@ -143,7 +143,14 @@ class ReportsRemoteDataSourceImpl implements ReportsRemoteDataSource {
 
       return response.data ?? '';
     } on DioException catch (e) {
-      developer.log('❌ Download CSV API error: ${e.message}', name: 'Reports');
+      if (e.response?.statusCode == 403) {
+        developer.log(
+          '🔒 Download CSV forbidden (403) — no permission for $exportKind',
+          name: 'Reports',
+        );
+      } else {
+        developer.log('❌ Download CSV API error: ${e.message}', name: 'Reports');
+      }
       rethrow;
     } catch (e) {
       developer.log('❌ Download CSV unexpected error: $e', name: 'Reports');

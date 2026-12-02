@@ -69,64 +69,85 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
             child: BlocBuilder<RenewalsBloc, RenewalsState>(
               builder: (context, state) {
                 if (state is RenewalsLoading) {
-                  return const ShimmerListLoading();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (Navigator.of(context).canPop())
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+                          child: _buildBackButton(context),
+                        ),
+                      const Expanded(child: ShimmerListLoading()),
+                    ],
+                  );
                 }
 
                 if (state is RenewalsError) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.error_outline_rounded,
-                            size: 48,
-                            color: Color(0xFFDC2626),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Failed to load renewal sites',
-                            style: GoogleFonts.outfit(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF1E293B),
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (Navigator.of(context).canPop())
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+                          child: _buildBackButton(context),
+                        ),
+                      Expanded(
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  size: 48,
+                                  color: Color(0xFFDC2626),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Failed to load renewal sites',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF1E293B),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  state.message,
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 13,
+                                    color: _kSlate,
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                ElevatedButton(
+                                  onPressed: () {
+                                    _bloc.add(
+                                      const LoadRenewalSites(isRefresh: true),
+                                    );
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: _kBlue,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'Retry',
+                                    style: GoogleFonts.outfit(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            state.message,
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.outfit(
-                              fontSize: 13,
-                              color: _kSlate,
-                            ),
-                          ),
-
-                          const SizedBox(height: 16),
-                          ElevatedButton(
-                            onPressed: () {
-                              _bloc.add(
-                                const LoadRenewalSites(isRefresh: true),
-                              );
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _kBlue,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                            child: Text(
-                              'Retry',
-                              style: GoogleFonts.outfit(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   );
                 }
 
@@ -199,16 +220,53 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
     return count;
   }
 
+  Widget _buildBackButton(BuildContext context) {
+    return InkWell(
+      onTap: () => Navigator.of(context).pop(),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.arrow_back_rounded, size: 16, color: _kBlue),
+            const SizedBox(width: 4),
+            Text(
+              'Back',
+              style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: _kBlue,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildHeader(
     BuildContext context,
     RenewalsLoaded state,
     MetaDataModel meta,
   ) {
     final activeCount = _activeRenewalFiltersCount(state);
+    final canPop = Navigator.of(context).canPop();
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
+        if (canPop) ...[
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: _buildBackButton(context),
+          ),
+        ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

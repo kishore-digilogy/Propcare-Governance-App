@@ -6,6 +6,7 @@ import '../../../activities/presentation/pages/activities_page.dart';
 import '../../../activities/presentation/pages/activity_execution_page.dart';
 import '../../../issues/presentation/pages/issues_page.dart';
 import '../../../sites/presentation/pages/all_sites_page.dart';
+import '../../../sites/presentation/pages/renewal_sites_page.dart';
 import '../../../sites/presentation/pages/site_detail_page.dart';
 import '../../data/datasources/notifications_remote_datasource.dart';
 import '../../../../core/widgets/app_shimmer.dart';
@@ -566,7 +567,22 @@ class _NotificationsViewState extends State<_NotificationsView> {
       return;
     }
 
-    // Target 4: Site allocation / mapping fallback
+    // Target 4: Renewal / contract expiry fallback
+    if (cat == 'renewal' ||
+        type == 'renewal' ||
+        title.contains('renewal') ||
+        title.contains('expir') ||
+        href.contains('renewals') ||
+        href.contains('renewal')) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => const RenewalSitesPage(),
+        ),
+      );
+      return;
+    }
+
+    // Target 5: Site allocation / mapping fallback
     if (cat == 'site' ||
         type == 'site' ||
         type == 'mapping' ||
@@ -581,7 +597,7 @@ class _NotificationsViewState extends State<_NotificationsView> {
       return;
     }
 
-    // Target 5: Issues / TAT alert fallback
+    // Target 6: Issues / TAT alert fallback
     if (cat == 'issue' ||
         type == 'tat' ||
         type == 'issue' ||

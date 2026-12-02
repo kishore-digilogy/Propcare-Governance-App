@@ -22,17 +22,8 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     on<ChangeActivitiesClusterFilter>(_onChangeClusterFilter);
     on<ChangeActivitiesStatusFilter>(_onChangeStatusFilter);
     on<ChangeActivitiesRoleFilter>(_onChangeRoleFilter);
-    on<ResetActivitiesFilters>((event, emit) {
-      final currentState = state;
-      if (currentState is ActivitiesLoaded) {
-        emit(currentState.copyWith(
-          selectedSiteId: () => null,
-          selectedZoneId: () => null,
-          selectedClusterId: () => null,
-          selectedStatus: () => null,
-        ));
-      }
-    });
+    on<ResetActivitiesFilters>(_onResetFilters);
+    on<ApplyActivitiesFilters>(_onApplyFilters);
     on<SearchActivitiesQueryChanged>(_onSearchQueryChanged);
     on<SelectSiteForActivities>(_onSelectSite);
     on<CloseSiteActivitiesDetail>(_onCloseSiteDetail);
@@ -297,6 +288,99 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         if (latest is ActivitiesLoaded) {
           emit(latest.copyWith(isLoadingActivities: false));
         }
+      }
+    }
+  }
+
+  Future<void> _onResetFilters(
+    ResetActivitiesFilters event,
+    Emitter<ActivitiesState> emit,
+  ) async {
+    final currentState = state;
+    if (currentState is! ActivitiesLoaded) return;
+
+    emit(currentState.copyWith(
+      selectedSiteId: () => null,
+      selectedZoneId: () => null,
+      selectedClusterId: () => null,
+      selectedStatus: () => null,
+      selectedRole: () => null,
+      searchQuery: '',
+      isLoadingActivities: true,
+    ));
+
+    try {
+      final res = await remoteDataSource.getActivities(
+        view: currentState.view,
+        kind: currentState.kind,
+        offset: 0,
+        limit: 10,
+      );
+
+      final latest = state;
+      if (latest is ActivitiesLoaded) {
+        emit(latest.copyWith(
+          activitiesResponse: res,
+          selectedSiteId: () => null,
+          selectedZoneId: () => null,
+          selectedClusterId: () => null,
+          selectedStatus: () => null,
+          selectedRole: () => null,
+          searchQuery: '',
+          isLoadingActivities: false,
+        ));
+      }
+    } catch (e) {
+      final latest = state;
+      if (latest is ActivitiesLoaded) {
+        emit(latest.copyWith(isLoadingActivities: false));
+      }
+    }
+  }
+
+  Future<void> _onApplyFilters(
+    ApplyActivitiesFilters event,
+    Emitter<ActivitiesState> emit,
+  ) async {
+    final currentState = state;
+    if (currentState is! ActivitiesLoaded) return;
+
+    emit(currentState.copyWith(
+      selectedSiteId: () => event.siteId,
+      selectedZoneId: () => event.zoneId,
+      selectedClusterId: () => event.clusterId,
+      selectedStatus: () => event.status,
+      isLoadingActivities: true,
+    ));
+
+    try {
+      final res = await remoteDataSource.getActivities(
+        view: currentState.view,
+        kind: currentState.kind,
+        siteId: event.siteId,
+        status: event.status,
+        role: currentState.selectedRole,
+        zoneId: event.zoneId,
+        clusterId: event.clusterId,
+        offset: 0,
+        limit: 10,
+      );
+
+      final latest = state;
+      if (latest is ActivitiesLoaded) {
+        emit(latest.copyWith(
+          activitiesResponse: res,
+          selectedSiteId: () => event.siteId,
+          selectedZoneId: () => event.zoneId,
+          selectedClusterId: () => event.clusterId,
+          selectedStatus: () => event.status,
+          isLoadingActivities: false,
+        ));
+      }
+    } catch (e) {
+      final latest = state;
+      if (latest is ActivitiesLoaded) {
+        emit(latest.copyWith(isLoadingActivities: false));
       }
     }
   }

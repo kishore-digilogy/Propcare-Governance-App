@@ -42,6 +42,8 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
   bool _isCardView = false;
   bool _isLoading = false;
   String? _errorMessage;
+  String? _errorTitle;
+  bool _accessDenied = false;
   String _activeCsvContent = '';
 
   @override
@@ -61,6 +63,8 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _errorTitle = null;
+      _accessDenied = false;
     });
 
     try {
@@ -79,15 +83,21 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
     } catch (e) {
       if (mounted) {
         final parsed = AppErrorHandler.parse(e);
+        final denied = AppErrorHandler.isForbidden(e);
         setState(() {
+          _accessDenied = denied;
+          _errorTitle = parsed.title;
           _errorMessage = parsed.message;
           _isLoading = false;
         });
-        AppSnackBar.showError(
-          context,
-          error: e,
-          title: parsed.title,
-        );
+        // 403 is permission, not a failure toast.
+        if (!denied) {
+          AppSnackBar.showError(
+            context,
+            error: e,
+            title: parsed.title,
+          );
+        }
       }
     }
   }
@@ -253,33 +263,63 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            Icons.error_outline_rounded,
-                            size: 48,
-                            color: Colors.redAccent,
+                          Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(
+                              color: _accessDenied
+                                  ? const Color(0xFFF1F5F9)
+                                  : const Color(0xFFFEE2E2),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              _accessDenied
+                                  ? Icons.lock_outline_rounded
+                                  : Icons.error_outline_rounded,
+                              size: 32,
+                              color: _accessDenied
+                                  ? const Color(0xFF64748B)
+                                  : Colors.redAccent,
+                            ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 14),
+                          Text(
+                            _errorTitle ??
+                                (_accessDenied
+                                    ? 'Access Restricted'
+                                    : 'Unable to Load'),
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.outfit(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           Text(
                             _errorMessage!,
                             textAlign: TextAlign.center,
                             style: GoogleFonts.outfit(
                               fontSize: 14,
+                              height: 1.4,
                               color: AppColors.secondary,
                             ),
                           ),
-                          const SizedBox(height: 16),
-                          ElevatedButton.icon(
-                            onPressed: _loadReportData,
-                            icon: const Icon(Icons.refresh_rounded, size: 16),
-                            label: const Text('Retry'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _kBlue,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
+                          if (!_accessDenied) ...[
+                            const SizedBox(height: 16),
+                            ElevatedButton.icon(
+                              onPressed: _loadReportData,
+                              icon: const Icon(Icons.refresh_rounded, size: 16),
+                              label: const Text('Retry'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _kBlue,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),

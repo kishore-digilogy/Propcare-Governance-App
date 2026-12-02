@@ -309,14 +309,13 @@ class AppErrorHandler {
 
         if (status == 403) {
           return UserFriendlyError(
-            title: defaultTitle ?? 'Access Restricted (HTTP 403)',
-            message: (backendMsg ??
-                'You do not have permission to view this section or perform this action.') +
-                apiSuffix,
+            title: defaultTitle ?? 'Access Restricted',
+            message: backendMsg ??
+                'You do not have permission to view this report.',
             technicalDetails: technicalDetails,
-            icon: Icons.gpp_bad_outlined,
-            iconColor: const Color(0xFFDC2626),
-            iconBgColor: const Color(0xFFFEE2E2),
+            icon: Icons.lock_outline_rounded,
+            iconColor: const Color(0xFF64748B),
+            iconBgColor: const Color(0xFFF1F5F9),
           );
         }
 
