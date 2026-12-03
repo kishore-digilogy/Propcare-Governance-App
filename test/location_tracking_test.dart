@@ -6,19 +6,21 @@ import 'package:propcare_governance/core/services/location_service.dart';
 import 'package:propcare_governance/core/services/location_tracking_service.dart';
 import 'package:propcare_governance/core/storage/hive_storage.dart';
 import 'package:propcare_governance/core/storage/storage_keys.dart';
+import 'package:propcare_governance/features/attendance/data/datasources/attendance_remote_datasource.dart';
 import 'package:propcare_governance/features/attendance/data/models/attendance_site_model.dart';
 import 'package:propcare_governance/features/attendance/data/models/site_activity_model.dart';
 import 'package:propcare_governance/features/attendance/presentation/bloc/attendance_bloc.dart';
 import 'package:propcare_governance/features/attendance/presentation/bloc/attendance_event.dart';
 import 'package:propcare_governance/features/attendance/presentation/bloc/attendance_state.dart';
-
-import 'attendance_test.dart';
+import 'package:propcare_governance/features/tracking/data/db/app_database.dart';
+import 'package:propcare_governance/features/tracking/data/repositories/tracking_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory tempDir;
   late Box testBox;
+  late AppDatabase testDb;
 
   setUp(() async {
     sqfliteFfiInit();
@@ -27,6 +29,8 @@ void main() {
     Hive.init(tempDir.path);
     testBox = await Hive.openBox(StorageKeys.appBox);
     HiveStorage.box = testBox;
+    testDb = AppDatabase.forTesting(factory: databaseFactoryFfi);
+    LocationTrackingService.testDatabase = testDb;
     LocationTrackingService.testPingInterval = const Duration(milliseconds: 100);
     LocationTrackingService.disableTimerForTesting = true;
   });
@@ -34,9 +38,11 @@ void main() {
   tearDown(() async {
     await LocationTrackingService.instance.stopTracking();
     LocationTrackingService.mockPingSender = null;
+    LocationTrackingService.testDatabase = null;
     LocationTrackingService.testPingInterval = null;
     LocationTrackingService.disableTimerForTesting = false;
     LocationService.mockLocationProvider = null;
+    await testDb.close();
     await testBox.close();
     try {
       tempDir.deleteSync(recursive: true);
@@ -205,7 +211,7 @@ void main() {
       final sampleSite = AttendanceSiteItemModel.fromJson(sampleSiteJson);
       final sampleActivity = ActivityVisitModel.fromJson(sampleActivityJson);
 
-      final mockDs = MockAttendanceRemoteDataSource(
+      final mockDs = _RecordingAttendanceMockDataSource(
         siteData: AttendanceBySiteModel(
           pending: 1,
           completed: 0,
@@ -281,5 +287,276 @@ void main() {
 
       expect(LocationTrackingService.instance.isTracking, isFalse);
     });
+
+    test(
+      'Stores local ping before 5-min interval and flushes it to pings API before clock-out',
+      () async {
+        LocationTrackingService.testPingInterval = const Duration(minutes: 5);
+
+        final sentCoords = <LocationResult>[];
+        LocationTrackingService.mockPingSender = (actId, loc) async {
+          sentCoords.add(loc);
+          return true;
+        };
+
+        final initialLoc = LocationResult(
+          latitude: 12.971600,
+          longitude: 77.594600,
+          accuracy: 5.0,
+          capturedAt: DateTime.now().toIso8601String(),
+        );
+
+        await LocationTrackingService.instance.startTracking(
+          activityId: 'act-early-out',
+          siteName: 'Early ClockOut Site',
+          initialLocation: initialLoc,
+        );
+
+        // Move > 20m BEFORE 5 minutes elapses -> saved to SQLite, NOT sent yet
+        LocationService.mockLocationProvider = () async => LocationResult(
+              latitude: 12.972200,
+              longitude: 77.594800,
+              accuracy: 6.0,
+              capturedAt: DateTime.now().toIso8601String(),
+            );
+        await LocationTrackingService.instance.checkAndSendPing();
+
+        expect(sentCoords, isEmpty);
+        final repo = TrackingRepository(testDb);
+        expect((await repo.getPendingLocations()).length, equals(1));
+
+        // Explicit clock-out flush sends the pending coordinate and marks synced
+        final flushed =
+            await LocationTrackingService.instance.flushPendingPings();
+        expect(flushed, isTrue);
+        expect(sentCoords.length, equals(1));
+        expect(sentCoords.first.latitude, closeTo(12.972200, 0.0001));
+        expect(sentCoords.first.longitude, closeTo(77.594800, 0.0001));
+        expect(await repo.getPendingLocations(), isEmpty);
+
+        // Calling flush again when local storage has no pending pings does not hit API
+        final flushedAgain =
+            await LocationTrackingService.instance.flushPendingPings();
+        expect(flushedAgain, isFalse);
+        expect(sentCoords.length, equals(1));
+      },
+    );
+
+    test(
+      'AttendanceBloc checkout flushes locally buffered pings BEFORE markAttendance checkout',
+      () async {
+        LocationTrackingService.testPingInterval = const Duration(minutes: 5);
+
+        final callOrder = <String>[];
+        LocationTrackingService.mockPingSender = (actId, loc) async {
+          callOrder.add('ping:${loc.latitude.toStringAsFixed(4)}');
+          return true;
+        };
+
+        final sampleSiteJson = {
+          "siteId": "site-1",
+          "siteName": "Google HQ",
+          "siteCode": "GOOG_001",
+          "clusterName": "Bangalore",
+          "zoneName": "South",
+          "siteCity": "Bangalore",
+          "total": 1,
+          "completed": 0,
+          "pending": 1,
+          "complianceRate": 0,
+          "todayVisits": 0,
+          "status": "LIVE",
+          "roleCompliance": {},
+        };
+
+        final sampleActivityJson = {
+          "id": "act-geo-flush",
+          "siteId": "site-1",
+          "role": "EHS",
+          "kind": "GOVERNANCE",
+          "title": "EHS Audit",
+          "assignedToId": "user-1",
+          "scheduledDate": "2026-11-27",
+          "dueDate": "2026-11-27",
+          "status": "OPEN",
+          "clientType": "A+",
+          "code": "ACT-002",
+          "assignedToName": "John Doe",
+          "siteName": "Google HQ",
+          "siteCity": "Bangalore",
+          "siteClientType": "A+",
+          "clusterName": "Bangalore",
+          "functionLabel": "EHS",
+          "roleLabel": "EHS",
+          "frequencyLabel": "Quarterly",
+          "priority": "High",
+          "statusLabel": "Assigned",
+          "geo": {},
+        };
+
+        final sampleSite = AttendanceSiteItemModel.fromJson(sampleSiteJson);
+        final sampleActivity = ActivityVisitModel.fromJson(sampleActivityJson);
+
+        final mockDs = _RecordingAttendanceMockDataSource(
+          callOrder: callOrder,
+          siteData: AttendanceBySiteModel(
+            pending: 1,
+            completed: 0,
+            items: [sampleSite],
+          ),
+          activitiesData: SiteActivitiesResponseModel(
+            items: [sampleActivity],
+            total: 1,
+            pending: 1,
+            completed: 0,
+            limit: 10,
+            offset: 0,
+          ),
+        );
+
+        final bloc = AttendanceBloc(dataSource: mockDs);
+        bloc.add(const LoadAttendance());
+        await expectLater(
+          bloc.stream,
+          emitsThrough(predicate<AttendanceState>((s) => s is AttendanceLoaded)),
+        );
+        bloc.add(SelectAttendanceSite(sampleSite));
+        await expectLater(
+          bloc.stream,
+          emitsThrough(predicate<AttendanceState>(
+              (s) => s is AttendanceLoaded && s.activitiesData != null)),
+        );
+
+        // 1. Check in
+        bloc.add(
+          const MarkActivityAttendance(
+            activityId: 'act-geo-flush',
+            type: 'checkin',
+            latitude: 12.9716,
+            longitude: 77.5946,
+            accuracy: 5.0,
+            capturedAt: '2026-11-27T10:00:00Z',
+          ),
+        );
+        await expectLater(
+          bloc.stream,
+          emitsThrough(predicate<AttendanceState>((s) =>
+              s is AttendanceLoaded &&
+              s.attendanceActionMessage == 'Checked in successfully')),
+        );
+
+        // 2. Move before 5 min -> stored locally in SQLite
+        LocationService.mockLocationProvider = () async => LocationResult(
+              latitude: 12.9730,
+              longitude: 77.5960,
+              accuracy: 5.0,
+              capturedAt: DateTime.now().toIso8601String(),
+            );
+        await LocationTrackingService.instance.checkAndSendPing();
+        expect(callOrder, equals(['checkin']));
+
+        // 3. Clock out before 5 min -> must flush ping BEFORE checkout API call
+        bloc.add(
+          const MarkActivityAttendance(
+            activityId: 'act-geo-flush',
+            type: 'checkout',
+            latitude: 12.9730,
+            longitude: 77.5960,
+            accuracy: 5.0,
+            capturedAt: '2026-11-27T10:02:00Z',
+          ),
+        );
+        await expectLater(
+          bloc.stream,
+          emitsThrough(predicate<AttendanceState>((s) =>
+              s is AttendanceLoaded &&
+              s.attendanceActionMessage == 'Checked out successfully')),
+        );
+
+        expect(callOrder, equals(['checkin', 'ping:12.9730', 'checkout']));
+        expect(LocationTrackingService.instance.isTracking, isFalse);
+
+        await bloc.close();
+      },
+    );
   });
+}
+
+class _RecordingAttendanceMockDataSource implements AttendanceRemoteDataSource {
+  final List<String>? callOrder;
+  final AttendanceBySiteModel siteData;
+  SiteActivitiesResponseModel activitiesData;
+
+  _RecordingAttendanceMockDataSource({
+    this.callOrder,
+    required this.siteData,
+    required this.activitiesData,
+  });
+
+  @override
+  Future<AttendanceBySiteModel> getAttendanceBySite() async => siteData;
+
+  @override
+  Future<SiteActivitiesResponseModel> getSiteActivities({
+    required String siteId,
+    int limit = 100,
+    int offset = 0,
+  }) async =>
+      activitiesData;
+
+  @override
+  Future<ActivityVisitModel> markAttendance({
+    required String activityId,
+    required String type,
+    required double latitude,
+    required double longitude,
+    required double accuracy,
+    required String capturedAt,
+    int? batteryPercent,
+  }) async {
+    callOrder?.add(type);
+    final existing = activitiesData.items.firstWhere((a) => a.id == activityId);
+    if (type == 'checkin') {
+      final updatedGeo = ActivityGeoModel(
+        latitude: latitude,
+        longitude: longitude,
+        accuracy: accuracy,
+        checkInAt: capturedAt,
+        checkIn: GeoPointInfo(
+          latitude: latitude,
+          longitude: longitude,
+          accuracy: accuracy,
+          capturedAt: capturedAt,
+        ),
+      );
+      final updated = existing.copyWith(geo: updatedGeo);
+      activitiesData = activitiesData.updateActivity(updated);
+      return updated;
+    } else {
+      final updatedGeo = ActivityGeoModel(
+        latitude: latitude,
+        longitude: longitude,
+        accuracy: accuracy,
+        checkInAt: existing.geo.checkInAt,
+        checkIn: existing.geo.checkIn,
+        checkOutAt: capturedAt,
+        checkOut: GeoPointInfo(
+          latitude: latitude,
+          longitude: longitude,
+          accuracy: accuracy,
+          capturedAt: capturedAt,
+        ),
+      );
+      final updated = existing.copyWith(
+        status: 'COMPLETED',
+        geo: updatedGeo,
+        completedAt: capturedAt,
+      );
+      activitiesData = activitiesData.updateActivity(updated);
+      return updated;
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

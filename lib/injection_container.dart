@@ -20,12 +20,12 @@ import 'features/tracking/services/tracking_controller.dart';
 final sl = GetIt.instance;
 
 /// Initialise Hive storage first, then register all dependencies.
+///
+/// Heavy / network work (active attendance resume) is deferred so a slow
+/// network cannot block the splash → login/onboarding transition.
 Future<void> initDependencies() async {
   // ── Storage ────────────────────────────────────────────────────────────────
   await HiveStorage.init();
-
-  // ── Location Tracking Service (resumes active tracking if checked in) ─────
-  await LocationTrackingService.instance.init();
 
   // ── Network ────────────────────────────────────────────────────────────────
   sl.registerLazySingleton(() => DioClient.instance);
@@ -82,6 +82,15 @@ Future<void> initDependencies() async {
 
   // ══ TRACKING feature ══════════════════════════════════════════════════════
   sl.registerLazySingleton<AppController>(() => AppController());
+}
+
+/// Resume duty tracking after first frame — must not block [runApp].
+Future<void> resumeTrackingInBackground() async {
+  try {
+    await LocationTrackingService.instance.init();
+  } catch (_) {
+    // Non-fatal: app should still open; tracking resumes later if needed.
+  }
 }
 
 /// Minimal NetworkInfo implementation.

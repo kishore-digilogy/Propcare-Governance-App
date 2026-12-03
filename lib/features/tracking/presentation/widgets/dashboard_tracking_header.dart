@@ -34,11 +34,14 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
   static String? _cachedUserId;
   static bool _cachedServerCheckedIn = false;
   static String? _cachedServerActivityId;
+  static DateTime? _cachedServerCheckInAt;
 
   late final AppController _controller;
   StreamSubscription? _trackingSub;
   bool _isServerCheckedIn = false;
   String? _serverCheckedInActivityId;
+  /// Check-in start from GET /attendance/active only (never local clock).
+  DateTime? _serverCheckInAt;
   bool _isLoadingServerStatus = false;
 
   @override
@@ -64,197 +67,172 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
       _cachedUserId = currentUserId;
       _cachedServerCheckedIn = false;
       _cachedServerActivityId = null;
+      _cachedServerCheckInAt = null;
     }
 
-    final storedCheckedIn =
-        HiveStorage.get<bool>(StorageKeys.isDutyCheckedIn) ?? false;
     final savedActivityId =
         LocationTrackingService.instance.activeActivityId ??
             HiveStorage.getString(StorageKeys.activeTrackingActivityId);
 
-    _isServerCheckedIn =
-        _cachedServerCheckedIn || storedCheckedIn || LocationTrackingService.instance.isTracking;
-    _serverCheckedInActivityId = savedActivityId ?? _cachedServerActivityId;
+    // Seed only from last API-confirmed cache — not Hive duty flags.
+    _isServerCheckedIn = _cachedServerCheckedIn;
+    _serverCheckedInActivityId = _cachedServerActivityId ?? savedActivityId;
+    _serverCheckInAt = _cachedServerCheckInAt;
   }
 
-  bool _isMapActive(Map<String, dynamic> item) {
-    final checkOutAt = item['checkOutAt'];
-    if (checkOutAt != null && checkOutAt.toString().trim().isNotEmpty) {
-      return false; // Already checked out
-    }
-
-    final trackingActive = item['trackingActive'];
-    if (trackingActive == true) return true;
-    if (trackingActive == false) return false;
-
-    final active = item['active'];
-    final status = item['status']?.toString().toUpperCase();
-    final type = item['type']?.toString().toLowerCase();
-
-    if (active == true || status == 'ACTIVE') return true;
-    if (type == 'checkin') return true;
-
-    final tracking = item['tracking'];
-    if (tracking is Map) {
-      if (tracking['active'] == true) return true;
-      if (tracking['stoppedAt'] != null &&
-          tracking['stoppedAt'].toString().trim().isNotEmpty) {
-        return false;
-      }
-    }
-
-    final activity = item['activity'];
-    if (activity is Map) {
-      final actGeo = activity['geo'];
-      if (actGeo is Map) {
-        final actCheckOut = actGeo['checkOutAt'];
-        if (actCheckOut != null && actCheckOut.toString().trim().isNotEmpty) {
-          return false;
-        }
-        final actTracking = actGeo['tracking'];
-        if (actTracking is Map && actTracking['active'] == true) return true;
-        if (actGeo['checkInAt'] != null && actCheckOut == null) return true;
-      }
-      final actStatus = activity['status']?.toString().toUpperCase();
-      if (actStatus == 'ACTIVE' ||
-          actStatus == 'ON SITE' ||
-          actStatus == 'IN_PROGRESS') {
-        return true;
-      }
-    }
-
-    // Checked in, not yet checked out
-    final checkInAt = item['checkInAt'];
-    if (checkInAt != null && checkInAt.toString().trim().isNotEmpty) {
-      return true;
-    }
-    return false;
-  }
-
-  String? _extractActivityId(Map<String, dynamic> item) {
-    return item['activityId']?.toString() ??
-        (item['activity'] is Map ? item['activity']['id']?.toString() : null) ??
-        item['id']?.toString();
-  }
-
-  String? _extractSiteName(Map<String, dynamic> item) {
-    return (item['site'] is Map ? item['site']['name']?.toString() : null) ??
-        (item['activity'] is Map ? item['activity']['siteName']?.toString() : null) ??
-        item['siteName']?.toString();
-  }
-
-  String? _extractCheckInAt(Map<String, dynamic> item) {
-    return item['checkInAt']?.toString() ??
-        (item['tracking'] is Map ? item['tracking']['startedAt']?.toString() : null) ??
-        (item['activity'] is Map && item['activity']['geo'] is Map
-            ? item['activity']['geo']['checkInAt']?.toString()
-            : null);
+  DateTime? _parseApiCheckInAt(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    return DateTime.tryParse(raw)?.toLocal();
   }
 
   Future<void> _checkServerAttendanceStatus() async {
     try {
-      // 1. Check local persistent store to immediately show initial state
+      // Optimistic local paint while /attendance/active loads.
       final storedCheckedIn =
           HiveStorage.get<bool>(StorageKeys.isDutyCheckedIn) ?? false;
       final savedActivityId =
           LocationTrackingService.instance.activeActivityId ??
               HiveStorage.getString(StorageKeys.activeTrackingActivityId);
 
-      if (storedCheckedIn ||
-          (savedActivityId != null && savedActivityId.isNotEmpty)) {
+      if (storedCheckedIn || LocationTrackingService.instance.isTracking) {
         if (mounted) {
           setState(() {
             _isServerCheckedIn = true;
-            _serverCheckedInActivityId = savedActivityId;
+            _serverCheckedInActivityId =
+                (savedActivityId != null &&
+                        savedActivityId.isNotEmpty &&
+                        savedActivityId != 'duty_tracking')
+                    ? savedActivityId
+                    : null;
           });
         }
       }
 
-      // 2. Fetch server tracking activities (server is authoritative truth for active vs inactive)
-      try {
-        final activeList = await ActivitiesRemoteDataSourceImpl().getMyTracking(activeOnly: false);
-        Map<String, dynamic>? activeSession;
-        for (final item in activeList) {
-          if (_isMapActive(item)) {
-            activeSession = item;
-            break;
-          }
-        }
+      final ds = AttendanceRemoteDataSourceImpl();
+      final active = await ds.getActiveAttendanceResult();
 
-        if (activeSession != null) {
-          // Server confirms user is ACTIVE: show Check Out!
-          final actId = _extractActivityId(activeSession) ?? savedActivityId;
-          final siteName = _extractSiteName(activeSession);
-          final checkInAt = _extractCheckInAt(activeSession);
+      LocationTrackingService.instance.applyPingIntervals(
+        recommendedSeconds: active.recommendedPingSeconds,
+        minSeconds: active.minPingIntervalSeconds,
+      );
 
-          await HiveStorage.put(StorageKeys.isDutyCheckedIn, true);
-          if (actId != null && actId.isNotEmpty) {
-            await HiveStorage.put(StorageKeys.activeTrackingActivityId, actId);
-          }
-          if (checkInAt != null && checkInAt.isNotEmpty) {
-            await HiveStorage.put(StorageKeys.activeTrackingStartTime, checkInAt);
-          }
-
-          if (!LocationTrackingService.instance.isTracking && actId != null) {
-            final loc = await LocationService.getCurrentLocation();
-            await LocationTrackingService.instance.startTracking(
-              activityId: actId,
-              siteName: siteName ?? 'Field Duty',
-              initialLocation: loc,
+      if (active.active) {
+        // /active sometimes omits checkInAt — fall back to /attendance/mine?active=true.
+        var apiCheckInAt = _parseApiCheckInAt(active.checkInAt);
+        if (apiCheckInAt == null) {
+          try {
+            final mine = await ds.getMineSessions(active: true);
+            final items = mine['items'];
+            if (items is List) {
+              for (final row in items.whereType<Map>()) {
+                final at = _parseApiCheckInAt(row['checkInAt']?.toString());
+                if (at != null) {
+                  apiCheckInAt = at;
+                  break;
+                }
+              }
+            }
+            if (apiCheckInAt == null && mine['session'] is Map) {
+              apiCheckInAt = _parseApiCheckInAt(
+                (mine['session'] as Map)['checkInAt']?.toString(),
+              );
+            }
+          } catch (e) {
+            developer.log(
+              'Mine active checkInAt fallback: $e',
+              name: 'Dashboard',
             );
           }
-
-          _cachedUserId = HiveStorage.userId;
-          _cachedServerCheckedIn = true;
-          _cachedServerActivityId = actId;
-
-          if (mounted) {
-            setState(() {
-              _isServerCheckedIn = true;
-              _serverCheckedInActivityId = actId;
-            });
-          }
-          return;
         }
 
-        // No active session on server — always restore checked-out / ready UI
-        await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
-        await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
-        await HiveStorage.delete(StorageKeys.activeTrackingStartTime);
+        final actId = active.activityId;
+        await HiveStorage.put(StorageKeys.isDutyCheckedIn, true);
+        if (actId != null && actId.isNotEmpty) {
+          await HiveStorage.put(StorageKeys.activeTrackingActivityId, actId);
+        } else {
+          await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
+        }
+        if (active.siteId != null && active.siteId!.isNotEmpty) {
+          await HiveStorage.put(
+            StorageKeys.activeTrackingSiteId,
+            active.siteId,
+          );
+        }
+        if (active.sessionId != null && active.sessionId!.isNotEmpty) {
+          await HiveStorage.put(
+            StorageKeys.activeTrackingSessionId,
+            active.sessionId,
+          );
+        }
+        // Persist API check-in time only — never invent a local start time.
+        final apiCheckInRaw = active.checkInAt?.trim().isNotEmpty == true
+            ? active.checkInAt!.trim()
+            : (apiCheckInAt?.toUtc().toIso8601String());
+        if (apiCheckInRaw != null && apiCheckInRaw.isNotEmpty) {
+          await HiveStorage.put(
+            StorageKeys.activeTrackingStartTime,
+            apiCheckInRaw,
+          );
+        }
 
-        if (LocationTrackingService.instance.isTracking) {
-          await LocationTrackingService.instance.stopTracking();
+        if (!LocationTrackingService.instance.isTracking) {
+          final loc = await LocationService.getCurrentLocation();
+          await LocationTrackingService.instance.startTracking(
+            activityId: actId,
+            siteId: active.siteId,
+            sessionId: active.sessionId,
+            siteName: active.siteName ?? 'Field Duty',
+            initialLocation: loc,
+            recommendedPingSeconds: active.recommendedPingSeconds,
+            minPingIntervalSeconds: active.minPingIntervalSeconds,
+          );
+          // startTracking writes DateTime.now() — restore API timestamp after.
+          if (apiCheckInRaw != null && apiCheckInRaw.isNotEmpty) {
+            await HiveStorage.put(
+              StorageKeys.activeTrackingStartTime,
+              apiCheckInRaw,
+            );
+          }
         }
 
         _cachedUserId = HiveStorage.userId;
-        _cachedServerCheckedIn = false;
-        _cachedServerActivityId = null;
+        _cachedServerCheckedIn = true;
+        _cachedServerActivityId = actId;
+        _cachedServerCheckInAt = apiCheckInAt;
 
         if (mounted) {
           setState(() {
-            _isServerCheckedIn = false;
-            _serverCheckedInActivityId = null;
+            _isServerCheckedIn = true;
+            _serverCheckedInActivityId = actId;
+            _serverCheckInAt = apiCheckInAt;
           });
         }
         return;
-      } catch (e) {
-        developer.log('Check server attendance notice: $e', name: 'Dashboard');
-        // On network failure, retain local storage state gracefully
       }
 
-      // 3. Check open activities to link default activity if user was checked in locally
-      try {
-        final res = await ActivitiesRemoteDataSourceImpl().getActivities(
-          view: 'mine',
-          limit: 20,
-        );
-        final openActivities = res.items
-            .where((a) => a.status.toUpperCase() != 'COMPLETED')
-            .toList();
-        if (storedCheckedIn && openActivities.isNotEmpty) {
-          _serverCheckedInActivityId ??= openActivities.first.id;
-        }
-      } catch (_) {}
+      await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
+      await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
+      await HiveStorage.delete(StorageKeys.activeTrackingStartTime);
+      await HiveStorage.delete(StorageKeys.activeTrackingSessionId);
+
+      if (LocationTrackingService.instance.isTracking) {
+        await LocationTrackingService.instance.stopTracking();
+      }
+
+      _cachedUserId = HiveStorage.userId;
+      _cachedServerCheckedIn = false;
+      _cachedServerActivityId = null;
+      _cachedServerCheckInAt = null;
+
+      if (mounted) {
+        setState(() {
+          _isServerCheckedIn = false;
+          _serverCheckedInActivityId = null;
+          _serverCheckInAt = null;
+        });
+      }
+    } catch (e) {
+      developer.log('Check server attendance notice: $e', name: 'Dashboard');
     } finally {
       if (mounted) {
         setState(() {
@@ -309,15 +287,9 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
           );
         }
 
-        final isTrackingActive = LocationTrackingService.instance.isTracking;
-        final isDutyStored =
-            HiveStorage.get<bool>(StorageKeys.isDutyCheckedIn) ?? false;
-        final isCheckedIn = _isServerCheckedIn ||
-            isDutyStored ||
-            isTrackingActive ||
-            _controller.isCheckedIn;
-        final isLive =
-            isTrackingActive || _controller.isTrackingLive || isCheckedIn;
+        // Checked-in UI is driven by GET /attendance/active, not local flags.
+        final isCheckedIn = _isServerCheckedIn;
+        final isLive = isCheckedIn;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -345,6 +317,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
               isCheckedIn: isCheckedIn,
               isLive: isLive,
               isLoading: _isLoadingServerStatus,
+              checkInAt: _serverCheckInAt,
               onOpenClockIn: () => _openClockInPage(),
             ),
           ],
@@ -694,6 +667,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
         controller: _controller,
         defaultActivityId: activeId,
         onConfirm: (selectedActivity) async {
+          await LocationTrackingService.instance.flushPendingPings();
           final loc = await LocationService.getCurrentLocation();
           final checkOutId = selectedActivity?.id ?? activeId;
 
@@ -759,12 +733,15 @@ class _WelcomeCheckInCard extends StatelessWidget {
   final bool isCheckedIn;
   final bool isLive;
   final bool isLoading;
+  /// API check-in time from GET /attendance/active (null until server confirms).
+  final DateTime? checkInAt;
   final VoidCallback onOpenClockIn;
 
   const _WelcomeCheckInCard({
     required this.isCheckedIn,
     required this.isLive,
     this.isLoading = false,
+    this.checkInAt,
     required this.onOpenClockIn,
   });
 
@@ -937,13 +914,22 @@ class _WelcomeCheckInCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        prompt,
-                        style: GoogleFonts.outfit(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF1A1A1A),
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            prompt,
+                            style: GoogleFonts.outfit(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF1A1A1A),
+                            ),
+                          ),
+                          if (isCheckedIn && checkInAt != null) ...[
+                            const SizedBox(height: 2),
+                            _DutyElapsedTimer(checkInAt: checkInAt!),
+                          ],
+                        ],
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -980,6 +966,49 @@ class _WelcomeCheckInCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Live elapsed duty timer — starts from API `checkInAt` only.
+class _DutyElapsedTimer extends StatefulWidget {
+  final DateTime checkInAt;
+
+  const _DutyElapsedTimer({required this.checkInAt});
+
+  @override
+  State<_DutyElapsedTimer> createState() => _DutyElapsedTimerState();
+}
+
+class _DutyElapsedTimerState extends State<_DutyElapsedTimer> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final elapsed = DateTime.now().difference(widget.checkInAt);
+    final safe = elapsed.isNegative ? Duration.zero : elapsed;
+    return Text(
+      Fmt.clock(safe),
+      style: GoogleFonts.outfit(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: const Color(0xFF9CA3AF),
+        letterSpacing: 0.2,
       ),
     );
   }

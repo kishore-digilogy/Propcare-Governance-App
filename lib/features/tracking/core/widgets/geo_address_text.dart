@@ -13,6 +13,8 @@ class GeoAddressText extends StatefulWidget {
     this.fallbackText,
     this.prefixIcon,
     this.showCoordinatesFallback = true,
+    /// When true, skip office/site known-place snapping and use reverse geocode / coords.
+    this.liveGps = false,
     this.maxLines = 1,
     this.overflow = TextOverflow.ellipsis,
   });
@@ -23,6 +25,7 @@ class GeoAddressText extends StatefulWidget {
   final String? fallbackText;
   final Widget? prefixIcon;
   final bool showCoordinatesFallback;
+  final bool liveGps;
   final int maxLines;
   final TextOverflow overflow;
 
@@ -43,19 +46,31 @@ class _GeoAddressTextState extends State<GeoAddressText> {
   void didUpdateWidget(covariant GeoAddressText oldWidget) {
     super.didUpdateWidget(oldWidget);
     if ((oldWidget.latitude - widget.latitude).abs() > 0.0005 ||
-        (oldWidget.longitude - widget.longitude).abs() > 0.0005) {
+        (oldWidget.longitude - widget.longitude).abs() > 0.0005 ||
+        oldWidget.liveGps != widget.liveGps) {
+      _address = null;
       _resolveAddress();
     }
   }
 
   void _resolveAddress() {
-    final cached = GeoAddressService.instance.getCached(widget.latitude, widget.longitude);
+    final cached = GeoAddressService.instance.getCached(
+      widget.latitude,
+      widget.longitude,
+      skipKnownPlaces: widget.liveGps,
+    );
     if (cached != null) {
       _address = cached;
       return;
     }
 
-    GeoAddressService.instance.resolve(widget.latitude, widget.longitude).then((resolved) {
+    GeoAddressService.instance
+        .resolve(
+      widget.latitude,
+      widget.longitude,
+      liveGps: widget.liveGps,
+    )
+        .then((resolved) {
       if (mounted && resolved != null && resolved.isNotEmpty) {
         setState(() {
           _address = resolved;

@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/models/meta_model.dart';
 import '../../../../core/services/meta_service.dart';
+import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/custom_dropdown_button2.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../../../core/widgets/app_error_view.dart';
@@ -166,14 +167,14 @@ class _AllSitesViewState extends State<_AllSitesView> {
   // ── Header (All Sites + Subtitle + Filter button with active count) ────────
   Widget _buildHeader(BuildContext context, SitesLoaded state, MetaDataModel meta) {
     final activeCount = _activeSitesFiltersCount(state);
-    final canPop = Navigator.of(context).canPop();
+    final canPop = SafeNav.canPopRoute(context);
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         if (canPop) ...[
           InkWell(
-            onTap: () => Navigator.of(context).pop(),
+            onTap: () => SafeNav.popIfCurrent(context),
             borderRadius: BorderRadius.circular(8),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

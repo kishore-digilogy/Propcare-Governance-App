@@ -7,21 +7,17 @@ import 'package:intl/intl.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_error_view.dart';
-import '../../../activities/data/datasources/activities_remote_datasource.dart';
 import '../../../attendance/data/datasources/attendance_remote_datasource.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/geo_address_text.dart';
+import '../../data/attendance_trail_loader.dart';
 import '../../data/models/live_tracking_item_model.dart';
 import 'location_tracking_detail_page.dart';
 
 enum _TrackingMode { timeline, live }
 
-/// Site visits (activity-linked) vs daily duty (no activity).
-enum _AttendanceTable { site, daily }
-
 /// Mobile Location Tracking (Attendance tab).
-/// Site tracking → `/activities/tracking/live`.
-/// Daily attendance → `/attendance/active` + `/attendance/mine/trail`.
+/// Unified user-based list via `/attendance/live` + `/attendance/mine`.
 class LocationTrackingPage extends StatefulWidget {
   const LocationTrackingPage({super.key});
 
@@ -31,10 +27,8 @@ class LocationTrackingPage extends StatefulWidget {
 
 class _LocationTrackingPageState extends State<LocationTrackingPage> {
   final _searchController = TextEditingController();
-  final _activitiesDs = ActivitiesRemoteDataSourceImpl();
   final _attendanceDs = AttendanceRemoteDataSourceImpl();
 
-  _AttendanceTable _table = _AttendanceTable.site;
   _TrackingMode _mode = _TrackingMode.timeline;
   DateTime _selectedDate = DateTime.now();
   bool _loading = true;
@@ -112,34 +106,23 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
       List<LiveTrackingItemModel> raw;
       int total;
 
-      if (_table == _AttendanceTable.daily) {
-        // Daily duty (no activity): active for Live, mine/trail for Timeline.
-        final full = activeOnly
-            ? await _attendanceDs.getActiveAttendance()
-            : await _attendanceDs.getMineTrail(date: _dateParam);
-        final parsed = _parseSessionItems(full);
-        final dailyOnly = parsed.where((e) => e.isDailyDuty).toList();
-        raw = dailyOnly.isNotEmpty ? dailyOnly : parsed;
-        total = (full['total'] as num?)?.toInt() ?? raw.length;
-      } else {
-        // Site tracking (activity-linked) — existing live API flow.
-        final full = await _activitiesDs.getLiveTrackingFull(
-          activeOnly: activeOnly,
+      Map<String, dynamic> full;
+      try {
+        full = await _attendanceDs.getLiveAttendance(
+          active: activeOnly,
           date: activeOnly ? null : _dateParam,
           limit: 50,
           offset: 0,
         );
-        raw = (full['items'] is List)
-            ? (full['items'] as List)
-                .whereType<Map>()
-                .map((m) => LiveTrackingItemModel.fromJson(
-                      Map<String, dynamic>.from(m),
-                    ))
-                .where((e) => !e.isDailyDuty)
-                .toList()
-            : <LiveTrackingItemModel>[];
-        total = (full['total'] as num?)?.toInt() ?? raw.length;
+      } catch (_) {
+        // Fallback: mine sessions / active for field users without live admin access.
+        full = activeOnly
+            ? await _attendanceDs.getActiveAttendance()
+            : await _attendanceDs.getMineSessions(date: _dateParam);
       }
+
+      raw = _parseSessionItems(full);
+      total = (full['total'] as num?)?.toInt() ?? raw.length;
 
       if (!mounted) return;
       setState(() {
@@ -164,12 +147,6 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
     _liveRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) _load(silent: true);
     });
-  }
-
-  void _setTable(_AttendanceTable table) {
-    if (_table == table) return;
-    setState(() => _table = table);
-    _load();
   }
 
   void _setMode(_TrackingMode mode) {
@@ -207,6 +184,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
     if (q.isEmpty) return _items;
     return _items.where((i) {
       return i.userName.toLowerCase().contains(q) ||
+          i.userId.toLowerCase().contains(q) ||
           i.siteName.toLowerCase().contains(q) ||
           i.siteCode.toLowerCase().contains(q) ||
           i.title.toLowerCase().contains(q) ||
@@ -262,9 +240,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    _table == _AttendanceTable.daily
-                        ? 'Daily duty check-ins by user.'
-                        : 'Team visits, check-ins, and live field presence.',
+                    'Attendance tracking by user — live presence and day history.',
                     style: GoogleFonts.outfit(
                       fontSize: 13,
                       fontWeight: FontWeight.w400,
@@ -273,11 +249,6 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  _TableToggle(
-                    table: _table,
-                    onChanged: _setTable,
-                  ),
-                  const SizedBox(height: 12),
                   if (_isTodaySelected) ...[
                     _ModeToggle(
                       mode: _mode,
@@ -440,13 +411,6 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
     return _TrackingUserCard(
       item: item,
       isMine: isMine,
-      onViewMap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => LocationTrackingDetailPage(item: item),
-          ),
-        );
-      },
     );
   }
 
@@ -468,12 +432,8 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
           padding: const EdgeInsets.all(24),
           child: Text(
             _mode == _TrackingMode.live
-                ? (_table == _AttendanceTable.daily
-                    ? 'No active daily attendance right now.'
-                    : 'No live field users right now.')
-                : (_table == _AttendanceTable.daily
-                    ? 'No daily attendance for ${Fmt.dateShort(_selectedDate)}.'
-                    : 'No tracking sessions for ${Fmt.dateShort(_selectedDate)}.'),
+                ? 'No users checked in right now.'
+                : 'No attendance sessions for ${Fmt.dateShort(_selectedDate)}.',
             textAlign: TextAlign.center,
             style: GoogleFonts.outfit(
               fontSize: 14,
@@ -490,10 +450,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
           if (mine.isNotEmpty) ...[
-            _sectionHeader(
-              _table == _AttendanceTable.daily ? 'My attendance' : 'My activity',
-              mine.length,
-            ),
+            _sectionHeader('My attendance', mine.length),
             ...mine.map(
               (item) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
@@ -502,10 +459,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
             ),
           ],
           if (team.isNotEmpty) ...[
-            _sectionHeader(
-              _table == _AttendanceTable.daily ? 'Users' : 'Team',
-              team.length,
-            ),
+            _sectionHeader('Users', team.length),
             ...team.map(
               (item) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
@@ -514,95 +468,6 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _TableToggle extends StatelessWidget {
-  final _AttendanceTable table;
-  final ValueChanged<_AttendanceTable> onChanged;
-
-  const _TableToggle({
-    required this.table,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE8EEF5),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _TableChip(
-              label: 'Site tracking',
-              selected: table == _AttendanceTable.site,
-              onTap: () => onChanged(_AttendanceTable.site),
-            ),
-          ),
-          Expanded(
-            child: _TableChip(
-              label: 'Daily attendance',
-              selected: table == _AttendanceTable.daily,
-              onTap: () => onChanged(_AttendanceTable.daily),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TableChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _TableChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? Colors.white : Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.06),
-                      blurRadius: 6,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Text(
-            label,
-            style: GoogleFonts.outfit(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: selected
-                  ? const Color(0xFF0F172A)
-                  : const Color(0xFF64748B),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -875,12 +740,10 @@ class _MetricInline extends StatelessWidget {
 
 class _TrackingUserCard extends StatefulWidget {
   final LiveTrackingItemModel item;
-  final VoidCallback onViewMap;
   final bool isMine;
 
   const _TrackingUserCard({
     required this.item,
-    required this.onViewMap,
     this.isMine = false,
   });
 
@@ -890,6 +753,14 @@ class _TrackingUserCard extends StatefulWidget {
 
 class _TrackingUserCardState extends State<_TrackingUserCard> {
   bool _expanded = false;
+  bool _trailLoading = false;
+  String? _trailError;
+  Map<String, dynamic>? _trail;
+  List<Map<String, dynamic>> _events = [];
+  double? _checkInLat;
+  double? _checkInLng;
+  double? _checkOutLat;
+  double? _checkOutLng;
 
   static const _avatarPalette = <(Color, Color)>[
     (Color(0xFFE8F1FF), Color(0xFF3B82F6)),
@@ -901,16 +772,16 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
     (Color(0xFFF1F5F9), Color(0xFF475569)),
   ];
 
-  /// Prefer local-storage name for "My attendance", then API userName.
+  /// Prefer local-storage name for "My attendance", then API userName, else userId.
   String get _displayName {
     if (widget.isMine) {
       final local = HiveStorage.userName?.trim();
       if (local != null && local.isNotEmpty) return local;
-      final api = widget.item.userName.trim();
-      if (api.isNotEmpty) return api;
     }
     final name = widget.item.userName.trim();
-    if (name.isNotEmpty) return name;
+    if (name.isNotEmpty && name.toLowerCase() != 'officer') return name;
+    final userId = widget.item.userId.trim();
+    if (userId.isNotEmpty) return userId;
     return widget.item.siteName;
   }
 
@@ -927,6 +798,45 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
     final trimmed = _displayName.trim();
     if (trimmed.isEmpty) return '?';
     return trimmed[0].toUpperCase();
+  }
+
+  Future<void> _ensureTrailLoaded() async {
+    if (_trail != null || _trailLoading) return;
+    setState(() {
+      _trailLoading = true;
+      _trailError = null;
+    });
+    try {
+      final result = await AttendanceTrailLoader.load(widget.item);
+      if (!mounted) return;
+      setState(() {
+        _trail = result.trail;
+        _events = result.events;
+        _checkInLat = result.checkInLat;
+        _checkInLng = result.checkInLng;
+        _checkOutLat = result.checkOutLat;
+        _checkOutLng = result.checkOutLng;
+        _trailLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _trailLoading = false;
+        _trailError = e.toString().replaceAll('Exception: ', '');
+      });
+    }
+  }
+
+  void _openMapDetail() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LocationTrackingDetailPage(
+          item: widget.item,
+          initialTrail: _trail,
+          initialEvents: _events.isEmpty ? null : _events,
+        ),
+      ),
+    );
   }
 
   @override
@@ -952,7 +862,10 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
           initiallyExpanded: false,
-          onExpansionChanged: (v) => setState(() => _expanded = v),
+          onExpansionChanged: (v) {
+            setState(() => _expanded = v);
+            if (v) unawaited(_ensureTrailLoaded());
+          },
           tilePadding: const EdgeInsets.fromLTRB(12, 4, 10, 4),
           childrenPadding: EdgeInsets.zero,
           expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1063,24 +976,59 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  _CheckTrack(
-                    checkInAt: item.checkInAt,
-                    checkOutAt: item.checkOutAt,
-                    isLive: item.isLive || item.isOpenVisit,
-                    siteLat: item.siteLatitude,
-                    siteLng: item.siteLongitude,
-                    lastLat: item.lastLatitude,
-                    lastLng: item.lastLongitude,
-                    siteName: item.siteName,
-                    checkInBattery: item.checkInBatteryPercent,
-                    checkOutBattery: item.checkOutBatteryPercent,
-                    lastBattery: item.lastBatteryPercent,
-                  ),
+                  if (_trailLoading && _trail == null)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 18),
+                      child: Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.2),
+                        ),
+                      ),
+                    )
+                  else ...[
+                    if (_trailError != null && _trail == null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          _trailError!,
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: const Color(0xFFDC2626),
+                          ),
+                        ),
+                      ),
+                    _CheckTrack(
+                      checkInAt: item.checkInAt,
+                      checkOutAt: item.checkOutAt,
+                      isLive: item.isLive || item.isOpenVisit,
+                      // Trail CHECKIN/CHECKOUT GPS first (same source as map detail).
+                      checkInLat: _checkInLat ??
+                          item.checkInLatitude ??
+                          item.lastLatitude,
+                      checkInLng: _checkInLng ??
+                          item.checkInLongitude ??
+                          item.lastLongitude,
+                      checkOutLat: _checkOutLat ??
+                          item.checkOutLatitude ??
+                          item.lastLatitude,
+                      checkOutLng: _checkOutLng ??
+                          item.checkOutLongitude ??
+                          item.lastLongitude,
+                      siteLat: item.siteLatitude,
+                      siteLng: item.siteLongitude,
+                      siteName: item.siteName,
+                      checkInBattery: item.checkInBatteryPercent,
+                      checkOutBattery: item.checkOutBatteryPercent,
+                      lastBattery: item.lastBatteryPercent,
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
-                      onPressed: widget.onViewMap,
+                      onPressed: _trailLoading ? null : _openMapDetail,
                       icon: const Icon(Icons.map_outlined, size: 18),
                       label: Text(
                         'View on map',
@@ -1144,10 +1092,12 @@ class _CheckTrack extends StatelessWidget {
   final DateTime? checkInAt;
   final DateTime? checkOutAt;
   final bool isLive;
+  final double? checkInLat;
+  final double? checkInLng;
+  final double? checkOutLat;
+  final double? checkOutLng;
   final double? siteLat;
   final double? siteLng;
-  final double? lastLat;
-  final double? lastLng;
   final String siteName;
   final int? checkInBattery;
   final int? checkOutBattery;
@@ -1157,10 +1107,12 @@ class _CheckTrack extends StatelessWidget {
     required this.checkInAt,
     required this.checkOutAt,
     required this.isLive,
+    this.checkInLat,
+    this.checkInLng,
+    this.checkOutLat,
+    this.checkOutLng,
     required this.siteLat,
     required this.siteLng,
-    required this.lastLat,
-    required this.lastLng,
     required this.siteName,
     this.checkInBattery,
     this.checkOutBattery,
@@ -1170,6 +1122,11 @@ class _CheckTrack extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasOut = checkOutAt != null;
+    // Address must reflect GPS of the event — site master lat/lng only as last resort.
+    final inLat = checkInLat ?? siteLat;
+    final inLng = checkInLng ?? siteLng;
+    final outLat = checkOutLat ?? siteLat;
+    final outLng = checkOutLng ?? siteLng;
     return Column(
       children: [
         _TrackStep(
@@ -1181,8 +1138,8 @@ class _CheckTrack extends StatelessWidget {
           lineActive: true,
           batteryPercent: checkInBattery,
           address: _addressBlock(
-            lat: siteLat ?? lastLat,
-            lng: siteLng ?? lastLng,
+            lat: inLat,
+            lng: inLng,
             fallback: siteName,
           ),
         ),
@@ -1199,8 +1156,8 @@ class _CheckTrack extends StatelessWidget {
           lineActive: false,
           batteryPercent: hasOut ? checkOutBattery : lastBattery,
           address: _addressBlock(
-            lat: lastLat ?? siteLat,
-            lng: lastLng ?? siteLng,
+            lat: outLat,
+            lng: outLng,
             fallback: hasOut || isLive ? siteName : 'No checkout yet',
           ),
         ),
@@ -1217,7 +1174,9 @@ class _CheckTrack extends StatelessWidget {
       return GeoAddressText(
         latitude: lat,
         longitude: lng,
-        showCoordinatesFallback: false,
+        // Live GPS path — do not snap to registered office/site labels.
+        liveGps: true,
+        showCoordinatesFallback: true,
         fallbackText: fallback,
         maxLines: 2,
         style: GoogleFonts.outfit(

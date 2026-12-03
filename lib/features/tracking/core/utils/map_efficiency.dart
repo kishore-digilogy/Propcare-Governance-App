@@ -2,9 +2,9 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 /// Cost / performance helpers for Google Maps usage.
 ///
-/// Routes are drawn from GPS breadcrumbs (no Directions / Roads API).
-/// Map surfaces are deferred until after first frame so unused pages don't
-/// spin up a native map load immediately.
+/// Raw GPS trails are downsampled before overlay / Roads requests.
+/// Road-following polylines are produced by [RoadsRouteService]
+/// (Routes API + Roads snapToRoads hybrid).
 class MapEfficiency {
   MapEfficiency._();
 

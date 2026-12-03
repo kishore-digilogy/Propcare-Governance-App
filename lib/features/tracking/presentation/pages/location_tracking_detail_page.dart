@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -6,13 +8,13 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_error_view.dart';
-import '../../../activities/data/datasources/activities_remote_datasource.dart';
-import '../../../attendance/data/datasources/attendance_remote_datasource.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/map_efficiency.dart';
 import '../../core/widgets/geo_address_text.dart';
 import '../../core/widgets/tracking_map_markers.dart';
+import '../../data/attendance_trail_loader.dart';
 import '../../data/models/live_tracking_item_model.dart';
+import '../../services/roads_route_service.dart';
 
 bool get _supportsMaps =>
     !kIsWeb &&
@@ -22,8 +24,16 @@ bool get _supportsMaps =>
 /// Detail for a tracking session: metrics grid, route polyline map, timeline.
 class LocationTrackingDetailPage extends StatefulWidget {
   final LiveTrackingItemModel item;
+  /// Preloaded trail from Attendance list (avoids re-fetch + keeps addresses in sync).
+  final Map<String, dynamic>? initialTrail;
+  final List<Map<String, dynamic>>? initialEvents;
 
-  const LocationTrackingDetailPage({super.key, required this.item});
+  const LocationTrackingDetailPage({
+    super.key,
+    required this.item,
+    this.initialTrail,
+    this.initialEvents,
+  });
 
   @override
   State<LocationTrackingDetailPage> createState() =>
@@ -38,6 +48,10 @@ class _LocationTrackingDetailPageState
   List<Map<String, dynamic>> _events = [];
   GoogleMapController? _mapController;
   int? _focusedIndex;
+  /// Road-snapped polyline (Routes / Directions / OSRM). Null until resolved.
+  List<LatLng>? _roadRoutePoints;
+  bool _routeIsRoadSnapped = false;
+  bool _snappingRoute = false;
 
   BitmapDescriptor? _iconStart;
   BitmapDescriptor? _iconStop;
@@ -49,7 +63,16 @@ class _LocationTrackingDetailPageState
   @override
   void initState() {
     super.initState();
-    _loadTrail();
+    final preTrail = widget.initialTrail;
+    final preEvents = widget.initialEvents;
+    if (preTrail != null && preEvents != null && preEvents.isNotEmpty) {
+      _trail = preTrail;
+      _events = preEvents;
+      _loading = false;
+      unawaited(_snapRouteToRoads());
+    } else {
+      _loadTrail();
+    }
     _loadMarkerIcons();
   }
 
@@ -75,45 +98,16 @@ class _LocationTrackingDetailPageState
       _error = null;
     });
     try {
-      final Map<String, dynamic> full;
-      if (item.isDailyDuty) {
-        final date = item.day ??
-            item.visitDate ??
-            item.scheduledDate ??
-            item.checkInAt?.toIso8601String().split('T').first;
-        final payload = await AttendanceRemoteDataSourceImpl().getMineTrail(
-          date: date,
-        );
-        full = _resolveDailyTrail(payload);
-      } else {
-        full = await ActivitiesRemoteDataSourceImpl()
-            .getLocationTrailFull(item.activityId);
-      }
-
-      final raw = full['trailItems'] ?? full['items'];
-      final events = (raw is List)
-          ? raw
-              .whereType<Map>()
-              .map((m) => Map<String, dynamic>.from(m))
-              .where((m) {
-                // Keep GPS ping rows; drop nested session cards if present.
-                return m.containsKey('latitude') ||
-                    m.containsKey('lat') ||
-                    m.containsKey('capturedAt');
-              })
-              .toList()
-          : <Map<String, dynamic>>[];
-      events.sort((a, b) {
-        final ta = a['capturedAt'] ?? a['createdAt'] ?? '';
-        final tb = b['capturedAt'] ?? b['createdAt'] ?? '';
-        return ta.toString().compareTo(tb.toString());
-      });
+      final result = await AttendanceTrailLoader.load(item);
       if (!mounted) return;
       setState(() {
-        _trail = full;
-        _events = events;
+        _trail = result.trail;
+        _events = result.events;
+        _roadRoutePoints = null;
+        _routeIsRoadSnapped = false;
         _loading = false;
       });
+      unawaited(_snapRouteToRoads());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -123,48 +117,31 @@ class _LocationTrackingDetailPageState
     }
   }
 
-  /// Prefer matching session by id; fall back to first session / payload.
-  Map<String, dynamic> _resolveDailyTrail(Map<String, dynamic> payload) {
-    if (payload['trailItems'] is List) {
-      if (payload['session'] is Map) {
-        final session = Map<String, dynamic>.from(payload['session'] as Map);
-        session['trailItems'] = payload['trailItems'];
-        return session;
-      }
-      return payload;
+  Future<void> _snapRouteToRoads() async {
+    final raw = _rawRoutePoints;
+    if (raw.length < 2 || _snappingRoute) return;
+    if (mounted) {
+      setState(() => _snappingRoute = true);
+    } else {
+      _snappingRoute = true;
     }
-
-    final items = payload['items'];
-    if (items is List) {
-      Map<String, dynamic>? match;
-      for (final row in items.whereType<Map>()) {
-        final map = Map<String, dynamic>.from(row);
-        final sid = map['sessionId']?.toString() ?? '';
-        final uid = map['userId']?.toString() ?? '';
-        if ((item.sessionId.isNotEmpty && sid == item.sessionId) ||
-            (item.userId.isNotEmpty &&
-                uid == item.userId &&
-                match == null)) {
-          match = map;
-          if (item.sessionId.isNotEmpty && sid == item.sessionId) break;
-        }
-      }
-      if (match != null) {
-        final nested = match['items'];
-        if (nested is List) {
-          return <String, dynamic>{...match, 'trailItems': nested};
-        }
-        return match;
+    try {
+      final result = await RoadsRouteService.instance.snapRouteWithStatus(raw);
+      if (!mounted) return;
+      setState(() {
+        _roadRoutePoints = result.points;
+        _routeIsRoadSnapped = result.isRoadSnapped;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _snappingRoute = false);
+      } else {
+        _snappingRoute = false;
       }
     }
-
-    if (payload['session'] is Map) {
-      return Map<String, dynamic>.from(payload['session'] as Map);
-    }
-    return payload;
   }
 
-  List<LatLng> get _routePoints {
+  List<LatLng> get _rawRoutePoints {
     // Prefer explicit route / roads polyline if API provides it.
     final route = _trail?['route'] ?? _trail?['roads'] ?? _trail?['polyline'];
     if (route is List) {
@@ -182,16 +159,51 @@ class _LocationTrackingDetailPageState
 
     final pts = <LatLng>[];
     for (final e in _events) {
-      final lat = (e['latitude'] as num?)?.toDouble();
-      final lng = (e['longitude'] as num?)?.toDouble();
+      final lat = (e['latitude'] as num?)?.toDouble() ??
+          (e['lat'] as num?)?.toDouble();
+      final lng = (e['longitude'] as num?)?.toDouble() ??
+          (e['lng'] as num?)?.toDouble();
       if (lat != null && lng != null) pts.add(LatLng(lat, lng));
     }
-    if (pts.isEmpty &&
-        item.lastLatitude != null &&
-        item.lastLongitude != null) {
-      pts.add(LatLng(item.lastLatitude!, item.lastLongitude!));
+    // Seed check-in → last ping when trail is sparse (common for daily duty).
+    if (pts.length < 2) {
+      final seeded = <LatLng>[];
+      // No check-in lat on model trail — use first event / site / last.
+      if (item.checkInLatitude != null && item.checkInLongitude != null) {
+        seeded.add(LatLng(item.checkInLatitude!, item.checkInLongitude!));
+      } else if (pts.isNotEmpty) {
+        seeded.add(pts.first);
+      } else if (item.siteLatitude != null && item.siteLongitude != null) {
+        seeded.add(LatLng(item.siteLatitude!, item.siteLongitude!));
+      }
+      if (item.lastLatitude != null && item.lastLongitude != null) {
+        final last = LatLng(item.lastLatitude!, item.lastLongitude!);
+        if (seeded.isEmpty ||
+            (seeded.last.latitude - last.latitude).abs() > 1e-5 ||
+            (seeded.last.longitude - last.longitude).abs() > 1e-5) {
+          seeded.add(last);
+        }
+      } else if (pts.length > 1) {
+        seeded.add(pts.last);
+      }
+      if (seeded.length >= 2) return seeded;
+      if (pts.isNotEmpty) return pts;
+      return seeded;
     }
     return pts;
+  }
+
+  /// Display polyline: prefer road-snapped (Routes + Roads + OSRM). For sparse
+  /// trails (typical check-in → check-out), never draw an unsnapped straight
+  /// line across buildings if road routing did not succeed.
+  List<LatLng> get _routePoints {
+    final snapped = _roadRoutePoints;
+    if (_routeIsRoadSnapped && snapped != null && snapped.length >= 2) {
+      return snapped;
+    }
+    final raw = _rawRoutePoints;
+    if (raw.length <= 4) return const [];
+    return raw;
   }
 
   List<_TrailEvent> get _classifiedEvents {
@@ -425,16 +437,19 @@ class _LocationTrackingDetailPageState
   }
 
   Set<Polyline> _polylines() {
-    // Client GPS trail only — no Directions / Roads API spend.
-    final pts = MapEfficiency.downsampleLatLng(_routePoints);
+    // Prefer Roads/Directions-snapped path; downsample only for dense trails.
+    final raw = _routePoints;
+    final pts = raw.length > 400
+        ? MapEfficiency.downsampleLatLng(raw, maxPoints: 400)
+        : raw;
     if (pts.length < 2) return {};
     return {
       Polyline(
         polylineId: const PolylineId('route'),
         points: pts,
         color: const Color(0xFFEA580C),
-        width: 4,
-        geodesic: true,
+        width: 5,
+        geodesic: false,
         jointType: JointType.round,
         endCap: Cap.roundCap,
         startCap: Cap.roundCap,
@@ -442,18 +457,54 @@ class _LocationTrackingDetailPageState
     };
   }
 
-  CameraPosition get _initialCamera {
+  bool _isValidCoord(double? lat, double? lng) =>
+      lat != null && lng != null && (lat.abs() > 1e-6 || lng.abs() > 1e-6);
+
+  List<LatLng> get _focusPoints {
     final pts = _routePoints;
-    if (pts.isNotEmpty) {
-      return CameraPosition(target: pts.last, zoom: 14.5);
+    if (pts.isNotEmpty) return pts;
+    final raw = _rawRoutePoints
+        .where((p) => _isValidCoord(p.latitude, p.longitude))
+        .toList(growable: false);
+    if (raw.isNotEmpty) return raw;
+    final eventPts = [
+      for (final e in _keyEvents)
+        if (_isValidCoord(e.latitude, e.longitude))
+          LatLng(e.latitude, e.longitude),
+    ];
+    if (eventPts.isNotEmpty) return eventPts;
+    return <LatLng>[
+      if (_isValidCoord(item.checkInLatitude, item.checkInLongitude))
+        LatLng(item.checkInLatitude!, item.checkInLongitude!),
+      if (_isValidCoord(item.lastLatitude, item.lastLongitude))
+        LatLng(item.lastLatitude!, item.lastLongitude!),
+      if (_isValidCoord(item.siteLatitude, item.siteLongitude))
+        LatLng(item.siteLatitude!, item.siteLongitude!),
+    ];
+  }
+
+  CameraPosition get _initialCamera {
+    final pts = _focusPoints;
+    if (pts.isEmpty) {
+      return const CameraPosition(target: LatLng(13.0827, 80.2707), zoom: 12);
     }
-    if (item.siteLatitude != null && item.siteLongitude != null) {
-      return CameraPosition(
-        target: LatLng(item.siteLatitude!, item.siteLongitude!),
-        zoom: 14,
-      );
+    if (pts.length == 1) {
+      return CameraPosition(target: pts.first, zoom: 15);
     }
-    return const CameraPosition(target: LatLng(13.0827, 80.2707), zoom: 12);
+    var minLat = pts.first.latitude;
+    var maxLat = pts.first.latitude;
+    var minLng = pts.first.longitude;
+    var maxLng = pts.first.longitude;
+    for (final p in pts) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLng) minLng = p.longitude;
+      if (p.longitude > maxLng) maxLng = p.longitude;
+    }
+    return CameraPosition(
+      target: LatLng((minLat + maxLat) / 2, (minLng + maxLng) / 2),
+      zoom: 12.5,
+    );
   }
 
   String get _checkInLabel => Fmt.time(item.checkInAt);
@@ -572,6 +623,9 @@ class _LocationTrackingDetailPageState
                         onMapCreated: (c) => _mapController = c,
                         onFullscreen: _openFullscreenMap,
                         pointCount: _routePoints.length,
+                        rawPointCount: _rawRoutePoints.length,
+                        isSnappingRoute: _snappingRoute,
+                        hasFocusedEvent: _focusedIndex != null,
                       ),
                       const SizedBox(height: 12),
                       _TimelineCard(
@@ -730,6 +784,81 @@ class _MetricCell extends StatelessWidget {
   }
 }
 
+List<LatLng> _collectBoundsPoints(
+  Set<Marker> markers,
+  Set<Polyline> polylines,
+) {
+  return <LatLng>[
+    for (final m in markers)
+      if (m.position.latitude.abs() > 1e-6 ||
+          m.position.longitude.abs() > 1e-6)
+        m.position,
+    for (final line in polylines)
+      for (final p in line.points)
+        if (p.latitude.abs() > 1e-6 || p.longitude.abs() > 1e-6) p,
+  ];
+}
+
+Future<void> _fitCameraBounds(
+  GoogleMapController controller,
+  Iterable<LatLng> points, {
+  double padding = 64,
+}) async {
+  final pts = points.toList(growable: false);
+  if (pts.isEmpty) return;
+
+  if (pts.length == 1) {
+    try {
+      await controller.animateCamera(
+        CameraUpdate.newLatLngZoom(pts.first, 15),
+      );
+    } catch (_) {}
+    return;
+  }
+
+  var minLat = pts.first.latitude;
+  var maxLat = pts.first.latitude;
+  var minLng = pts.first.longitude;
+  var maxLng = pts.first.longitude;
+  for (final p in pts) {
+    if (p.latitude < minLat) minLat = p.latitude;
+    if (p.latitude > maxLat) maxLat = p.latitude;
+    if (p.longitude < minLng) minLng = p.longitude;
+    if (p.longitude > maxLng) maxLng = p.longitude;
+  }
+
+  // Identical / tiny bounds crash or black-out the iOS map.
+  const minDelta = 0.0008;
+  if ((maxLat - minLat).abs() < minDelta) {
+    minLat -= minDelta;
+    maxLat += minDelta;
+  }
+  if ((maxLng - minLng).abs() < minDelta) {
+    minLng -= minDelta;
+    maxLng += minDelta;
+  }
+
+  try {
+    await controller.animateCamera(
+      CameraUpdate.newLatLngBounds(
+        LatLngBounds(
+          southwest: LatLng(minLat, minLng),
+          northeast: LatLng(maxLat, maxLng),
+        ),
+        padding,
+      ),
+    );
+  } catch (_) {
+    try {
+      final mid = LatLng(
+        (minLat + maxLat) / 2,
+        (minLng + maxLng) / 2,
+      );
+      await controller.animateCamera(CameraUpdate.newLatLngZoom(mid, 13.5));
+    } catch (_) {}
+  }
+}
+
 class _MapCard extends StatefulWidget {
   final bool supportsMaps;
   final CameraPosition initialCamera;
@@ -739,6 +868,9 @@ class _MapCard extends StatefulWidget {
   final void Function(GoogleMapController) onMapCreated;
   final VoidCallback onFullscreen;
   final int pointCount;
+  final int rawPointCount;
+  final bool isSnappingRoute;
+  final bool hasFocusedEvent;
 
   const _MapCard({
     required this.supportsMaps,
@@ -749,6 +881,9 @@ class _MapCard extends StatefulWidget {
     required this.onMapCreated,
     required this.onFullscreen,
     required this.pointCount,
+    this.rawPointCount = 0,
+    this.isSnappingRoute = false,
+    this.hasFocusedEvent = false,
   });
 
   @override
@@ -757,7 +892,9 @@ class _MapCard extends StatefulWidget {
 
 class _MapCardState extends State<_MapCard> {
   GoogleMapController? _localController;
+  bool _mapReady = false;
   bool _mapSurfaceReady = false;
+  String? _lastBoundsSig;
 
   @override
   void initState() {
@@ -765,6 +902,33 @@ class _MapCardState extends State<_MapCard> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => _mapSurfaceReady = true);
     });
+  }
+
+  String _boundsSig(List<LatLng> pts) {
+    if (pts.isEmpty) return 'empty';
+    return '${pts.length}:${pts.first.latitude.toStringAsFixed(5)},'
+        '${pts.first.longitude.toStringAsFixed(5)}:'
+        '${pts.last.latitude.toStringAsFixed(5)},'
+        '${pts.last.longitude.toStringAsFixed(5)}';
+  }
+
+  Future<void> _fitBounds({bool force = false}) async {
+    final c = _localController;
+    if (c == null || !_mapReady) return;
+    final pts = _collectBoundsPoints(widget.markers, widget.polylines);
+    if (pts.isEmpty) return;
+    final sig = _boundsSig(pts);
+    if (!force && sig == _lastBoundsSig) return;
+    _lastBoundsSig = sig;
+    await _fitCameraBounds(c, pts, padding: 56);
+  }
+
+  @override
+  void didUpdateWidget(covariant _MapCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.hasFocusedEvent) {
+      unawaited(_fitBounds());
+    }
   }
 
   Future<void> _zoomBy(double delta) async {
@@ -854,9 +1018,17 @@ class _MapCardState extends State<_MapCard> {
                           indoorViewEnabled: false,
                           trafficEnabled: false,
                           tiltGesturesEnabled: false,
-                          onMapCreated: (c) {
+                          onMapCreated: (c) async {
                             _localController = c;
                             widget.onMapCreated(c);
+                            await Future<void>.delayed(
+                              const Duration(milliseconds: 350),
+                            );
+                            if (!mounted) return;
+                            _mapReady = true;
+                            if (!widget.hasFocusedEvent) {
+                              await _fitBounds(force: true);
+                            }
                           },
                         ),
                       Positioned(
@@ -865,6 +1037,7 @@ class _MapCardState extends State<_MapCard> {
                         child: _MapZoomControls(
                           onZoomIn: () => _zoomBy(1),
                           onZoomOut: () => _zoomBy(-1),
+                          onFitBounds: () => _fitBounds(force: true),
                         ),
                       ),
                     ],
@@ -882,11 +1055,16 @@ class _MapCardState extends State<_MapCard> {
               children: [
                 Expanded(
                   child: Text(
-                    widget.pointCount >= 2
-                        ? '${widget.pointCount} GPS points · tracking polyline'
-                        : widget.pointCount == 1
-                            ? '1 GPS point recorded'
-                            : 'No route points yet',
+                    widget.isSnappingRoute
+                        ? 'Fetching road route…'
+                        : widget.pointCount >= 2
+                            ? '${widget.pointCount} points · road route'
+                            : widget.rawPointCount >= 2
+                                ? '${widget.rawPointCount} points · road route unavailable'
+                                : (widget.pointCount == 1 ||
+                                        widget.rawPointCount == 1)
+                                    ? '1 GPS point recorded'
+                                    : 'No route points yet',
                     style: GoogleFonts.outfit(
                       fontSize: 11.5,
                       color: AppColors.grey,
@@ -921,10 +1099,12 @@ class _MapCardState extends State<_MapCard> {
 class _MapZoomControls extends StatelessWidget {
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
+  final VoidCallback? onFitBounds;
 
   const _MapZoomControls({
     required this.onZoomIn,
     required this.onZoomOut,
+    this.onFitBounds,
   });
 
   @override
@@ -937,9 +1117,31 @@ class _MapZoomControls extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (onFitBounds != null) ...[
+            InkWell(
+              onTap: onFitBounds,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(12)),
+              child: const SizedBox(
+                width: 42,
+                height: 42,
+                child: Icon(
+                  Icons.my_location_rounded,
+                  size: 19,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
+            ),
+            const SizedBox(
+              width: 28,
+              child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+            ),
+          ],
           InkWell(
             onTap: onZoomIn,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+            borderRadius: onFitBounds == null
+                ? const BorderRadius.vertical(top: Radius.circular(12))
+                : BorderRadius.zero,
             child: const SizedBox(
               width: 42,
               height: 42,
@@ -1009,63 +1211,8 @@ class _FullscreenRouteMapPageState extends State<_FullscreenRouteMapPage> {
   Future<void> _fitBounds() async {
     final controller = _controller;
     if (controller == null || !_mapReady) return;
-
-    final pts = <LatLng>[
-      ...widget.markers.map((m) => m.position),
-      for (final line in widget.polylines) ...line.points,
-    ];
-    if (pts.isEmpty) return;
-
-    if (pts.length == 1) {
-      try {
-        await controller.animateCamera(
-          CameraUpdate.newLatLngZoom(pts.first, 15),
-        );
-      } catch (_) {}
-      return;
-    }
-
-    var minLat = pts.first.latitude;
-    var maxLat = pts.first.latitude;
-    var minLng = pts.first.longitude;
-    var maxLng = pts.first.longitude;
-    for (final p in pts) {
-      if (p.latitude < minLat) minLat = p.latitude;
-      if (p.latitude > maxLat) maxLat = p.latitude;
-      if (p.longitude < minLng) minLng = p.longitude;
-      if (p.longitude > maxLng) maxLng = p.longitude;
-    }
-
-    // Identical / tiny bounds crash or black-out the iOS map.
-    const minDelta = 0.0008;
-    if ((maxLat - minLat).abs() < minDelta) {
-      minLat -= minDelta;
-      maxLat += minDelta;
-    }
-    if ((maxLng - minLng).abs() < minDelta) {
-      minLng -= minDelta;
-      maxLng += minDelta;
-    }
-
-    try {
-      await controller.animateCamera(
-        CameraUpdate.newLatLngBounds(
-          LatLngBounds(
-            southwest: LatLng(minLat, minLng),
-            northeast: LatLng(maxLat, maxLng),
-          ),
-          110,
-        ),
-      );
-    } catch (_) {
-      try {
-        final mid = LatLng(
-          (minLat + maxLat) / 2,
-          (minLng + maxLng) / 2,
-        );
-        await controller.animateCamera(CameraUpdate.newLatLngZoom(mid, 14));
-      } catch (_) {}
-    }
+    final pts = _collectBoundsPoints(widget.markers, widget.polylines);
+    await _fitCameraBounds(controller, pts, padding: 110);
   }
 
   @override
@@ -1121,6 +1268,7 @@ class _FullscreenRouteMapPageState extends State<_FullscreenRouteMapPage> {
                 child: _MapZoomControls(
                   onZoomIn: () => _zoomBy(1),
                   onZoomOut: () => _zoomBy(-1),
+                  onFitBounds: _fitBounds,
                 ),
               ),
             ),

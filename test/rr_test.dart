@@ -126,6 +126,7 @@ class MockRrRemoteDataSource implements ActivitiesRemoteDataSource {
     required double longitude,
     required double accuracy,
     required String capturedAt,
+    int? batteryPercent,
   }) async => true;
 
   @override
@@ -142,6 +143,8 @@ class MockRrRemoteDataSource implements ActivitiesRemoteDataSource {
     bool activeOnly = true,
     String? siteId,
     int? limit,
+    int? offset,
+    String? date,
   }) async => [];
 
   @override
@@ -149,6 +152,8 @@ class MockRrRemoteDataSource implements ActivitiesRemoteDataSource {
     bool activeOnly = false,
     String? siteId,
     int? limit,
+    int? offset,
+    String? date,
   }) async => {};
 
   @override
@@ -386,6 +391,36 @@ void main() {
       expect(find.text('Frequency'), findsOneWidget);
       expect(find.text('Due Date'), findsOneWidget);
       expect(find.text('Status'), findsWidgets);
+    });
+
+    testWidgets('tapping R&R activity opens Send Email only flow without checklist or visit details', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final res = SiteActivitiesResponseModel.fromJson(populatedSampleJson);
+      final ds = MockRrRemoteDataSource(rrResponse: res);
+      final bloc = ActivitiesBloc(remoteDataSource: ds);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RrPage(bloc: bloc),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Recognition & Reward · Digilogy'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('R&R > Space Intel'), findsOneWidget);
+      expect(find.text('Send Email'), findsOneWidget);
+      expect(find.text('Attach file'), findsOneWidget);
+      expect(find.text('Attach photo'), findsOneWidget);
+      expect(find.text('Send email'), findsWidgets);
+      expect(find.textContaining('Walk Around Checklist', findRichText: true), findsNothing);
+      expect(find.text('Visit Details'), findsNothing);
+      expect(find.text('Complete → Send MOM'), findsNothing);
+      expect(find.text('Save Draft'), findsNothing);
     });
   });
 

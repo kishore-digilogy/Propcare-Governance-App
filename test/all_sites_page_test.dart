@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:propcare_governance/features/sites/data/datasources/sites_remote_datasource.dart';
 import 'package:propcare_governance/features/sites/data/models/site_detail_model.dart';
 import 'package:propcare_governance/features/sites/data/models/site_model.dart';
@@ -219,4 +220,119 @@ void main() {
 
     expect(mockDataSource.lastStatusPassed, 'DRAFT');
   });
+
+  testWidgets(
+    'AllSitesPage inside root GoRouter Scaffold hides Back button even with open Drawer',
+    (tester) async {
+      const sampleResponse = SitesResponseModel(
+        items: [],
+        total: 0,
+        tabCounts: SiteTabCountsModel(
+          all: 0,
+          live: 0,
+          transition: 0,
+          special: 0,
+          draft: 0,
+          delayed: 0,
+        ),
+      );
+
+      final bloc = SitesBloc(
+        dataSource: MockSitesRemoteDataSource(sampleResponse),
+      );
+      bloc.emit(const SitesLoaded(response: sampleResponse));
+
+      final scaffoldKey = GlobalKey<ScaffoldState>();
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => Scaffold(
+              key: scaffoldKey,
+              drawer: const Drawer(child: Text('Menu')),
+              body: AllSitesPage(bloc: bloc),
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+
+      // Root page must not show Back button.
+      expect(find.text('Back'), findsNothing);
+
+      // Open drawer so Navigator.canPop becomes true via LocalHistoryEntry.
+      scaffoldKey.currentState!.openDrawer();
+      await tester.pumpAndSettle();
+
+      expect(Navigator.of(scaffoldKey.currentContext!).canPop(), isTrue);
+      expect(find.text('Back'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'AllSitesPage pushed on MaterialPageRoute handles rapid double-tap on Back safely',
+    (tester) async {
+      const sampleResponse = SitesResponseModel(
+        items: [],
+        total: 0,
+        tabCounts: SiteTabCountsModel(
+          all: 0,
+          live: 0,
+          transition: 0,
+          special: 0,
+          draft: 0,
+          delayed: 0,
+        ),
+      );
+
+      final bloc = SitesBloc(
+        dataSource: MockSitesRemoteDataSource(sampleResponse),
+      );
+      bloc.emit(const SitesLoaded(response: sampleResponse));
+
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => Scaffold(
+                          body: AllSitesPage(bloc: bloc),
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Open Sites'),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open Sites'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Back'), findsOneWidget);
+
+      // Simulate rapid double-tap while pop transition is in progress.
+      await tester.tap(find.text('Back'));
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.tap(find.text('Back'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Open Sites'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

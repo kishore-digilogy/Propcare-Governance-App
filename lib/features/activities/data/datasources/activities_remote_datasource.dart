@@ -351,8 +351,24 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     Response response;
     try {
       response = await _dio.post(primaryPath, data: payload);
-    } on DioException {
-      response = await _dio.put(primaryPath, data: payload);
+    } on DioException catch (e) {
+      final code = e.response?.statusCode;
+      if (code == 404 || code == 405) {
+        response = await _dio.put(primaryPath, data: payload);
+      } else {
+        dynamic respData = e.response?.data;
+        if (respData is String && respData.trim().startsWith('{')) {
+          try {
+            respData = jsonDecode(respData);
+          } catch (_) {}
+        }
+        final msg = respData is Map && respData['error'] != null
+            ? respData['error'].toString()
+            : (respData is Map && respData['message'] != null
+                ? respData['message'].toString()
+                : (e.message ?? 'Failed to send email'));
+        throw Exception(msg);
+      }
     }
 
     if (response.statusCode == 200 || response.statusCode == 201) {

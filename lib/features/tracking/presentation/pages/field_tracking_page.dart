@@ -380,6 +380,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
 
     if (confirmed == true) {
       try {
+        await LocationTrackingService.instance.flushPendingPings();
         await _controller.officeCheckOut();
         await LocationTrackingService.instance.stopTracking();
         if (mounted) {

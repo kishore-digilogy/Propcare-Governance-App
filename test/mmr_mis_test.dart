@@ -22,6 +22,7 @@ class MockMmrMisRemoteDataSource implements ActivitiesRemoteDataSource {
   String? lastKindPassed;
   String? lastStatusPassed;
   String? lastStatusBucketPassed;
+  Map<String, dynamic>? lastSentEmailPayload;
 
   MockMmrMisRemoteDataSource({required this.mmrMisResponse});
 
@@ -128,6 +129,7 @@ class MockMmrMisRemoteDataSource implements ActivitiesRemoteDataSource {
     required double longitude,
     required double accuracy,
     required String capturedAt,
+    int? batteryPercent,
   }) async => true;
 
   @override
@@ -144,6 +146,8 @@ class MockMmrMisRemoteDataSource implements ActivitiesRemoteDataSource {
     bool activeOnly = true,
     String? siteId,
     int? limit,
+    int? offset,
+    String? date,
   }) async => [];
 
   @override
@@ -151,6 +155,8 @@ class MockMmrMisRemoteDataSource implements ActivitiesRemoteDataSource {
     bool activeOnly = false,
     String? siteId,
     int? limit,
+    int? offset,
+    String? date,
   }) async => {};
 
   @override
@@ -158,7 +164,28 @@ class MockMmrMisRemoteDataSource implements ActivitiesRemoteDataSource {
     required String activityId,
     required Map<String, dynamic> payload,
   }) async {
-    throw UnimplementedError();
+    lastSentEmailPayload = payload;
+    return ActivityItemDetailModel(
+      id: activityId,
+      siteId: 'site_digilogy',
+      role: 'CLUSTER_HEAD',
+      kind: 'MMR',
+      title: 'Monthly MIS Review · Digilogy',
+      scheduledDate: '2026-11-30',
+      dueDate: '2026-11-30',
+      status: 'CLOSED',
+      statusLabel: 'Closed',
+      clientType: 'A+',
+      code: 'ACT-E61C9',
+      functionLabel: 'Operations',
+      roleLabel: 'Cluster Head',
+      frequencyLabel: 'Monthly',
+      priority: 'High',
+      mom: {
+        ...payload,
+        'sentAt': '2026-12-03T12:00:00Z',
+      },
+    );
   }
 
   @override
@@ -419,7 +446,7 @@ void main() {
       bloc.close();
     });
 
-    testWidgets('Tapping on MMR/MIS item opens ActivityExecutionView with template checklist', (tester) async {
+    testWidgets('Tapping on MMR/MIS item opens Send Email only flow without checklist or visit details', (tester) async {
       final mockSource = MockMmrMisRemoteDataSource(mmrMisResponse: sampleMmrMisResponse);
       final bloc = ActivitiesBloc(remoteDataSource: mockSource);
 
@@ -444,13 +471,43 @@ void main() {
       await tester.tap(find.text('Monthly MIS Review · Digilogy'));
       await tester.pumpAndSettle();
 
-      // Activity execution view opens
-      expect(find.text('Activities > ACT-E61C9'), findsOneWidget);
-      expect(find.textContaining('Visit Details', findRichText: true), findsWidgets);
-      expect(find.textContaining('Save Draft', findRichText: true), findsWidgets);
-      expect(find.textContaining('Complete', findRichText: true), findsWidgets);
+      // Send Email only UI opens without checklist / visit steps
+      expect(find.text('MMR / MIS > Digilogy'), findsOneWidget);
+      expect(find.text('Send Email'), findsOneWidget);
+      expect(find.text('To *'), findsOneWidget);
+      expect(find.text('Cc'), findsOneWidget);
+      expect(find.text('Subject *'), findsOneWidget);
+      expect(find.text('Attach file'), findsOneWidget);
+      expect(find.text('Attach photo'), findsOneWidget);
+      expect(find.text('Send email'), findsWidgets);
+
+      // Checklist / Visit Details / Complete -> Send MOM must NOT appear
+      expect(find.textContaining('Walk Around Checklist', findRichText: true), findsNothing);
+      expect(find.text('Visit Details'), findsNothing);
+      expect(find.text('Complete → Send MOM'), findsNothing);
+      expect(find.text('Save Draft'), findsNothing);
+      expect(find.text('POINTS DISCUSSED'), findsNothing);
+
+      // Add a recipient email and send directly without checklist completion
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Add New To Email'),
+        'lead@digilogy.co',
+      );
+      await tester.ensureVisible(find.text('Add Email'));
+      await tester.tap(find.text('Add Email'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Send email').last);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Send email').last);
+      await tester.pumpAndSettle();
+
+      expect(mockSource.lastSentEmailPayload, isNotNull);
+      expect(mockSource.lastSentEmailPayload!['to'], contains('lead@digilogy.co'));
+      expect(mockSource.lastSentEmailPayload!['points'], isEmpty);
+      expect(find.text('Email Sent to Recipients'), findsOneWidget);
 
       // Back returns to MMR / MIS list
+      await tester.ensureVisible(find.text('Back'));
       await tester.tap(find.text('Back'));
       await tester.pumpAndSettle();
 

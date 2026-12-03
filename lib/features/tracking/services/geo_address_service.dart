@@ -5,31 +5,41 @@ import 'package:geocoding/geocoding.dart';
 import '../core/utils/geo.dart';
 import '../data/models/place.dart';
 
-/// Service that translates GPS coordinates (latitude, longitude) into readable addresses
-/// using native geocoding with intelligent caching and fallback to known site/office landmarks.
+/// Service that translates GPS coordinates into readable addresses
+/// using native geocoding with caching and known site/office landmarks.
 class GeoAddressService {
   GeoAddressService._();
   static final GeoAddressService instance = GeoAddressService._();
 
   Geocoding? _geocoding;
-  bool _geocodingUnavailable = false;
   final Map<String, String> _cache = {};
-  final Set<String> _inFlight = {};
+  final Map<String, Future<String?>> _inFlight = {};
+
+  /// Pre-known places (office, sites) for instant local resolution without network.
+  final List<({String name, String address, GeoPoint point, double radiusMeters})>
+      _knownPlaces = [];
 
   Geocoding? _getGeocoding() {
-    if (_geocodingUnavailable) return null;
     if (_geocoding != null) return _geocoding;
     try {
-      _geocoding = Geocoding();
-      return _geocoding;
-    } catch (_) {
-      _geocodingUnavailable = true;
+      final geo = Geocoding();
+      _geocoding = geo;
+      // Best-effort presence check (Android). Failures shouldn't kill geocoding forever.
+      unawaited(() async {
+        try {
+          final present = await geo.isPresent();
+          if (!present) {
+            debugPrint('GeoAddressService: no geocoder present on device');
+          }
+        } catch (_) {}
+      }());
+      return geo;
+    } catch (e) {
+      debugPrint('GeoAddressService: Geocoding() failed: $e');
+      // Soft fail — allow a later retry instead of permanent disable.
       return null;
     }
   }
-
-  /// Pre-known places (office, sites) for instant local resolution without network.
-  final List<({String name, String address, GeoPoint point, double radiusMeters})> _knownPlaces = [];
 
   void registerPlace({
     required String name,
@@ -73,6 +83,9 @@ class GeoAddressService {
     return '${lat.toStringAsFixed(3)},${lng.toStringAsFixed(3)}';
   }
 
+  String _coordLabel(double lat, double lng) =>
+      '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
+
   /// Returns cached address synchronously if available, or null.
   /// [skipKnownPlaces] avoids returning static office/site labels for live GPS.
   String? getCached(
@@ -85,7 +98,6 @@ class GeoAddressService {
       return _cache[key];
     }
     if (skipKnownPlaces) return null;
-    // Check known places
     final pt = GeoPoint(lat, lng);
     for (final p in _knownPlaces) {
       if (distanceBetween(pt, p.point) <= p.radiusMeters) {
@@ -109,18 +121,32 @@ class GeoAddressService {
     if (cached != null) return cached;
 
     final key = _cacheKey(lat, lng);
-    if (_inFlight.contains(key)) {
-      // Avoid duplicate concurrent lookups for the same grid
-      return _cache[key];
+    final existing = _inFlight[key];
+    if (existing != null) {
+      return existing;
     }
 
-    _inFlight.add(key);
+    final future = _resolveUncached(lat, lng, liveGps: liveGps, key: key);
+    _inFlight[key] = future;
+    try {
+      return await future;
+    } finally {
+      _inFlight.remove(key);
+    }
+  }
+
+  Future<String?> _resolveUncached(
+    double lat,
+    double lng, {
+    required bool liveGps,
+    required String key,
+  }) async {
     try {
       final geo = _getGeocoding();
       if (geo != null) {
         final placemarks = await geo
             .placemarkFromCoordinates(lat, lng)
-            .timeout(const Duration(seconds: 4));
+            .timeout(const Duration(seconds: 6));
 
         if (placemarks.isNotEmpty) {
           final formatted = formatPlacemark(placemarks.first);
@@ -131,15 +157,13 @@ class GeoAddressService {
         }
       }
     } catch (e) {
-      // In simulation, offline mode, or when geocoding rate-limits, fallback gracefully.
       debugPrint('GeoAddressService reverse geocode error: $e');
-    } finally {
-      _inFlight.remove(key);
     }
 
     if (liveGps) {
-      // Last resort for live GPS: short coordinate label, never a stale office name.
-      return '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
+      final label = _coordLabel(lat, lng);
+      _cache[key] = label;
+      return label;
     }
 
     // Fallback: check closest known place within 1 km
@@ -162,33 +186,50 @@ class GeoAddressService {
     return null;
   }
 
-  /// Formats a [Placemark] into a human-friendly address:
-  /// e.g. "Kottivakkam, Chennai" or "OMR Road, Sholinganallur, Chennai 600119"
+  /// Formats a [Placemark] into a human-friendly address.
   static String formatPlacemark(Placemark p) {
     final parts = <String>[];
 
-    // Street / Name
-    if (p.street != null && p.street!.isNotEmpty && p.street != p.name) {
-      parts.add(p.street!);
-    } else if (p.name != null && p.name!.isNotEmpty && !RegExp(r'^\d+$').hasMatch(p.name!)) {
-      parts.add(p.name!);
+    void addPart(String? value) {
+      final v = value?.trim();
+      if (v == null || v.isEmpty) return;
+      if (parts.any((e) => e.toLowerCase() == v.toLowerCase())) return;
+      parts.add(v);
     }
 
-    // Sublocality (Neighborhood / Area)
-    if (p.subLocality != null && p.subLocality!.isNotEmpty) {
-      if (!parts.contains(p.subLocality!)) {
-        parts.add(p.subLocality!);
+    // Prefer thoroughfare / street over raw POI name when available.
+    final streetish = (p.thoroughfare != null && p.thoroughfare!.trim().isNotEmpty)
+        ? p.thoroughfare
+        : p.street;
+    if (streetish != null &&
+        streetish.trim().isNotEmpty &&
+        streetish.trim() != (p.name ?? '').trim()) {
+      final sub = p.subThoroughfare?.trim();
+      if (sub != null &&
+          sub.isNotEmpty &&
+          !streetish.contains(sub)) {
+        addPart('$sub $streetish');
+      } else {
+        addPart(streetish);
       }
+    } else if (p.name != null &&
+        p.name!.trim().isNotEmpty &&
+        !RegExp(r'^\d+$').hasMatch(p.name!.trim())) {
+      addPart(p.name);
     }
 
-    // Locality (City / Town)
-    if (p.locality != null && p.locality!.isNotEmpty) {
-      if (!parts.contains(p.locality!)) {
-        parts.add(p.locality!);
-      }
-    } else if (p.subAdministrativeArea != null && p.subAdministrativeArea!.isNotEmpty) {
-      if (!parts.contains(p.subAdministrativeArea!)) {
-        parts.add(p.subAdministrativeArea!);
+    addPart(p.subLocality);
+    addPart(p.locality);
+    if (p.locality == null || p.locality!.trim().isEmpty) {
+      addPart(p.subAdministrativeArea);
+    }
+    addPart(p.administrativeArea);
+
+    if (p.postalCode != null && p.postalCode!.trim().isNotEmpty) {
+      if (parts.isNotEmpty) {
+        parts[parts.length - 1] = '${parts.last} ${p.postalCode!.trim()}';
+      } else {
+        addPart(p.postalCode);
       }
     }
 

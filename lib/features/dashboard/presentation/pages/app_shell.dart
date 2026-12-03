@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/safe_nav.dart';
 import '../../../activities/presentation/pages/activities_page.dart';
 import '../../../activities/presentation/pages/checklist_report_page.dart';
 import '../../../activities/presentation/pages/mmr_mis_page.dart';
@@ -57,6 +58,8 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
   bool _governanceExpanded = true;
   bool _trainingExpanded = true;
   bool _reportsExpanded = true;
+  final NestedBackController _myGovBack = NestedBackController();
+  final NestedBackController _teamGovBack = NestedBackController();
 
   @override
   void initState() {
@@ -375,14 +378,20 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
         ];
 
     final safeIndex = _activePageIndex < pageChildren.length ? _activePageIndex : 0;
+    final isAtDashboard = safeIndex == 0 && _menuState == NavMenuState.main;
 
-    final pagesWidget = IndexedStack(
-      index: safeIndex,
-      children: pageChildren,
+    final pagesWidget = ShellBackScope(
+      myGovBack: _myGovBack,
+      teamGovBack: _teamGovBack,
+      child: IndexedStack(
+        index: safeIndex,
+        children: pageChildren,
+      ),
     );
 
+    final Widget shellScaffold;
     if (isTabletOrDesktop) {
-      return Scaffold(
+      shellScaffold = Scaffold(
         backgroundColor: const Color(0xFFF8FAFC),
         body: SafeArea(
           child: Row(
@@ -394,62 +403,78 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
           ),
         ),
       );
-    }
+    } else {
+      final navItems = _buildCurrentNavItems();
 
-    final navItems = _buildCurrentNavItems();
-
-    return Scaffold(
-      body: pagesWidget,
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(
-            top: BorderSide(color: Color(0xFFE8EDF2), width: 1),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 10,
-              offset: const Offset(0, -3),
+      shellScaffold = Scaffold(
+        body: pagesWidget,
+        bottomNavigationBar: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: const Border(
+              top: BorderSide(color: Color(0xFFE8EDF2), width: 1),
             ),
-          ],
-        ),
-        child: SafeArea(
-          child: SizedBox(
-            height: media.orientation == Orientation.landscape ? 54 : 64,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 320),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              transitionBuilder: (Widget child, Animation<double> animation) {
-                final offsetAnimation = Tween<Offset>(
-                  begin: const Offset(0.0, 0.25),
-                  end: Offset.zero,
-                ).animate(animation);
-                return SlideTransition(
-                  position: offsetAnimation,
-                  child: FadeTransition(
-                    opacity: animation,
-                    child: child,
-                  ),
-                );
-              },
-              child: Row(
-                key: ValueKey<NavMenuState>(_menuState),
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: navItems.map((item) {
-                  return Expanded(
-                    child: _BottomNavItemWidget(
-                      item: item,
-                      isInSubMenu: _menuState != NavMenuState.main,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 10,
+                offset: const Offset(0, -3),
+              ),
+            ],
+          ),
+          child: SafeArea(
+            child: SizedBox(
+              height: media.orientation == Orientation.landscape ? 54 : 64,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 320),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (Widget child, Animation<double> animation) {
+                  final offsetAnimation = Tween<Offset>(
+                    begin: const Offset(0.0, 0.25),
+                    end: Offset.zero,
+                  ).animate(animation);
+                  return SlideTransition(
+                    position: offsetAnimation,
+                    child: FadeTransition(
+                      opacity: animation,
+                      child: child,
                     ),
                   );
-                }).toList(),
+                },
+                child: Row(
+                  key: ValueKey<NavMenuState>(_menuState),
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: navItems.map((item) {
+                    return Expanded(
+                      child: _BottomNavItemWidget(
+                        item: item,
+                        isInSubMenu: _menuState != NavMenuState.main,
+                      ),
+                    );
+                  }).toList(),
+                ),
               ),
             ),
           ),
         ),
-      ),
+      );
+    }
+
+    return PopScope(
+      canPop: isAtDashboard,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || isAtDashboard) return;
+        if (safeIndex == 6 && (_myGovBack.handleBack?.call() ?? false)) return;
+        if (safeIndex == 7 && (_teamGovBack.handleBack?.call() ?? false)) {
+          return;
+        }
+        setState(() {
+          _activePageIndex = 0;
+          _menuState = NavMenuState.main;
+        });
+      },
+      child: shellScaffold,
     );
   }
 

@@ -6874,7 +6874,6 @@ class _GovernanceCardState extends State<GovernanceCard> {
                 Container(
                   width: 40,
                   height: 40,
-                  padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
                       begin: Alignment.topLeft,
@@ -6884,14 +6883,10 @@ class _GovernanceCardState extends State<GovernanceCard> {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: const Color(0xFFDBEAFE)),
                   ),
-                  child: Image.asset(
-                    'assets/icons/dashboard/governance_analytics.png',
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.pie_chart_rounded,
-                      color: Color(0xFF3B66F5),
-                      size: 22,
-                    ),
+                  child: const Icon(
+                    Icons.pie_chart_rounded,
+                    color: Color(0xFF3B66F5),
+                    size: 22,
                   ),
                 ),
                 const SizedBox(width: 12),

@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../data/datasources/sites_remote_datasource.dart';
 import '../../data/models/site_detail_model.dart';
 import '../../../activities/presentation/pages/activity_execution_page.dart';
+import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../bloc/site_detail_bloc.dart';
 import '../bloc/site_detail_event.dart';
@@ -132,11 +133,7 @@ class _SiteDetailView extends StatelessWidget {
             Row(
               children: [
                 InkWell(
-                  onTap: () {
-                    if (Navigator.canPop(context)) {
-                      Navigator.pop(context);
-                    }
-                  },
+                  onTap: () => SafeNav.popIfCurrent(context),
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
                     padding: const EdgeInsets.symmetric(

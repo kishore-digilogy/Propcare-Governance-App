@@ -31,18 +31,23 @@ class _SplashPageState extends State<SplashPage> {
 
   Future<void> _navigate() async {
     // Allow animations to complete
-    await Future.delayed(const Duration(milliseconds: 2800));
+    await Future.delayed(const Duration(milliseconds: 2200));
     if (!mounted) return;
 
-    final isLoggedIn = HiveStorage.isLoggedIn;
-    final seenOnboarding = HiveStorage.isOnboardingSeen;
+    try {
+      final isLoggedIn = HiveStorage.isLoggedIn;
+      final seenOnboarding = HiveStorage.isOnboardingSeen;
 
-    if (isLoggedIn) {
-      context.go(AppRoutes.dashboard);
-    } else if (!seenOnboarding) {
-      context.go(AppRoutes.onboarding);
-    } else {
-      context.go(AppRoutes.login);
+      if (isLoggedIn) {
+        context.go(AppRoutes.dashboard);
+      } else if (!seenOnboarding) {
+        context.go(AppRoutes.onboarding);
+      } else {
+        context.go(AppRoutes.login);
+      }
+    } catch (_) {
+      // Storage/router edge case — always land somewhere usable.
+      if (mounted) context.go(AppRoutes.login);
     }
   }
 

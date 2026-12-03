@@ -83,6 +83,10 @@ dependencies:
   google_maps_flutter: ^2.14.2
   geocoding: ^5.0.1
   flutter_dotenv: ^6.0.2
+  file_picker: ^11.0.3
+  image_picker: ^1.2.2
+  device_info_plus: ^12.4.0
+  package_info_plus: ^9.0.1
 
 dev_dependencies:
   flutter_test:

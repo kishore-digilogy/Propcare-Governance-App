@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:propcare_governance/core/models/meta_model.dart';
 import 'package:propcare_governance/core/services/meta_service.dart';
 import 'package:propcare_governance/core/storage/hive_storage.dart';
@@ -361,5 +362,63 @@ void main() {
       expect(find.text('Landscape Page 0'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'System mobile back from Sites and Governance returns to Dashboard instead of exiting GoRouter',
+      (tester) async {
+        HiveStorage.mockUserRole = 'CRRM';
+
+        final testPages = List.generate(
+          24,
+          (i) => Scaffold(body: Center(child: Text('Shell Page $i'))),
+        );
+
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (context, state) => AppShell(pages: testPages),
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Shell Page 0'), findsOneWidget);
+
+        // Navigate to Sites -> All Sites (index 1)
+        await tester.tap(find.text('Sites'));
+        await tester.pumpAndSettle();
+        expect(find.text('Shell Page 1'), findsOneWidget);
+
+        // Press mobile hardware/system Back -> returns to Dashboard (index 0) and main nav
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Shell Page 0'), findsOneWidget);
+        expect(find.text('Dashboard'), findsOneWidget);
+        expect(find.text('Governance'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Navigate to Governance -> My Governance (index 6)
+        await tester.tap(find.text('Governance'));
+        await tester.pumpAndSettle();
+        expect(find.text('Shell Page 6'), findsOneWidget);
+
+        // Also test when submenu was closed via bottom Back while staying on My Governance
+        await tester.tap(find.text('Back'));
+        await tester.pumpAndSettle();
+        expect(find.text('Shell Page 6'), findsOneWidget);
+        expect(find.text('Dashboard'), findsOneWidget);
+
+        // Press mobile hardware/system Back -> returns to Dashboard (index 0)
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Shell Page 0'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

@@ -27,6 +27,11 @@ class LiveTrackingItemModel {
   final double? lastLongitude;
   final double? lastDistanceMeters;
   final bool? lastInsideGeofence;
+  /// Actual GPS captured at check-in (when API provides it).
+  final double? checkInLatitude;
+  final double? checkInLongitude;
+  final double? checkOutLatitude;
+  final double? checkOutLongitude;
   final int? checkInBatteryPercent;
   final int? checkOutBatteryPercent;
   final int? lastBatteryPercent;
@@ -60,6 +65,10 @@ class LiveTrackingItemModel {
     this.lastLongitude,
     this.lastDistanceMeters,
     this.lastInsideGeofence,
+    this.checkInLatitude,
+    this.checkInLongitude,
+    this.checkOutLatitude,
+    this.checkOutLongitude,
     this.checkInBatteryPercent,
     this.checkOutBatteryPercent,
     this.lastBatteryPercent,
@@ -81,8 +90,18 @@ class LiveTrackingItemModel {
     return activityId;
   }
 
+  /// Display label: userName when present, otherwise userId.
+  String get displayName {
+    final name = userName.trim();
+    if (name.isNotEmpty && name.toLowerCase() != 'officer') return name;
+    final id = userId.trim();
+    if (id.isNotEmpty) return id;
+    return siteName;
+  }
+
   String get initials {
-    final parts = userName.trim().split(RegExp(r'\s+'));
+    final label = displayName;
+    final parts = label.trim().split(RegExp(r'\s+'));
     if (parts.isEmpty || parts.first.isEmpty) return '?';
     if (parts.length == 1) {
       return parts.first.substring(0, parts.first.length.clamp(0, 2)).toUpperCase();
@@ -118,6 +137,14 @@ class LiveTrackingItemModel {
 
     final tracking =
         json['tracking'] is Map ? Map<String, dynamic>.from(json['tracking'] as Map) : null;
+    final checkInGeo = json['checkInGeo'] is Map
+        ? Map<String, dynamic>.from(json['checkInGeo'] as Map)
+        : (json['geo'] is Map && json['checkInAt'] != null
+            ? Map<String, dynamic>.from(json['geo'] as Map)
+            : null);
+    final checkOutGeo = json['checkOutGeo'] is Map
+        ? Map<String, dynamic>.from(json['checkOutGeo'] as Map)
+        : null;
 
     final activityId = nullish(json['activityId']) ?? '';
     final sessionId = nullish(json['sessionId']) ?? '';
@@ -140,7 +167,7 @@ class LiveTrackingItemModel {
       siteLongitude: parseD(json['siteLongitude']),
       geoRadiusMeters: parseD(json['geoRadiusMeters']) ?? 150,
       userId: json['userId']?.toString() ?? '',
-      userName: json['userName']?.toString() ?? 'Officer',
+      userName: json['userName']?.toString() ?? '',
       userRole: json['userRole']?.toString() ?? json['role']?.toString() ?? '',
       checkInAt: parseDt(json['checkInAt']),
       checkOutAt: parseDt(json['checkOutAt']),
@@ -159,6 +186,18 @@ class LiveTrackingItemModel {
           : (tracking?['lastInsideGeofence'] is bool
               ? tracking!['lastInsideGeofence'] as bool
               : null),
+      checkInLatitude: parseD(json['checkInLatitude']) ??
+          parseD(checkInGeo?['latitude']) ??
+          parseD(json['checkInLat']),
+      checkInLongitude: parseD(json['checkInLongitude']) ??
+          parseD(checkInGeo?['longitude']) ??
+          parseD(json['checkInLng']),
+      checkOutLatitude: parseD(json['checkOutLatitude']) ??
+          parseD(checkOutGeo?['latitude']) ??
+          parseD(json['checkOutLat']),
+      checkOutLongitude: parseD(json['checkOutLongitude']) ??
+          parseD(checkOutGeo?['longitude']) ??
+          parseD(json['checkOutLng']),
       checkInBatteryPercent: parseBattery(json['checkInBatteryPercent']),
       checkOutBatteryPercent: parseBattery(json['checkOutBatteryPercent']),
       lastBatteryPercent: parseBattery(json['lastBatteryPercent']) ??

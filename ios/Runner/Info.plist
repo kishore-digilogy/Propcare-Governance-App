@@ -87,7 +87,7 @@
 			<string>fetch</string>
 		</array>
 		<key>NSCameraUsageDescription</key>
-		<string>PropCare Governance requires camera access to take and upload photos for site audits, issues, and checklist verification.</string>
+		<string>PropCare Governance requires camera access to capture odometer photos during attendance check-in/out, and to upload photos for site audits, issues, and checklist verification.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>PropCare Governance requires photo library access to upload documentation, audit evidence, and issue reports.</string>
 	</dict>

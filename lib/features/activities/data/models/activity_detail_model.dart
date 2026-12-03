@@ -1,5 +1,57 @@
 import 'package:equatable/equatable.dart';
 
+class EmailAttachmentModel extends Equatable {
+  final String id;
+  final String name;
+  final String? mimeType;
+  final int? size;
+  final String? storage;
+
+  const EmailAttachmentModel({
+    required this.id,
+    required this.name,
+    this.mimeType,
+    this.size,
+    this.storage,
+  });
+
+  bool get isImage =>
+      mimeType != null && mimeType!.toLowerCase().startsWith('image/');
+
+  String? get formattedSize {
+    final bytes = size;
+    if (bytes == null || bytes <= 0) return null;
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  factory EmailAttachmentModel.fromJson(Map<String, dynamic> json) {
+    return EmailAttachmentModel(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString().isNotEmpty == true
+          ? json['name'].toString()
+          : 'File',
+      mimeType: json['mimeType']?.toString(),
+      size: (json['size'] as num?)?.toInt(),
+      storage: json['storage']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        if (mimeType != null) 'mimeType': mimeType,
+        if (size != null) 'size': size,
+        if (storage != null) 'storage': storage,
+      };
+
+  @override
+  List<Object?> get props => [id, name, mimeType, size, storage];
+}
+
 class EmailRecipientModel extends Equatable {
   final String value;
   final String label;
@@ -79,7 +131,7 @@ class ActivityAnswerItemModel extends Equatable {
     return ActivityAnswerItemModel(
       key: json['key']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
-      status: json['status']?.toString().toUpperCase() ?? 'OK',
+      status: json['status']?.toString().trim().toUpperCase() ?? '',
       remarks: json['remarks']?.toString() ?? '',
     );
   }
@@ -227,6 +279,46 @@ class ActivityItemDetailModel extends Equatable {
       mom['sentAt'] != null ||
       status.toUpperCase() == 'CLOSED' ||
       statusLabel.toLowerCase().contains('closed');
+
+  /// MMR / MIS and R&R activities bypass checklist / site visit steps and only
+  /// expose the Send Email with attachments flow.
+  bool get isEmailOnlyActivity {
+    final k = kind.trim().toUpperCase();
+    if (k == 'MIS' ||
+        k == 'MMR' ||
+        k == 'MMR / MIS' ||
+        k == 'MIS,MMR' ||
+        k == 'RR' ||
+        k == 'R&R') {
+      return true;
+    }
+    final t = title.trim().toUpperCase();
+    return t.startsWith('MMR / MIS ACTIVITY') || t.startsWith('R&R ACTIVITY');
+  }
+
+  bool get isRrActivity {
+    final k = kind.trim().toUpperCase();
+    if (k == 'RR' || k == 'R&R') return true;
+    return title.trim().toUpperCase().startsWith('R&R ACTIVITY');
+  }
+
+  bool get isMmrMisActivity => isEmailOnlyActivity && !isRrActivity;
+
+  String get emailActivityTypeLabel {
+    if (isMmrMisActivity) return 'MMR / MIS Activity';
+    if (isRrActivity) return 'R&R Activity';
+    return functionLabel;
+  }
+
+  List<EmailAttachmentModel> get momAttachments {
+    final raw = mom['attachments'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => EmailAttachmentModel.fromJson(Map<String, dynamic>.from(m)))
+        .where((a) => a.id.isNotEmpty)
+        .toList(growable: false);
+  }
 
   int get totalPoints => momPoints.length;
   int get completedPoints => momPoints.where((p) => p.isDone).length;

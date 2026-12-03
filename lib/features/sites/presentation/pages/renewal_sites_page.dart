@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/models/meta_model.dart';
 import '../../../../core/services/meta_service.dart';
+import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/custom_dropdown_button2.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../data/datasources/sites_remote_datasource.dart';
@@ -222,7 +223,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
 
   Widget _buildBackButton(BuildContext context) {
     return InkWell(
-      onTap: () => Navigator.of(context).pop(),
+      onTap: () => SafeNav.popIfCurrent(context),
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -256,7 +257,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
     MetaDataModel meta,
   ) {
     final activeCount = _activeRenewalFiltersCount(state);
-    final canPop = Navigator.of(context).canPop();
+    final canPop = SafeNav.canPopRoute(context);
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/services/user_service.dart';
 import '../../../../core/storage/hive_storage.dart';
+import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
@@ -222,11 +223,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
       alignment: Alignment.centerLeft,
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: () {
-          if (Navigator.canPop(context)) {
-            Navigator.of(context).pop();
-          }
-        },
+        onTap: () => SafeNav.popIfCurrent(context),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(

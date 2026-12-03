@@ -3,7 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/app_shimmer.dart';
+import '../../../../core/widgets/connected_nodes_loader.dart';
 import '../../data/datasources/activities_remote_datasource.dart';
 import '../bloc/activities_bloc.dart';
 import '../bloc/activities_event.dart';
@@ -61,7 +61,7 @@ class _ActivityExecutionPageState extends State<ActivityExecutionPage> {
     return BlocProvider.value(
       value: _bloc,
       child: Scaffold(
-        backgroundColor: const Color(0xFF0A1931),
+        backgroundColor: Colors.white,
         body: BlocConsumer<ActivitiesBloc, ActivitiesState>(
           listener: (context, state) {
             if (state is ActivitiesLoaded) {
@@ -88,7 +88,9 @@ class _ActivityExecutionPageState extends State<ActivityExecutionPage> {
           builder: (context, state) {
             if (state is ActivitiesLoaded) {
               if (state.isLoadingActivity) {
-                return const ShimmerActivityExecutionLoading();
+                return const ConnectedNodesLoader(
+                  message: 'Connecting your workspace...',
+                );
               }
 
               if (state.selectedActivityDetail != null) {
@@ -117,7 +119,9 @@ class _ActivityExecutionPageState extends State<ActivityExecutionPage> {
             }
 
             if (state is ActivitiesLoading || state is ActivitiesInitial) {
-              return const ShimmerActivityExecutionLoading();
+              return const ConnectedNodesLoader(
+                message: 'Connecting your workspace...',
+              );
             }
 
             if (state is ActivitiesError) {

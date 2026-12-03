@@ -1,7 +1,9 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/models/activity_detail_model.dart';
+import '../../data/services/activity_upload_service.dart';
 import '../bloc/activities_bloc.dart';
 import '../bloc/activities_event.dart';
 import '../../../../core/services/location_tracking_service.dart';
@@ -51,16 +53,21 @@ class ActivityExecutionView extends StatefulWidget {
 }
 
 class _ActivityExecutionViewState extends State<ActivityExecutionView> {
+  static const int _checklistPageSize = 10;
+
   int _currentStep = 0; // 0: Walk Around Checklist & Visit details, 1: MOM
   int _momSubTab = 0; // 0: MOM, 1: Action Points
   bool _hasAttemptedSubmit = false;
+  int _visibleChecklistCount = _checklistPageSize;
 
   // Step 1: Visit details & Checklist state
   late DateTime _visitDate;
   bool? _clientMet;
   late final TextEditingController _visitNoteController;
-  final Map<String, String> _checklistStatus = {}; // key -> 'OK' | 'ISSUE' | 'NA'
-  final Map<String, TextEditingController> _remarksControllers = {}; // key -> TextEditingController
+  final Map<String, String> _checklistStatus =
+      {}; // key -> 'OK' | 'ISSUE' | 'NA'
+  final Map<String, TextEditingController> _remarksControllers =
+      {}; // key -> TextEditingController
 
   // Step 2: MOM & Email state
   late final TextEditingController _subjectController;
@@ -74,6 +81,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   late List<String> _toList;
   late List<String> _ccList;
   late List<Map<String, String>> _points;
+  late List<EmailAttachmentModel> _attachments;
+
+  final ActivityUploadService _uploadService = ActivityUploadService();
+  bool _uploadingAttachments = false;
+  String? _emailFormError;
 
   // CC search filter
   String _ccSearchQuery = '';
@@ -89,9 +101,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     final act = widget.activityDetail.activity;
     final site = widget.activityDetail.site;
 
-    // Default to Step 1 unless already completed
-    _currentStep = act.isCompleted ? 1 : 0;
-    _momSubTab = act.isMomSent ? 1 : 0;
+    // Email-only activities (MMR / MIS & R&R) open directly in Send Email mode.
+    _currentStep = (act.isEmailOnlyActivity || act.isCompleted) ? 1 : 0;
+    _momSubTab = (!act.isEmailOnlyActivity && act.isMomSent) ? 1 : 0;
+    _showAddToInput = act.isEmailOnlyActivity;
+    _emailFormError = null;
+    _attachments = List.of(act.momAttachments);
+    _visibleChecklistCount = _checklistPageSize;
 
     // Visit date parsing
     if (act.visitDate != null && act.visitDate!.isNotEmpty) {
@@ -104,7 +120,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       _visitDate = DateTime.now();
     }
 
-    _clientMet = act.clientMet ?? false;
+    _clientMet = act.clientMet;
     _visitNoteController = TextEditingController(
       text: act.completionNote ?? '',
     );
@@ -112,7 +128,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       setState(() {});
     });
 
-    // Populate checklist status & remarks
+    // Populate checklist status & remarks (leave unanswered when no saved status)
     _checklistStatus.clear();
     for (final c in _remarksControllers.values) {
       c.dispose();
@@ -122,21 +138,15 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     final answersMap = {for (final a in act.answers) a.key: a};
     for (final item in act.template) {
       final existingAns = answersMap[item.key];
-      if (existingAns != null && existingAns.status.isNotEmpty) {
-        _checklistStatus[item.key] = existingAns.status;
-        final ctrl = TextEditingController(text: existingAns.remarks);
-        ctrl.addListener(() {
-          if (mounted) setState(() {});
-        });
-        _remarksControllers[item.key] = ctrl;
-      } else {
-        _checklistStatus[item.key] = 'OK'; // default to OK ('Yes')
-        final ctrl = TextEditingController(text: '');
-        ctrl.addListener(() {
-          if (mounted) setState(() {});
-        });
-        _remarksControllers[item.key] = ctrl;
+      final existingStatus = existingAns?.status.trim().toUpperCase() ?? '';
+      if (existingStatus.isNotEmpty) {
+        _checklistStatus[item.key] = existingStatus;
       }
+      final ctrl = TextEditingController(text: existingAns?.remarks ?? '');
+      ctrl.addListener(() {
+        if (mounted) setState(() {});
+      });
+      _remarksControllers[item.key] = ctrl;
     }
 
     // Step 2: MOM data
@@ -162,13 +172,23 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
     // Subject
     final formattedDate = _formatDateShort(_visitDate);
-    final defaultSubject = mom['subject']?.toString().isNotEmpty == true
-        ? mom['subject'].toString()
-        : 'Site walkaround MOM - ${site.name} - $formattedDate';
+    final todayFormatted = _formatDateShort(DateTime.now());
+    final String defaultSubject;
+    if (mom['subject']?.toString().isNotEmpty == true) {
+      defaultSubject = mom['subject'].toString();
+    } else if (act.isMmrMisActivity) {
+      defaultSubject = 'MMR / MIS Activity - ${site.name} - $todayFormatted';
+    } else if (act.isRrActivity) {
+      defaultSubject = 'R&R Activity - ${site.name} - $formattedDate';
+    } else {
+      defaultSubject = 'Site walkaround MOM - ${site.name} - $formattedDate';
+    }
     _subjectController = TextEditingController(text: defaultSubject);
 
     // Body & Attendees
-    _bodyController = TextEditingController(text: mom['body']?.toString() ?? '');
+    _bodyController = TextEditingController(
+      text: mom['body']?.toString() ?? '',
+    );
     _meetingAttendeesController = TextEditingController(
       text: mom['meetingAttendees']?.toString() ?? '',
     );
@@ -215,6 +235,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     final oldAct = oldWidget.activityDetail.activity;
     final newAct = widget.activityDetail.activity;
 
+    if (oldAct.id != newAct.id) {
+      _visibleChecklistCount = _checklistPageSize;
+    }
+
     if (oldAct.status != newAct.status ||
         oldAct.isCompleted != newAct.isCompleted ||
         oldAct.isMomSent != newAct.isMomSent ||
@@ -226,14 +250,17 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       }
       if (newAct.isMomSent && !oldAct.isMomSent) {
         setState(() {
-          _momSubTab = 1;
+          if (!newAct.isEmailOnlyActivity) _momSubTab = 1;
+          _attachments = List.of(newAct.momAttachments);
         });
       }
       if (newAct.momPoints.isNotEmpty && _points.isEmpty) {
         for (final mp in newAct.momPoints) {
           _points.add({
             'point': mp.point,
-            'department': mp.department.isNotEmpty ? mp.department : 'Operations',
+            'department': mp.department.isNotEmpty
+                ? mp.department
+                : 'Operations',
             'targetDate': mp.targetDate,
           });
         }
@@ -320,83 +347,283 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 ),
               ),
 
-              SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Top Header
-                    _buildHeader(act, site, isTablet),
+              Column(
+                mainAxisSize: constraints.hasBoundedHeight
+                    ? MainAxisSize.max
+                    : MainAxisSize.min,
+                children: [
+                  if (constraints.hasBoundedHeight)
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Top Header
+                            _buildHeader(act, site, isTablet, isDesktop),
 
-                    Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: isDesktop
-                              ? 1180
-                              : (isTablet ? 820 : double.infinity),
+                            Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: isDesktop
+                                      ? 1180
+                                      : (isTablet ? 820 : double.infinity),
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isTablet ? 24 : 14,
+                                    vertical: isTablet ? 18 : 12,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      // Stepper (Walk Around Checklist ────── MOM)
+                                      if (!act.isEmailOnlyActivity) ...[
+                                        _buildStepper(act, isTablet),
+                                        const SizedBox(height: 18),
+                                      ],
+
+                                      // Site Visit Completed Banner
+                                      if (!act.isEmailOnlyActivity &&
+                                          act.isCompleted) ...[
+                                        _buildVisitCompletedCard(act),
+                                        const SizedBox(height: 16),
+                                      ],
+
+                                      // Main Form Area
+                                      if (isDesktop) ...[
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(
+                                              flex: 64,
+                                              child: _buildActiveStepForm(
+                                                act,
+                                                site,
+                                                isTablet,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 20),
+                                            Expanded(
+                                              flex: 36,
+                                              child: _buildSidebarCards(
+                                                act,
+                                                site,
+                                                isTablet,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ] else
+                                        _buildActiveStepForm(
+                                          act,
+                                          site,
+                                          isTablet,
+                                        ),
+                                      const SizedBox(height: 24),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: isTablet ? 24 : 14,
-                            vertical: isTablet ? 18 : 12,
+                      ),
+                    )
+                  else ...[
+                    _buildHeader(act, site, isTablet, isDesktop),
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isTablet ? 24 : 14,
+                        vertical: isTablet ? 18 : 12,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!act.isEmailOnlyActivity) ...[
+                            _buildStepper(act, isTablet),
+                            const SizedBox(height: 18),
+                          ],
+                          if (!act.isEmailOnlyActivity && act.isCompleted) ...[
+                            _buildVisitCompletedCard(act),
+                            const SizedBox(height: 16),
+                          ],
+                          _buildActiveStepForm(act, site, isTablet),
+                          const SizedBox(height: 24),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (_hasBottomBar(act))
+                    _buildStickyBottomBar(act, isTablet),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  bool _hasBottomBar(ActivityItemDetailModel act) {
+    if (act.isEmailOnlyActivity) return !act.isMomSent;
+    return (_currentStep == 0 && !act.isCompleted) ||
+        (_currentStep == 1 && !act.isMomSent);
+  }
+
+  Widget _buildStickyBottomBar(ActivityItemDetailModel act, bool isTablet) {
+    final isEmailOnly = act.isEmailOnlyActivity;
+    final isStep0 = _currentStep == 0;
+    final isBusy = isEmailOnly || !isStep0
+        ? widget.isSendingMom
+        : widget.isSubmittingVisit;
+    final primaryLabel = isEmailOnly
+        ? 'Send email'
+        : (isStep0 ? 'Complete' : 'Send MOM');
+    final primaryAction = isEmailOnly
+        ? (_uploadingAttachments || widget.isSendingMom ? null : _sendEmailOnly)
+        : (isStep0
+              ? (widget.isSubmittingVisit ? null : _submitVisit)
+              : (widget.isSendingMom ? null : _sendMom));
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.06),
+            blurRadius: 12,
+            offset: const Offset(0, -3),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: isTablet ? 24 : 14,
+            vertical: 10,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1180),
+              child: Row(
+                children: [
+                  if (!isEmailOnly) ...[
+                    Expanded(
+                      flex: 4,
+                      child: OutlinedButton(
+                        onPressed: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Draft saved locally'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Color(0xFFCBD5E1)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Stepper (Walk Around Checklist ────── MOM)
-                              _buildStepper(act, isTablet),
-                              const SizedBox(height: 18),
-
-                              // Site Visit Completed Banner
-                              if (act.isCompleted) ...[
-                                _buildVisitCompletedCard(act),
-                                const SizedBox(height: 16),
-                              ],
-
-                              // Main Form Area
-                              if (isDesktop) ...[
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      flex: 64,
-                                      child: _buildActiveStepForm(
-                                        act,
-                                        site,
-                                        isTablet,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 20),
-                                    Expanded(
-                                      flex: 36,
-                                      child: _buildSidebarCards(
-                                        act,
-                                        site,
-                                        isTablet,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ] else ...[
-                                _buildActiveStepForm(act, site, isTablet),
-                                const SizedBox(height: 18),
-                                _buildCollapsibleActivityMasterCard(
-                                  act,
-                                  site,
-                                  isTablet,
-                                ),
-                                const SizedBox(height: 14),
-                                _buildExecutionFlowCard(isTablet),
-                              ],
-                              const SizedBox(height: 48),
-                            ],
+                        ),
+                        child: Text(
+                          'Save Draft',
+                          style: GoogleFonts.outfit(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: _kTextPrimary,
                           ),
                         ),
                       ),
                     ),
+                    const SizedBox(width: 10),
                   ],
-                ),
+                  Expanded(
+                    flex: isEmailOnly ? 1 : 6,
+                    child: ElevatedButton(
+                      onPressed: primaryAction,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _kPrimary,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: isBusy
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              primaryLabel,
+                              style: GoogleFonts.outfit(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showActivityMasterSheet(
+    ActivityItemDetailModel act,
+    ActivitySiteDetailModel site,
+    bool isTablet,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildCollapsibleActivityMasterCard(act, site, isTablet),
+                  if (!act.isEmailOnlyActivity) ...[
+                    const SizedBox(height: 12),
+                    _buildExecutionFlowCard(isTablet),
+                  ],
+                ],
+              ),
+            ),
           ),
         );
       },
@@ -408,6 +635,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     ActivityItemDetailModel act,
     ActivitySiteDetailModel site,
     bool isTablet,
+    bool isDesktop,
   ) {
     final isAllCompleted = act.isMomSent || act.status == 'CLOSED';
 
@@ -425,7 +653,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Top Navigation Bar: Back button on Left, Status Badge on Right
+            // Top Navigation Bar: Back & Breadcrumb on Left, Activity Master + Status on Right
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -469,7 +697,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Activities > ${act.code}',
+                          act.isEmailOnlyActivity
+                              ? '${act.isRrActivity ? "R&R" : "MMR / MIS"} > ${site.name}'
+                              : 'Activities > ${act.code}',
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.outfit(
                             fontSize: 12.5,
@@ -481,139 +711,46 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
 
-                // Top Right: Actions on Desktop/Tablet, Status Pill on Mobile
-                if (isTablet)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!isAllCompleted) ...[
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Draft saved locally'),
-                                duration: Duration(seconds: 2),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.bookmark_border_rounded, size: 15),
-                          label: Text(
-                            'Save Draft',
-                            style: GoogleFonts.outfit(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Color(0xFFCBD5E1)),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                      ],
-                      if (_currentStep == 0 && !act.isCompleted)
-                        ElevatedButton.icon(
-                          onPressed: widget.isSubmittingVisit ? null : _submitVisit,
-                          icon: widget.isSubmittingVisit
-                              ? const SizedBox.shrink()
-                              : const Icon(Icons.arrow_forward_rounded, size: 15),
-                          label: widget.isSubmittingVisit
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : Text(
-                                  'Complete → Send MOM',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _kPrimary,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                        )
-                      else if (_currentStep == 1 && !act.isMomSent)
-                        ElevatedButton.icon(
-                          onPressed: widget.isSendingMom ? null : _sendMom,
-                          icon: widget.isSendingMom
-                              ? const SizedBox.shrink()
-                              : const Icon(Icons.send_rounded, size: 15),
-                          label: widget.isSendingMom
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : Text(
-                                  'Send MOM',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _kPrimary,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                        ),
-                    ],
-                  )
-                else
-                  // Mobile Status Pill
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isAllCompleted
-                          ? const Color(0xFFDCFCE7)
-                          : (act.isCompleted ? _kLightBlueBg : const Color(0xFFFEF3C7)),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      isAllCompleted
-                          ? 'Completed'
-                          : (act.isCompleted ? 'MOM Pending' : 'Assigned'),
-                      style: GoogleFonts.outfit(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Status Pill
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
                         color: isAllCompleted
-                            ? const Color(0xFF16A34A)
-                            : (act.isCompleted ? _kPrimary : const Color(0xFFD97706)),
+                            ? const Color(0xFFDCFCE7)
+                            : (act.isCompleted
+                                  ? _kLightBlueBg
+                                  : const Color(0xFFFEF3C7)),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        act.isEmailOnlyActivity
+                            ? (act.isMomSent ? 'Sent' : act.statusLabel)
+                            : (isAllCompleted
+                                  ? 'Completed'
+                                  : (act.isCompleted
+                                        ? 'MOM Pending'
+                                        : 'Assigned')),
+                        style: GoogleFonts.outfit(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: isAllCompleted
+                              ? const Color(0xFF16A34A)
+                              : (act.isCompleted
+                                    ? _kPrimary
+                                    : const Color(0xFFD97706)),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: 14),
@@ -633,7 +770,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFEEF2FF),
                     borderRadius: BorderRadius.circular(6),
@@ -652,120 +792,59 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             ),
             const SizedBox(height: 8),
 
-            // Metadata Chips Wrap
+            // Metadata Chips & Compact Activity Master Trigger Wrap
             Wrap(
               spacing: 8,
               runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _buildHeaderMetaChip(Icons.business_outlined, site.name),
-                _buildHeaderMetaChip(Icons.confirmation_number_outlined, act.code),
+                _buildHeaderMetaChip(
+                  Icons.confirmation_number_outlined,
+                  act.code,
+                ),
                 _buildHeaderMetaChip(Icons.repeat_rounded, act.frequencyLabel),
                 _buildHeaderMetaChip(
                   Icons.person_outline_rounded,
                   'SPOC ${act.assignedToName ?? "Unassigned"}',
                 ),
-              ],
-            ),
-
-            // Mobile-Optimized Action Buttons Row (Placed cleanly below metadata on mobile)
-            if (!isTablet && !isAllCompleted) ...[
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 4,
-                    child: OutlinedButton(
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Draft saved locally'),
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Color(0xFFCBD5E1)),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
+                if (!isDesktop)
+                  InkWell(
+                    onTap: () => _showActivityMasterSheet(act, site, isTablet),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
                       ),
-                      child: Text(
-                        'Save Draft',
-                        style: GoogleFonts.outfit(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: _kTextPrimary,
-                        ),
+                      decoration: BoxDecoration(
+                        color: _kLightBlueBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            size: 13.5,
+                            color: _kPrimary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Activity Master',
+                            style: GoogleFonts.outfit(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: _kPrimary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 6,
-                    child: _currentStep == 0 && !act.isCompleted
-                        ? ElevatedButton(
-                            onPressed: widget.isSubmittingVisit ? null : _submitVisit,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _kPrimary,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                            child: widget.isSubmittingVisit
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Text(
-                                    'Complete → Send MOM',
-                                    style: GoogleFonts.outfit(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                          )
-                        : ElevatedButton(
-                            onPressed: widget.isSendingMom ? null : _sendMom,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _kPrimary,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                            child: widget.isSendingMom
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Text(
-                                    'Send MOM',
-                                    style: GoogleFonts.outfit(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                          ),
-                  ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ],
         ),
       ),
@@ -907,7 +986,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   decoration: BoxDecoration(
                     color: step1Done
                         ? const Color(0xFF16A34A)
-                        : (_currentStep == 0 ? _kPrimary : const Color(0xFFE2E8F0)),
+                        : (_currentStep == 0
+                              ? _kPrimary
+                              : const Color(0xFFE2E8F0)),
                     shape: BoxShape.circle,
                   ),
                   child: Center(
@@ -918,7 +999,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             style: GoogleFonts.outfit(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: _currentStep == 0 ? Colors.white : _kTextSecondary,
+                              color: _currentStep == 0
+                                  ? Colors.white
+                                  : _kTextSecondary,
                             ),
                           ),
                   ),
@@ -928,7 +1011,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   isTablet ? 'Walk Around Checklist' : 'Checklist',
                   style: GoogleFonts.outfit(
                     fontSize: isTablet ? 14 : 13,
-                    fontWeight: _currentStep == 0 ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: _currentStep == 0
+                        ? FontWeight.w700
+                        : FontWeight.w500,
                     color: _currentStep == 0 ? _kTextPrimary : _kTextSecondary,
                   ),
                 ),
@@ -940,7 +1025,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           Expanded(
             child: Container(
               height: 2,
-              color: step1Done ? const Color(0xFF86EFAC) : const Color(0xFFE2E8F0),
+              color: step1Done
+                  ? const Color(0xFF86EFAC)
+                  : const Color(0xFFE2E8F0),
             ),
           ),
           const SizedBox(width: 16),
@@ -950,7 +1037,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               if (!act.isCompleted) {
                 AppSnackBar.warning(
                   context,
-                  message: 'Please submit visit details first before proceeding to MOM.',
+                  message:
+                      'Please submit visit details first before proceeding to MOM.',
                 );
                 return;
               }
@@ -966,7 +1054,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   decoration: BoxDecoration(
                     color: step2Done
                         ? const Color(0xFF16A34A)
-                        : (_currentStep == 1 ? _kPrimary : const Color(0xFFE2E8F0)),
+                        : (_currentStep == 1
+                              ? _kPrimary
+                              : const Color(0xFFE2E8F0)),
                     shape: BoxShape.circle,
                   ),
                   child: Center(
@@ -977,7 +1067,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             style: GoogleFonts.outfit(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: _currentStep == 1 ? Colors.white : _kTextSecondary,
+                              color: _currentStep == 1
+                                  ? Colors.white
+                                  : _kTextSecondary,
                             ),
                           ),
                   ),
@@ -987,7 +1079,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   isTablet ? 'MOM & Email' : 'MOM',
                   style: GoogleFonts.outfit(
                     fontSize: isTablet ? 14 : 13,
-                    fontWeight: _currentStep == 1 ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: _currentStep == 1
+                        ? FontWeight.w700
+                        : FontWeight.w500,
                     color: _currentStep == 1 ? _kTextPrimary : _kTextSecondary,
                   ),
                 ),
@@ -999,12 +1093,15 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     );
   }
 
-  // ── Switch between Step 1 and Step 2 Forms ────────────────────────────────
+  // ── Switch between Email-Only, Step 1, and Step 2 Forms ───────────────────
   Widget _buildActiveStepForm(
     ActivityItemDetailModel act,
     ActivitySiteDetailModel site,
     bool isTablet,
   ) {
+    if (act.isEmailOnlyActivity) {
+      return _buildEmailOnlyForm(act, site, isTablet);
+    }
     if (_currentStep == 0) {
       return _buildStep1VisitDetails(act, isTablet);
     } else {
@@ -1076,10 +1173,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               const SizedBox(height: 4),
               Text(
                 'Loaded From Master Data · Yes / No / NA · Remarks On No',
-                style: GoogleFonts.outfit(
-                  fontSize: 12,
-                  color: _kTextSecondary,
-                ),
+                style: GoogleFonts.outfit(fontSize: 12, color: _kTextSecondary),
               ),
               const SizedBox(height: 18),
 
@@ -1218,6 +1312,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   _buildOptionChip(
                     label: 'Yes',
                     isSelected: _clientMet == true,
+                    hasError: _hasAttemptedSubmit && _clientMet == null,
                     onTap: isCompleted
                         ? null
                         : () => setState(() => _clientMet = true),
@@ -1226,12 +1321,25 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   _buildOptionChip(
                     label: 'No',
                     isSelected: _clientMet == false,
+                    hasError: _hasAttemptedSubmit && _clientMet == null,
                     onTap: isCompleted
                         ? null
                         : () => setState(() => _clientMet = false),
                   ),
                 ],
               ),
+              if (_hasAttemptedSubmit && _clientMet == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Please select Yes or No',
+                    style: GoogleFonts.outfit(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFFDC2626),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 16),
 
               // Note (Optional)
@@ -1248,12 +1356,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 controller: _visitNoteController,
                 readOnly: isCompleted,
                 maxLines: 3,
-                style: GoogleFonts.outfit(
-                  fontSize: 13.5,
-                  color: _kTextPrimary,
-                ),
+                style: GoogleFonts.outfit(fontSize: 13.5, color: _kTextPrimary),
                 decoration: InputDecoration(
-                  hintText: 'Optional - Visit Notes, Discussion Points, Client Feedback...',
+                  hintText:
+                      'Optional - Visit Notes, Discussion Points, Client Feedback...',
                   hintStyle: GoogleFonts.outfit(
                     fontSize: 12.5,
                     color: _kTextSecondary.withValues(alpha: 0.6),
@@ -1275,6 +1381,26 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   ),
                 ),
               ),
+              const SizedBox(height: 16),
+              const Divider(height: 1, color: Color(0xFFF1F5F9)),
+              const SizedBox(height: 12),
+              Text(
+                () {
+                  final clientMetLabel = _clientMet == null
+                      ? 'Not selected'
+                      : (_clientMet! ? 'Yes' : 'No');
+                  final answeredCount = act.template
+                      .where((t) => _checklistStatus[t.key]?.isNotEmpty == true)
+                      .length;
+                  return act.template.isNotEmpty
+                      ? '$answeredCount/${act.template.length} Answered · Visit ${_formatDateShort(_visitDate)} · Client Met $clientMetLabel'
+                      : 'Visit ${_formatDateShort(_visitDate)} · Client Met $clientMetLabel';
+                }(),
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  color: _kTextSecondary,
+                ),
+              ),
             ],
           ),
         ),
@@ -1283,34 +1409,100 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   // ── Checklist Table Widget (Area, Status: Yes/No/NA, Remarks) ─────────────
+  Widget _buildChecklistViewAllFooter(int visibleCount, int totalCount) {
+    if (visibleCount >= totalCount) return const SizedBox.shrink();
+    final remaining = totalCount - visibleCount;
+    final nextBatch = remaining > _checklistPageSize
+        ? _checklistPageSize
+        : remaining;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            'Showing $visibleCount of $totalCount',
+            style: GoogleFonts.outfit(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: _kTextSecondary,
+            ),
+          ),
+          OutlinedButton.icon(
+            onPressed: () {
+              setState(() {
+                _visibleChecklistCount += _checklistPageSize;
+              });
+            },
+            icon: const Icon(
+              Icons.expand_more_rounded,
+              size: 16,
+              color: _kPrimary,
+            ),
+            label: Text(
+              'View All (+$nextBatch)',
+              style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: _kPrimary,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: const BorderSide(color: Color(0xFFBFDBFE)),
+              backgroundColor: _kLightBlueBg,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildChecklistTable(
     ActivityItemDetailModel act,
     bool isCompleted,
     bool isTablet,
   ) {
+    final totalCount = act.template.length;
+    final visibleCount = _visibleChecklistCount.clamp(0, totalCount);
+    final visibleItems = act.template.take(visibleCount).toList(growable: false);
+
     // ── MOBILE: Card/Stack Layout (Zero Horizontal Overflow, 100% Responsive) ──
     if (!isTablet) {
       return Column(
-        children: List.generate(act.template.length, (idx) {
-          final item = act.template[idx];
-          final status = _checklistStatus[item.key] ?? 'OK';
+        children: [
+          ...List.generate(visibleItems.length, (idx) {
+            final item = visibleItems[idx];
+          final status = _checklistStatus[item.key];
           final remarksCtrl = _remarksControllers[item.key]!;
           final isNo = status == 'ISSUE';
-          final isMissingRemarks = _hasAttemptedSubmit && isNo && remarksCtrl.text.trim().isEmpty;
+          final isUnanswered =
+              _hasAttemptedSubmit && (status == null || status.isEmpty);
+          final isMissingRemarks =
+              _hasAttemptedSubmit && isNo && remarksCtrl.text.trim().isEmpty;
+          final hasRowError = isUnanswered || isMissingRemarks;
 
           return Container(
-            margin: EdgeInsets.only(bottom: idx == act.template.length - 1 ? 0 : 10),
+            margin: EdgeInsets.only(
+              bottom: idx == visibleItems.length - 1 ? 0 : 10,
+            ),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isMissingRemarks
+              color: hasRowError
                   ? const Color(0xFFFEF2F2)
                   : (isNo ? const Color(0xFFFFF7F7) : const Color(0xFFF8FAFC)),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: isMissingRemarks
+                color: hasRowError
                     ? const Color(0xFFEF4444)
-                    : (isNo ? const Color(0xFFFCA5A5) : const Color(0xFFE2E8F0)),
-                width: isMissingRemarks ? 1.5 : 1,
+                    : (isNo
+                          ? const Color(0xFFFCA5A5)
+                          : const Color(0xFFE2E8F0)),
+                width: hasRowError ? 1.5 : 1,
               ),
             ),
             child: Column(
@@ -1321,9 +1513,12 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
-                        color: isMissingRemarks
+                        color: hasRowError
                             ? const Color(0xFFFEE2E2)
                             : const Color(0xFFEEF2FF),
                         borderRadius: BorderRadius.circular(4),
@@ -1333,7 +1528,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         style: GoogleFonts.outfit(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: isMissingRemarks ? const Color(0xFFDC2626) : _kPrimary,
+                          color: hasRowError
+                              ? const Color(0xFFDC2626)
+                              : _kPrimary,
                         ),
                       ),
                     ),
@@ -1362,8 +1559,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: isMissingRemarks
-                              ? const Color(0xFFFCA5A5)
+                          color: hasRowError
+                              ? const Color(0xFFEF4444)
                               : const Color(0xFFCBD5E1),
                         ),
                       ),
@@ -1376,7 +1573,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             activeColor: const Color(0xFF16A34A),
                             onTap: isCompleted
                                 ? null
-                                : () => setState(() => _checklistStatus[item.key] = 'OK'),
+                                : () => setState(
+                                    () => _checklistStatus[item.key] = 'OK',
+                                  ),
                           ),
                           _buildCompactSegmentChip(
                             label: 'No',
@@ -1384,7 +1583,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             activeColor: const Color(0xFFDC2626),
                             onTap: isCompleted
                                 ? null
-                                : () => setState(() => _checklistStatus[item.key] = 'ISSUE'),
+                                : () => setState(
+                                    () => _checklistStatus[item.key] = 'ISSUE',
+                                  ),
                           ),
                           _buildCompactSegmentChip(
                             label: 'NA',
@@ -1392,7 +1593,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             activeColor: const Color(0xFF64748B),
                             onTap: isCompleted
                                 ? null
-                                : () => setState(() => _checklistStatus[item.key] = 'NA'),
+                                : () => setState(
+                                    () => _checklistStatus[item.key] = 'NA',
+                                  ),
                           ),
                         ],
                       ),
@@ -1409,10 +1612,14 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                           isDense: true,
                           hintText: isMissingRemarks
                               ? 'Remarks mandatory *'
-                              : (isNo ? 'Remarks required *' : 'Optional remarks'),
+                              : (isNo
+                                    ? 'Remarks required *'
+                                    : 'Optional remarks'),
                           hintStyle: GoogleFonts.outfit(
                             fontSize: 11.5,
-                            fontWeight: isMissingRemarks ? FontWeight.w600 : FontWeight.w400,
+                            fontWeight: isMissingRemarks
+                                ? FontWeight.w600
+                                : FontWeight.w400,
                             color: isMissingRemarks
                                 ? const Color(0xFFDC2626)
                                 : _kTextSecondary.withValues(alpha: 0.6),
@@ -1437,14 +1644,18 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             borderSide: BorderSide(
                               color: isMissingRemarks
                                   ? const Color(0xFFEF4444)
-                                  : (isNo ? const Color(0xFFFCA5A5) : const Color(0xFFCBD5E1)),
+                                  : (isNo
+                                        ? const Color(0xFFFCA5A5)
+                                        : const Color(0xFFCBD5E1)),
                               width: isMissingRemarks ? 1.5 : 1,
                             ),
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),
                             borderSide: BorderSide(
-                              color: isMissingRemarks ? const Color(0xFFDC2626) : _kPrimary,
+                              color: isMissingRemarks
+                                  ? const Color(0xFFDC2626)
+                                  : _kPrimary,
                               width: 1.5,
                             ),
                           ),
@@ -1454,8 +1665,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   ],
                 ),
 
-                // Inline Error Message if missing remarks
-                if (isMissingRemarks)
+                // Inline Error Message if unanswered or missing remarks
+                if (isUnanswered || isMissingRemarks)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Row(
@@ -1467,7 +1678,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          'Remarks are mandatory when marked as "No"',
+                          isUnanswered
+                              ? 'Please select Yes, No, or NA'
+                              : 'Remarks are mandatory when marked as "No"',
                           style: GoogleFonts.outfit(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -1477,90 +1690,101 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                       ],
                     ),
                   ),
-              ],
-            ),
-          );
-        }),
+                ],
+              ),
+            );
+          }),
+          _buildChecklistViewAllFooter(visibleCount, totalCount),
+        ],
       );
     }
 
     // ── TABLET / DESKTOP: 3-Column Table ─────────────────────────────────────
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _kBorderColor),
-      ),
-      child: Column(
-        children: [
-          // Table Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: const BoxDecoration(
-              color: Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(9)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 5,
-                  child: Text(
-                    'AREA',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: _kTextSecondary,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 4,
-                  child: Text(
-                    'STATUS',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: _kTextSecondary,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 4,
-                  child: Text(
-                    'REMARKS',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: _kTextSecondary,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: _kBorderColor),
           ),
-          const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+          child: Column(
+            children: [
+              // Table Header
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(9)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: Text(
+                        'AREA',
+                        style: GoogleFonts.outfit(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: _kTextSecondary,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 4,
+                      child: Text(
+                        'STATUS',
+                        style: GoogleFonts.outfit(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: _kTextSecondary,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 4,
+                      child: Text(
+                        'REMARKS',
+                        style: GoogleFonts.outfit(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: _kTextSecondary,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
 
-          // Rows
-          ...List.generate(act.template.length, (idx) {
-            final item = act.template[idx];
-            final status = _checklistStatus[item.key] ?? 'OK';
+              // Rows
+              ...List.generate(visibleItems.length, (idx) {
+                final item = visibleItems[idx];
+            final status = _checklistStatus[item.key];
             final remarksCtrl = _remarksControllers[item.key]!;
             final isNo = status == 'ISSUE';
-            final isMissingRemarks = _hasAttemptedSubmit && isNo && remarksCtrl.text.trim().isEmpty;
+            final isUnanswered =
+                _hasAttemptedSubmit && (status == null || status.isEmpty);
+            final isMissingRemarks =
+                _hasAttemptedSubmit && isNo && remarksCtrl.text.trim().isEmpty;
+            final hasRowError = isUnanswered || isMissingRemarks;
 
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: isMissingRemarks ? const Color(0xFFFEF2F2) : Colors.transparent,
+                color: hasRowError
+                    ? const Color(0xFFFEF2F2)
+                    : Colors.transparent,
                 border: Border(
                   top: idx > 0
                       ? BorderSide(
-                          color: isMissingRemarks
+                          color: hasRowError
                               ? const Color(0xFFFCA5A5)
                               : const Color(0xFFF1F5F9),
                         )
@@ -1584,35 +1808,60 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   const SizedBox(width: 8),
                   Expanded(
                     flex: 4,
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _buildStatusSegmentChip(
-                          label: 'Yes',
-                          isSelected: status == 'OK',
-                          activeColor: const Color(0xFF16A34A),
-                          onTap: isCompleted
-                              ? null
-                              : () => setState(() => _checklistStatus[item.key] = 'OK'),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildStatusSegmentChip(
+                              label: 'Yes',
+                              isSelected: status == 'OK',
+                              activeColor: const Color(0xFF16A34A),
+                              onTap: isCompleted
+                                  ? null
+                                  : () => setState(
+                                      () => _checklistStatus[item.key] = 'OK',
+                                    ),
+                            ),
+                            const SizedBox(width: 4),
+                            _buildStatusSegmentChip(
+                              label: 'No',
+                              isSelected: status == 'ISSUE',
+                              activeColor: const Color(0xFFDC2626),
+                              onTap: isCompleted
+                                  ? null
+                                  : () => setState(
+                                      () =>
+                                          _checklistStatus[item.key] = 'ISSUE',
+                                    ),
+                            ),
+                            const SizedBox(width: 4),
+                            _buildStatusSegmentChip(
+                              label: 'NA',
+                              isSelected: status == 'NA',
+                              activeColor: const Color(0xFF64748B),
+                              onTap: isCompleted
+                                  ? null
+                                  : () => setState(
+                                      () => _checklistStatus[item.key] = 'NA',
+                                    ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 4),
-                        _buildStatusSegmentChip(
-                          label: 'No',
-                          isSelected: status == 'ISSUE',
-                          activeColor: const Color(0xFFDC2626),
-                          onTap: isCompleted
-                              ? null
-                              : () => setState(() => _checklistStatus[item.key] = 'ISSUE'),
-                        ),
-                        const SizedBox(width: 4),
-                        _buildStatusSegmentChip(
-                          label: 'NA',
-                          isSelected: status == 'NA',
-                          activeColor: const Color(0xFF64748B),
-                          onTap: isCompleted
-                              ? null
-                              : () => setState(() => _checklistStatus[item.key] = 'NA'),
-                        ),
+                        if (isUnanswered)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(
+                              'Please select Yes, No, or NA',
+                              style: GoogleFonts.outfit(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFFDC2626),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -1637,7 +1886,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                                 : (isNo ? 'Remarks required *' : 'Optional'),
                             hintStyle: GoogleFonts.outfit(
                               fontSize: 12,
-                              fontWeight: isMissingRemarks ? FontWeight.w600 : FontWeight.w400,
+                              fontWeight: isMissingRemarks
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
                               color: isMissingRemarks
                                   ? const Color(0xFFDC2626)
                                   : _kTextSecondary.withValues(alpha: 0.6),
@@ -1660,14 +1911,18 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                               borderSide: BorderSide(
                                 color: isMissingRemarks
                                     ? const Color(0xFFEF4444)
-                                    : (isNo ? const Color(0xFFFCA5A5) : const Color(0xFFE2E8F0)),
+                                    : (isNo
+                                          ? const Color(0xFFFCA5A5)
+                                          : const Color(0xFFE2E8F0)),
                                 width: isMissingRemarks ? 1.5 : 1,
                               ),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(8),
                               borderSide: BorderSide(
-                                color: isMissingRemarks ? const Color(0xFFDC2626) : _kPrimary,
+                                color: isMissingRemarks
+                                    ? const Color(0xFFDC2626)
+                                    : _kPrimary,
                                 width: 1.5,
                               ),
                             ),
@@ -1692,8 +1947,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               ),
             );
           }),
-        ],
-      ),
+            ],
+          ),
+        ),
+        _buildChecklistViewAllFooter(visibleCount, totalCount),
+      ],
     );
   }
 
@@ -1723,6 +1981,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       ),
     );
   }
+
   Widget _buildStatusSegmentChip({
     required String label,
     required bool isSelected,
@@ -1759,6 +2018,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   Widget _buildOptionChip({
     required String label,
     required bool isSelected,
+    bool hasError = false,
     required VoidCallback? onTap,
   }) {
     return InkWell(
@@ -1767,11 +2027,17 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
         decoration: BoxDecoration(
-          color: isSelected ? _kLightBlueBg : Colors.white,
+          color: isSelected
+              ? _kLightBlueBg
+              : (hasError ? const Color(0xFFFEF2F2) : Colors.white),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isSelected ? _kPrimary : const Color(0xFFCBD5E1),
-            width: isSelected ? 1.5 : 1,
+            color: isSelected
+                ? _kPrimary
+                : (hasError
+                      ? const Color(0xFFEF4444)
+                      : const Color(0xFFCBD5E1)),
+            width: isSelected || hasError ? 1.5 : 1,
           ),
         ),
         child: Text(
@@ -1856,10 +2122,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           // Subtitle
           Text(
             'Minutes Of Meeting - ${site.name} · Client ${site.clientName}, ${_formatDateShort(_visitDate)}. Prepared After The Visit Is Submitted.',
-            style: GoogleFonts.outfit(
-              fontSize: 12,
-              color: _kTextSecondary,
-            ),
+            style: GoogleFonts.outfit(fontSize: 12, color: _kTextSecondary),
           ),
           const SizedBox(height: 16),
 
@@ -1884,7 +2147,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: _momSubTab == 0 ? Colors.white : Colors.transparent,
+                        color: _momSubTab == 0
+                            ? Colors.white
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(6),
                         boxShadow: _momSubTab == 0
                             ? [
@@ -1916,7 +2181,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: _momSubTab == 1 ? Colors.white : Colors.transparent,
+                        color: _momSubTab == 1
+                            ? Colors.white
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(6),
                         boxShadow: _momSubTab == 1
                             ? [
@@ -1954,6 +2221,451 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     );
   }
 
+  // ── Email-Only Flow for MMR / MIS & R&R (No Checklist / Visit / MOM Steps) ──
+  Widget _buildEmailOnlyForm(
+    ActivityItemDetailModel act,
+    ActivitySiteDetailModel site,
+    bool isTablet,
+  ) {
+    final dateStr = _formatDateShort(
+      act.isRrActivity ? _visitDate : DateTime.now(),
+    );
+
+    return Container(
+      padding: EdgeInsets.all(isTablet ? 24 : 18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kBorderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Text(
+                'Send Email',
+                style: GoogleFonts.outfit(
+                  fontSize: isTablet ? 17 : 16,
+                  fontWeight: FontWeight.w700,
+                  color: _kTextPrimary,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: act.isMomSent
+                      ? const Color(0xFFDCFCE7)
+                      : _kLightBlueBg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  act.isMomSent ? 'Sent' : 'Draft',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: act.isMomSent ? const Color(0xFF16A34A) : _kPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFDBEAFE)),
+            ),
+            child: Text(
+              'Email For ${site.name} · $dateStr. Attach Supporting Files, Then Send.',
+              style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: _kTextPrimary,
+              ),
+            ),
+          ),
+          if (_emailFormError != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Text(
+                _emailFormError!,
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFFB91C1C),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          ..._buildEmailRecipientAndBodyFields(act, site),
+          const SizedBox(height: 16),
+          _buildAttachmentsSection(act),
+          if (act.isMomSent) ...[
+            const SizedBox(height: 20),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFDCFCE7),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF86EFAC)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    size: 18,
+                    color: Color(0xFF16A34A),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Email Sent to Recipients',
+                    style: GoogleFonts.outfit(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF16A34A),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAttachmentsSection(ActivityItemDetailModel act) {
+    final canEdit = !act.isMomSent;
+    final canAddMore =
+        canEdit &&
+        !_uploadingAttachments &&
+        _attachments.length < ActivityUploadService.maxFiles;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Attach File · Photos / Images / PPT / PDF / DOCX / XLSX',
+          style: GoogleFonts.outfit(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: _kTextSecondary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (canEdit) ...[
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: canAddMore ? () => _pickAndUploadAttachments() : null,
+                icon: _uploadingAttachments
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(
+                        Icons.attach_file_rounded,
+                        size: 15,
+                        color: _kPrimary,
+                      ),
+                label: Text(
+                  _uploadingAttachments ? 'Uploading…' : 'Attach file',
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _kTextPrimary,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: _kBorderColor),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: canAddMore
+                    ? () => _pickAndUploadAttachments(imagesOnly: true)
+                    : null,
+                icon: const Icon(
+                  Icons.photo_library_outlined,
+                  size: 15,
+                  color: _kPrimary,
+                ),
+                label: Text(
+                  'Attach photo',
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _kTextPrimary,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: _kBorderColor),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              Text(
+                'Up To ${ActivityUploadService.maxFiles} Files · 25 MB Each',
+                style: GoogleFonts.outfit(fontSize: 12, color: _kTextSecondary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (_attachments.isEmpty)
+          Text(
+            act.isMomSent
+                ? 'No attachments.'
+                : 'Upload photos, images, PPT, PDF, or docs for this ${act.isRrActivity ? "R&R" : "MMR / MIS"} email.',
+            style: GoogleFonts.outfit(fontSize: 12.5, color: _kTextSecondary),
+          )
+        else
+          Column(
+            children: _attachments
+                .map(
+                  (file) => Container(
+                    margin: const EdgeInsets.only(top: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.insert_drive_file_outlined,
+                          size: 16,
+                          color: _kPrimary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                file.name,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: _kTextPrimary,
+                                ),
+                              ),
+                              if (file.formattedSize != null)
+                                Text(
+                                  file.formattedSize!,
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    color: _kTextSecondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (file.isImage)
+                          TextButton(
+                            onPressed: () => _previewAttachment(file),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              'Preview',
+                              style: GoogleFonts.outfit(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: _kPrimary,
+                              ),
+                            ),
+                          ),
+                        if (canEdit)
+                          InkWell(
+                            onTap: () => setState(() {
+                              _attachments.removeWhere((a) => a.id == file.id);
+                            }),
+                            borderRadius: BorderRadius.circular(6),
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(
+                                Icons.close_rounded,
+                                size: 16,
+                                color: _kTextSecondary,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _buildEmailRecipientAndBodyFields(
+    ActivityItemDetailModel act,
+    ActivitySiteDetailModel site,
+  ) {
+    return [
+      // Field: To *
+      _buildRecipientSelector(
+        isReadonly: act.isMomSent,
+        currentList: _toList,
+        options: site.contactEmails.isNotEmpty
+            ? site.contactEmails
+            : [
+                EmailRecipientModel(
+                  value: site.clientEmail ?? 'client@example.com',
+                  label:
+                      '${site.contactPersonName ?? site.clientName} · ${site.clientEmail}',
+                  name: site.contactPersonName ?? '',
+                  role: 'CLIENT',
+                ),
+              ],
+        onAdd: (val) {
+          if (!_toList.contains(val)) {
+            setState(() {
+              _toList.add(val);
+              _emailFormError = null;
+            });
+          }
+        },
+        onRemove: (val) => setState(() => _toList.remove(val)),
+        customController: _addToController,
+      ),
+      const SizedBox(height: 16),
+      const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+      const SizedBox(height: 16),
+
+      // Field: Cc
+      _buildCcRecipientSelector(site, isReadonly: act.isMomSent),
+      const SizedBox(height: 16),
+      const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+      const SizedBox(height: 16),
+
+      // Field: Subject *
+      Text(
+        'Subject *',
+        style: GoogleFonts.outfit(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: _kTextPrimary,
+        ),
+      ),
+      const SizedBox(height: 6),
+      TextField(
+        controller: _subjectController,
+        readOnly: act.isMomSent,
+        style: GoogleFonts.outfit(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w500,
+          color: _kTextPrimary,
+        ),
+        decoration: InputDecoration(
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 10,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: _kBorderColor),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: _kBorderColor),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: _kPrimary, width: 1.5),
+          ),
+        ),
+      ),
+      const SizedBox(height: 16),
+
+      // Field: Body
+      Text(
+        'Body',
+        style: GoogleFonts.outfit(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: _kTextPrimary,
+        ),
+      ),
+      const SizedBox(height: 6),
+      TextField(
+        controller: _bodyController,
+        readOnly: act.isMomSent,
+        maxLines: act.isEmailOnlyActivity ? 4 : 3,
+        style: GoogleFonts.outfit(fontSize: 13, color: _kTextPrimary),
+        decoration: InputDecoration(
+          hintText: 'E.G. Dear HR / L&D,',
+          hintStyle: GoogleFonts.outfit(
+            fontSize: 12.5,
+            color: _kTextSecondary.withValues(alpha: 0.6),
+          ),
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: const EdgeInsets.all(12),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: _kBorderColor),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: _kBorderColor),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: _kPrimary, width: 1.5),
+          ),
+        ),
+      ),
+    ];
+  }
+
   // ── MOM Sub-tab Content (To, Cc, Subject, Body, Attendees, Points, Closing) ──
   Widget _buildMomTabContent(
     ActivityItemDetailModel act,
@@ -1963,119 +2675,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Field: To *
-        _buildRecipientSelector(
-          isReadonly: act.isMomSent,
-          currentList: _toList,
-          options: site.contactEmails.isNotEmpty
-              ? site.contactEmails
-              : [
-                  EmailRecipientModel(
-                    value: site.clientEmail ?? 'client@example.com',
-                    label:
-                        '${site.contactPersonName ?? site.clientName} · ${site.clientEmail}',
-                    name: site.contactPersonName ?? '',
-                    role: 'CLIENT',
-                  ),
-                ],
-          onAdd: (val) {
-            if (!_toList.contains(val)) setState(() => _toList.add(val));
-          },
-          onRemove: (val) => setState(() => _toList.remove(val)),
-          customController: _addToController,
-        ),
-        const SizedBox(height: 16),
-        const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
-        const SizedBox(height: 16),
-
-        // Field: Cc
-        _buildCcRecipientSelector(site, isReadonly: act.isMomSent),
-        const SizedBox(height: 16),
-        const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
-        const SizedBox(height: 16),
-
-        // Field: Subject *
-        Text(
-          'Subject *',
-          style: GoogleFonts.outfit(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: _kTextPrimary,
-          ),
-        ),
-        const SizedBox(height: 6),
-        TextField(
-          controller: _subjectController,
-          readOnly: act.isMomSent,
-          style: GoogleFonts.outfit(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w500,
-            color: _kTextPrimary,
-          ),
-          decoration: InputDecoration(
-            filled: true,
-            fillColor: Colors.white,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 10,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _kBorderColor),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _kBorderColor),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _kPrimary, width: 1.5),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Field: Body
-        Text(
-          'Body',
-          style: GoogleFonts.outfit(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: _kTextPrimary,
-          ),
-        ),
-        const SizedBox(height: 6),
-        TextField(
-          controller: _bodyController,
-          readOnly: act.isMomSent,
-          maxLines: 3,
-          style: GoogleFonts.outfit(
-            fontSize: 13,
-            color: _kTextPrimary,
-          ),
-          decoration: InputDecoration(
-            hintText: 'E.G. Dear HR / L&D,',
-            hintStyle: GoogleFonts.outfit(
-              fontSize: 12.5,
-              color: _kTextSecondary.withValues(alpha: 0.6),
-            ),
-            filled: true,
-            fillColor: Colors.white,
-            contentPadding: const EdgeInsets.all(12),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _kBorderColor),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _kBorderColor),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _kPrimary, width: 1.5),
-            ),
-          ),
-        ),
+        ..._buildEmailRecipientAndBodyFields(act, site),
         const SizedBox(height: 16),
 
         // Meeting Attendees
@@ -2241,10 +2841,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           controller: _closingController,
           readOnly: act.isMomSent,
           maxLines: 3,
-          style: GoogleFonts.outfit(
-            fontSize: 13,
-            color: _kTextPrimary,
-          ),
+          style: GoogleFonts.outfit(fontSize: 13, color: _kTextPrimary),
           decoration: InputDecoration(
             hintText: 'Closing text for MOM email...',
             filled: true,
@@ -2264,10 +2861,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             ),
           ),
         ),
-        const SizedBox(height: 24),
-
-        // Bottom Action Row: [ Save Draft ]  [ Send MOM ]
-        if (act.isMomSent)
+        if (act.isMomSent) ...[
+          const SizedBox(height: 24),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(vertical: 12),
@@ -2295,68 +2890,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 ),
               ],
             ),
-          )
-        else
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Draft saved locally')),
-                    );
-                  },
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFFCBD5E1)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  child: Text(
-                    'Save Draft',
-                    style: GoogleFonts.outfit(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: _kTextPrimary,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: widget.isSendingMom ? null : _sendMom,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _kPrimary,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  child: widget.isSendingMom
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Text(
-                          'Send MOM',
-                          style: GoogleFonts.outfit(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                ),
-              ),
-            ],
           ),
+        ],
       ],
     );
   }
@@ -2530,10 +3065,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             ),
             child: Text(
               'No Action Points recorded yet.',
-              style: GoogleFonts.outfit(
-                fontSize: 13,
-                color: _kTextSecondary,
-              ),
+              style: GoogleFonts.outfit(fontSize: 13, color: _kTextSecondary),
             ),
           )
         else if (!isTablet)
@@ -2550,7 +3082,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: isDone ? const Color(0xFFBBF7D0) : const Color(0xFFE2E8F0),
+                    color: isDone
+                        ? const Color(0xFFBBF7D0)
+                        : const Color(0xFFE2E8F0),
                     width: isDone ? 1.5 : 1,
                   ),
                   boxShadow: const [
@@ -2639,7 +3173,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+                    const Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: Color(0xFFF1F5F9),
+                    ),
                     const SizedBox(height: 10),
 
                     // Status Actions: Pending / Completed toggle
@@ -2799,7 +3337,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   ),
                   decoration: const BoxDecoration(
                     color: Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(9)),
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(9),
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -2864,7 +3404,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                     ],
                   ),
                 ),
-                const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+                const Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: Color(0xFFF1F5F9),
+                ),
 
                 // Rows
                 ...List.generate(points.length, (idx) {
@@ -3152,7 +3696,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFEEF2FF),
                         borderRadius: BorderRadius.circular(4),
@@ -3195,7 +3742,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                     if (!isReadonly)
                       IconButton(
                         padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
                         icon: const Icon(
                           Icons.delete_outline_rounded,
                           size: 18,
@@ -3229,10 +3779,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                                  border: Border.all(
+                                    color: const Color(0xFFCBD5E1),
+                                  ),
                                 ),
                                 child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
                                       dept,
@@ -3256,13 +3809,19 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                     // Target Date
                     Expanded(
                       child: isReadonly
-                          ? Text(targetDateDisplay, style: GoogleFonts.outfit(fontSize: 12))
+                          ? Text(
+                              targetDateDisplay,
+                              style: GoogleFonts.outfit(fontSize: 12),
+                            )
                           : InkWell(
                               onTap: () async {
                                 final picked = await showDatePicker(
                                   context: context,
-                                  initialDate: targetDateParsed ??
-                                      DateTime.now().add(const Duration(days: 7)),
+                                  initialDate:
+                                      targetDateParsed ??
+                                      DateTime.now().add(
+                                        const Duration(days: 7),
+                                      ),
                                   firstDate: DateTime(2020),
                                   lastDate: DateTime(2035),
                                 );
@@ -3284,10 +3843,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                                  border: Border.all(
+                                    color: const Color(0xFFCBD5E1),
+                                  ),
                                 ),
                                 child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
                                       targetDateDisplay.isNotEmpty
@@ -3446,7 +4008,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                               decoration: BoxDecoration(
                                 color: const Color(0xFFF8FAFC),
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: const Color(0xFFE2E8F0)),
+                                border: Border.all(
+                                  color: const Color(0xFFE2E8F0),
+                                ),
                               ),
                               child: Row(
                                 mainAxisAlignment:
@@ -3487,7 +4051,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             onTap: () async {
                               final picked = await showDatePicker(
                                 context: context,
-                                initialDate: targetDateParsed ??
+                                initialDate:
+                                    targetDateParsed ??
                                     DateTime.now().add(const Duration(days: 7)),
                                 firstDate: DateTime(2020),
                                 lastDate: DateTime(2035),
@@ -3510,7 +4075,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                               decoration: BoxDecoration(
                                 color: const Color(0xFFF8FAFC),
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: const Color(0xFFE2E8F0)),
+                                border: Border.all(
+                                  color: const Color(0xFFE2E8F0),
+                                ),
                               ),
                               child: Row(
                                 mainAxisAlignment:
@@ -3570,7 +4137,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         return StatefulBuilder(
           builder: (context, setModalState) {
             final filteredDepts = _kDepartments
-                .where((d) => d.toLowerCase().contains(searchQuery.toLowerCase()))
+                .where(
+                  (d) => d.toLowerCase().contains(searchQuery.toLowerCase()),
+                )
                 .toList();
 
             return Dialog(
@@ -3645,11 +4214,15 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                           ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),
-                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                            borderSide: const BorderSide(
+                              color: Color(0xFFE2E8F0),
+                            ),
                           ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),
-                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                            borderSide: const BorderSide(
+                              color: Color(0xFFE2E8F0),
+                            ),
                           ),
                         ),
                       ),
@@ -3828,7 +4401,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   ),
                   elevation: 0,
                 ),
-                child: Text('Add Email', style: GoogleFonts.outfit(fontSize: 12)),
+                child: Text(
+                  'Add Email',
+                  style: GoogleFonts.outfit(fontSize: 12),
+                ),
               ),
             ],
           ),
@@ -4032,7 +4608,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
                             return CheckboxListTile(
                               value: isChecked,
-                              title: Text(item.name.isNotEmpty ? item.name : item.label),
+                              title: Text(
+                                item.name.isNotEmpty ? item.name : item.label,
+                              ),
                               subtitle: Text(item.value),
                               onChanged: (val) {
                                 setModalState(() {
@@ -4069,8 +4647,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildCollapsibleActivityMasterCard(act, site, isTablet),
-        const SizedBox(height: 16),
-        _buildExecutionFlowCard(isTablet),
+        if (!act.isEmailOnlyActivity) ...[
+          const SizedBox(height: 16),
+          _buildExecutionFlowCard(isTablet),
+        ],
       ],
     );
   }
@@ -4103,34 +4683,43 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
             const SizedBox(height: 14),
 
-            _buildMasterRow('Activity ID', act.code),
-            _buildMasterRow('Site', site.name),
-            _buildMasterRow('Category / Function', act.functionLabel),
-            _buildMasterRow('Role', act.roleLabel),
-            _buildMasterRow('SPOC', act.assignedToName ?? '—'),
-            _buildMasterRow('Client Type', act.clientType.isNotEmpty ? act.clientType : '—'),
-            _buildMasterRow('Frequency', act.frequencyLabel),
-            _buildMasterRow('Scheduled', act.scheduledDate ?? '—'),
-            _buildMasterRow('Due', act.dueDate ?? '—'),
-            _buildMasterRow('Attendance', 'See Attendance'),
-            _buildMasterRow(
-              'Current Step',
-              _currentStep == 0
-                  ? (isTablet ? 'Walk Around Checklist' : 'Checklist')
-                  : (isTablet ? 'MOM & Email' : 'MOM'),
-            ),
-            _buildMasterRow('Status', act.statusLabel, isStatus: true),
+            if (act.isEmailOnlyActivity) ...[
+              _buildMasterRow('Type', act.emailActivityTypeLabel),
+              _buildMasterRow('Site', site.name),
+              _buildMasterRow('Role', act.roleLabel),
+              _buildMasterRow('Due', act.dueDate ?? '—'),
+              _buildMasterRow('Frequency', act.frequencyLabel),
+              _buildMasterRow('Status', act.statusLabel, isStatus: true),
+              _buildMasterRow('Email', act.isMomSent ? 'Sent' : 'Pending'),
+            ] else ...[
+              _buildMasterRow('Activity ID', act.code),
+              _buildMasterRow('Site', site.name),
+              _buildMasterRow('Category / Function', act.functionLabel),
+              _buildMasterRow('Role', act.roleLabel),
+              _buildMasterRow('SPOC', act.assignedToName ?? '—'),
+              _buildMasterRow(
+                'Client Type',
+                act.clientType.isNotEmpty ? act.clientType : '—',
+              ),
+              _buildMasterRow('Frequency', act.frequencyLabel),
+              _buildMasterRow('Scheduled', act.scheduledDate ?? '—'),
+              _buildMasterRow('Due', act.dueDate ?? '—'),
+              _buildMasterRow('Attendance', 'See Attendance'),
+              _buildMasterRow(
+                'Current Step',
+                _currentStep == 0
+                    ? (isTablet ? 'Walk Around Checklist' : 'Checklist')
+                    : (isTablet ? 'MOM & Email' : 'MOM'),
+              ),
+              _buildMasterRow('Status', act.statusLabel, isStatus: true),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _buildMasterRow(
-    String label,
-    String value, {
-    bool isStatus = false,
-  }) {
+  Widget _buildMasterRow(String label, String value, {bool isStatus = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 11),
       child: Row(
@@ -4157,9 +4746,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                     initialData: LocationTrackingService.instance.currentStatus,
                     builder: (context, snapshot) {
                       final status = snapshot.data;
-                      final isThisTracking = status != null &&
+                      final isThisTracking =
+                          status != null &&
                           status.isTracking &&
-                          status.activityId == widget.activityDetail.activity.id;
+                          status.activityId ==
+                              widget.activityDetail.activity.id;
 
                       if (isThisTracking) {
                         final isOnHold = status.isOnHold;
@@ -4294,10 +4885,46 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
     final act = widget.activityDetail.activity;
 
+    // Every checklist item must be explicitly answered by the user.
+    final unanswered = <String>[];
+    int? firstUnansweredIndex;
+    for (var i = 0; i < act.template.length; i++) {
+      final item = act.template[i];
+      final status = _checklistStatus[item.key];
+      if (status == null || status.isEmpty) {
+        unanswered.add(item.title);
+        firstUnansweredIndex ??= i;
+      }
+    }
+
+    if (unanswered.isNotEmpty) {
+      final firstMissingIdx = firstUnansweredIndex;
+      if (firstMissingIdx != null &&
+          firstMissingIdx >= _visibleChecklistCount) {
+        setState(() {
+          _visibleChecklistCount =
+              ((firstMissingIdx ~/ _checklistPageSize) + 1) *
+              _checklistPageSize;
+        });
+      }
+      final firstName = unanswered.first;
+      final extra = unanswered.length - 1;
+      final errorMsg = extra > 0
+          ? 'Please select Yes, No, or NA for "$firstName" and $extra other item(s).'
+          : 'Please select Yes, No, or NA for "$firstName".';
+
+      AppSnackBar.warning(
+        context,
+        title: 'Checklist Incomplete',
+        message: errorMsg,
+      );
+      return;
+    }
+
     // Check checklist items: if status == 'ISSUE' (i.e. 'No'), remarks are mandatory!
     final missingRemarks = <String>[];
     for (final item in act.template) {
-      final status = _checklistStatus[item.key] ?? 'OK';
+      final status = _checklistStatus[item.key];
       final remarks = _remarksControllers[item.key]?.text.trim() ?? '';
       if (status == 'ISSUE' && remarks.isEmpty) {
         missingRemarks.add(item.title);
@@ -4311,11 +4938,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           ? 'Remarks are mandatory for "$firstName" and $extra other item(s) marked as "No".'
           : 'Remarks are mandatory for "$firstName" because it is marked as "No".';
 
-      AppSnackBar.error(
-        context,
-        title: 'Remarks Required',
-        message: errorMsg,
-      );
+      AppSnackBar.error(context, title: 'Remarks Required', message: errorMsg);
       return;
     }
 
@@ -4535,7 +5158,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
-                              'Complete → Send MOM',
+                              'Complete',
                               textAlign: TextAlign.center,
                               style: GoogleFonts.outfit(
                                 fontSize: 12.5,
@@ -4564,13 +5187,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   ) {
     final act = widget.activityDetail.activity;
     final answersPayload = act.template.map((t) {
-      final status = _checklistStatus[t.key] ?? 'OK';
+      final status = _checklistStatus[t.key] ?? '';
       final remarks = _remarksControllers[t.key]?.text.trim() ?? '';
-      return {
-        'key': t.key,
-        'status': status,
-        'remarks': remarks,
-      };
+      return {'key': t.key, 'status': status, 'remarks': remarks};
     }).toList();
 
     widget.bloc.add(
@@ -4581,6 +5200,169 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         note: noteText,
         answers: answersPayload,
         findings: const [],
+      ),
+    );
+  }
+
+  Future<void> _pickAndUploadAttachments({bool imagesOnly = false}) async {
+    if (widget.activityDetail.activity.isMomSent || _uploadingAttachments) {
+      return;
+    }
+
+    final result = await FilePicker.pickFiles(
+      allowMultiple: true,
+      type: imagesOnly ? FileType.image : FileType.custom,
+      allowedExtensions:
+          imagesOnly ? null : ActivityUploadService.allowedExtensions,
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return;
+
+    if (_attachments.length + result.files.length >
+        ActivityUploadService.maxFiles) {
+      setState(() {
+        _emailFormError =
+            'Maximum ${ActivityUploadService.maxFiles} attachments allowed.';
+      });
+      return;
+    }
+
+    setState(() {
+      _uploadingAttachments = true;
+      _emailFormError = null;
+    });
+
+    try {
+      final uploaded = <EmailAttachmentModel>[];
+      for (final f in result.files) {
+        final item = await _uploadService.uploadFile(
+          fileName: f.name,
+          bytes: f.bytes,
+          filePath: f.path,
+        );
+        uploaded.add(item);
+      }
+      if (!mounted) return;
+      setState(() {
+        _attachments = [..._attachments, ...uploaded].take(10).toList();
+      });
+      AppSnackBar.success(
+        context,
+        message: uploaded.length == 1
+            ? 'File uploaded'
+            : '${uploaded.length} files uploaded',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString().replaceAll('Exception: ', '');
+      setState(() => _emailFormError = msg);
+      AppSnackBar.error(context, message: msg);
+    } finally {
+      if (mounted) {
+        setState(() => _uploadingAttachments = false);
+      }
+    }
+  }
+
+  Future<void> _previewAttachment(EmailAttachmentModel file) async {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return Dialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        file.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: _kTextPrimary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                FutureBuilder(
+                  future: _uploadService.fetchAttachmentBytes(file.id),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const SizedBox(
+                        height: 180,
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    if (snapshot.hasError || !snapshot.hasData) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
+                        child: Text(
+                          'Unable to preview attachment.',
+                          style: GoogleFonts.outfit(color: _kTextSecondary),
+                        ),
+                      );
+                    }
+                    return ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 380),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.memory(
+                          snapshot.data!,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _sendEmailOnly() {
+    final subject = _subjectController.text.trim();
+    if (_toList.isEmpty) {
+      setState(() => _emailFormError = 'Add at least one To email');
+      AppSnackBar.warning(context, message: 'Add at least one To email');
+      return;
+    }
+    if (subject.length < 3) {
+      setState(() => _emailFormError = 'Enter a subject');
+      AppSnackBar.warning(context, message: 'Enter a subject');
+      return;
+    }
+    setState(() => _emailFormError = null);
+
+    widget.bloc.add(
+      SendActivityMomEmail(
+        activityId: widget.activityDetail.activity.id,
+        payload: {
+          'to': _toList,
+          'cc': _ccList,
+          'subject': subject,
+          'body': _bodyController.text.trim(),
+          'meetingAttendees': '',
+          'clientAttendees': '',
+          'points': const <Map<String, dynamic>>[],
+          'closing': '',
+          'attachmentIds': _attachments.map((a) => a.id).toList(),
+        },
       ),
     );
   }
@@ -4640,12 +5422,7 @@ class _BottomCornerWavePainter extends CustomPainter {
 
     final path = Path();
     path.moveTo(0, size.height);
-    path.quadraticBezierTo(
-      size.width * 0.45,
-      size.height * 0.8,
-      size.width,
-      0,
-    );
+    path.quadraticBezierTo(size.width * 0.45, size.height * 0.8, size.width, 0);
     path.lineTo(size.width, size.height);
     path.close();
 

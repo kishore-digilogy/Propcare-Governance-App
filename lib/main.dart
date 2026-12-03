@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
@@ -11,16 +13,23 @@ import 'injection_container.dart' as di;
 Future<void> main() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
 
-  // Keep native splash visible until app is ready
+  // Keep native splash visible until Flutter splash mounts
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 
-  // Load gitignored `.env` (Maps API key and other secrets)
-  await AppConfig.loadEnv();
+  try {
+    // Load gitignored `.env` (Maps API key and other secrets)
+    await AppConfig.loadEnv();
 
-  // Initialise DI + Hive
-  await di.initDependencies();
+    // Initialise DI + Hive only (no network) so startup can't hang offline
+    await di.initDependencies();
+  } catch (_) {
+    // Still launch UI; splash / login will surface a usable state.
+  }
 
   runApp(const PropCareApp());
+
+  // Resume GPS / duty session after UI is up (timeout inside service).
+  unawaited(di.resumeTrackingInBackground());
 }
 
 class PropCareApp extends StatelessWidget {

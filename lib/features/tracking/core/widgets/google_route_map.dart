@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -11,6 +12,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../data/models/place.dart';
 import '../../data/models/tracking.dart';
 import '../../services/geo_address_service.dart';
+import '../../services/roads_route_service.dart';
 import '../theme/tracking_colors.dart';
 import '../utils/formatters.dart';
 import '../utils/geo.dart';
@@ -96,6 +98,8 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
   Size _mapSize = Size.zero;
   double _bubbleWidth = 200;
   double _bubbleHeight = 72;
+  List<LatLng>? _snappedRoute;
+  bool _snapping = false;
 
   static const String _youAreHereAsset = 'assets/icons/you_are_here.png';
   static const double _bubbleMaxWidth = 220;
@@ -103,6 +107,15 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
   /// Custom marker is 56 logical px tall, anchored at bottom-center.
   static const double _markerVisualHeight = 56;
   static const double _bubbleGapAboveMarker = 6;
+
+  String _coordLabel(GeoPoint cur) {
+    final coords =
+        '${cur.latitude.toStringAsFixed(5)}, ${cur.longitude.toStringAsFixed(5)}';
+    if (widget.accuracy > 0) {
+      return '$coords · ±${widget.accuracy.round()} m';
+    }
+    return coords;
+  }
 
   String _currentLocationLabel() {
     final cur = widget.current;
@@ -113,15 +126,11 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
       if (address != null && address.trim().isNotEmpty) {
         return address.trim();
       }
-      return 'Resolving address…';
+      // Never leave the bubble stuck on "Resolving…" — show coords until geocode returns.
+      return _coordLabel(cur);
     }
 
-    final coords =
-        '${cur.latitude.toStringAsFixed(5)}, ${cur.longitude.toStringAsFixed(5)}';
-    if (widget.accuracy > 0) {
-      return '$coords · ±${widget.accuracy.round()} m';
-    }
-    return coords;
+    return _coordLabel(cur);
   }
 
   Future<void> _loadYouAreHereIcon() async {
@@ -177,6 +186,10 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
     if (cached != null && cached.trim().isNotEmpty) {
       if (_resolvedCurrentAddress != cached) {
         setState(() => _resolvedCurrentAddress = cached.trim());
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _measureBubbleSize();
+          _updateYouAreHereBubblePosition();
+        });
       }
       return;
     }
@@ -191,9 +204,16 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
     // Ignore stale responses if the marker moved while geocoding.
     final latest = widget.current;
     if (latest == null) return;
-    if (distanceBetween(resolveFor, latest) > 40) return;
-    if (resolved != null && resolved.trim().isNotEmpty) {
-      setState(() => _resolvedCurrentAddress = resolved.trim());
+    if (distanceBetween(resolveFor, latest) > 80) {
+      // Position moved a lot — resolve again for the latest fix.
+      unawaited(_resolveCurrentAddress());
+      return;
+    }
+    final label = (resolved != null && resolved.trim().isNotEmpty)
+        ? resolved.trim()
+        : _coordLabel(latest);
+    if (_resolvedCurrentAddress != label) {
+      setState(() => _resolvedCurrentAddress = label);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _measureBubbleSize();
         _updateYouAreHereBubblePosition();
@@ -477,6 +497,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
         ? MapType.normal
         : MapType.terrain;
     _preResolveAddresses();
+    unawaited(_snapRouteIfNeeded());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       // Defer native map creation one frame so off-screen / transitioning
@@ -723,12 +744,30 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
     };
   }
 
+  Future<void> _snapRouteIfNeeded() async {
+    if (widget.siteOnly || widget.officeOnly) return;
+    if (widget.route.length < 2 || _snapping) return;
+    _snapping = true;
+    try {
+      final raw = widget.route.map(_latLng).toList(growable: false);
+      final snapped = await RoadsRouteService.instance.snapRoute(raw);
+      if (!mounted) return;
+      setState(() => _snappedRoute = snapped);
+    } finally {
+      _snapping = false;
+    }
+  }
+
   Set<Polyline> _polylines() {
     if (widget.siteOnly || widget.officeOnly) return {};
-    // GPS trail polyline only — never call Directions / Roads APIs.
-    final points = MapEfficiency.downsampleLatLng(
-      widget.route.map(_latLng).toList(growable: false),
-    );
+    final snapped = _snappedRoute;
+    final points = (snapped != null && snapped.length >= 2)
+        ? (snapped.length > 400
+            ? MapEfficiency.downsampleLatLng(snapped, maxPoints: 400)
+            : snapped)
+        : MapEfficiency.downsampleLatLng(
+            widget.route.map(_latLng).toList(growable: false),
+          );
     if (points.length < 2) return {};
     return {
       Polyline(
@@ -886,6 +925,8 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
     }
     if ((oldWidget.route.isEmpty && widget.route.isNotEmpty) ||
         (oldWidget.route != widget.route)) {
+      _snappedRoute = null;
+      unawaited(_snapRouteIfNeeded());
       _fitBounds();
     }
     if (oldWidget.liveOfficers != widget.liveOfficers && widget.liveOfficers.isNotEmpty) {
@@ -903,12 +944,11 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
                   // Ignore tiny GPS jitter so we don't thrash reverse-geocode / camera.
                   distanceBetween(oldWidget.current!, widget.current!) > 18;
       if (moved) {
-        // Drop stale address immediately so the bubble never keeps office text.
-        _resolvedCurrentAddress = null;
+        // Keep previous label until the new reverse-geocode finishes to avoid
+        // flickering "Resolving address…" on every GPS update.
         _fitBounds();
-        _resolveCurrentAddress();
-        _updateYouAreHereBubblePosition();
-        if (mounted) setState(() {});
+        unawaited(_resolveCurrentAddress());
+        unawaited(_updateYouAreHereBubblePosition());
       }
       _showCurrentMarker();
     }

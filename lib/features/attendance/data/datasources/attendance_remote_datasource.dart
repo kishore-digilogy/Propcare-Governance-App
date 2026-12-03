@@ -7,15 +7,116 @@ import '../../../../core/network/dio_client.dart';
 import '../models/attendance_site_model.dart';
 import '../models/site_activity_model.dart';
 
+/// Thrown when check-in conflicts (HTTP 409) — caller should sync via GET /active.
+class AttendanceConflictException implements Exception {
+  final String message;
+  const AttendanceConflictException(this.message);
+  @override
+  String toString() => message;
+}
+
+/// Thrown when a ping is too soon (HTTP 429).
+class AttendanceRateLimitedException implements Exception {
+  final String message;
+  const AttendanceRateLimitedException(this.message);
+  @override
+  String toString() => message;
+}
+
+/// Linkable GOVERNANCE site-visit from check-in / visits APIs.
+class LinkableVisit {
+  final String id;
+  final String title;
+  final String role;
+  final String kind;
+  final String status;
+  final bool physical;
+  final String? dueDate;
+  final String statusBucket;
+  final String? siteId;
+  final String? siteName;
+
+  const LinkableVisit({
+    required this.id,
+    required this.title,
+    this.role = '',
+    this.kind = 'GOVERNANCE',
+    this.status = 'OPEN',
+    this.physical = true,
+    this.dueDate,
+    this.statusBucket = 'pending',
+    this.siteId,
+    this.siteName,
+  });
+
+  factory LinkableVisit.fromJson(Map<String, dynamic> json) {
+    return LinkableVisit(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? 'Visit',
+      role: json['role']?.toString() ?? '',
+      kind: json['kind']?.toString() ?? 'GOVERNANCE',
+      status: json['status']?.toString() ?? 'OPEN',
+      physical: json['physical'] != false,
+      dueDate: json['dueDate']?.toString(),
+      statusBucket: json['statusBucket']?.toString() ?? 'pending',
+      siteId: json['siteId']?.toString(),
+      siteName: json['siteName']?.toString(),
+    );
+  }
+}
+
 /// Result of site-based attendance check-in / check-out.
 class AttendanceDutyResult {
   final String? sessionId;
   final String? siteId;
+  final String? siteName;
+  final String? activityId;
+  final bool trackingActive;
+  final int recommendedPingSeconds;
+  final int minPingIntervalSeconds;
+  final List<LinkableVisit> linkableVisits;
   final Map<String, dynamic> raw;
 
   const AttendanceDutyResult({
     this.sessionId,
     this.siteId,
+    this.siteName,
+    this.activityId,
+    this.trackingActive = false,
+    this.recommendedPingSeconds = 270,
+    this.minPingIntervalSeconds = 180,
+    this.linkableVisits = const [],
+    this.raw = const {},
+  });
+}
+
+/// Normalized GET /attendance/active payload.
+class ActiveAttendanceResult {
+  final bool active;
+  final String? sessionId;
+  final String? siteId;
+  final String? siteName;
+  final String? activityId;
+  final bool trackingActive;
+  final String? checkInAt;
+  final int recommendedPingSeconds;
+  final int minPingIntervalSeconds;
+  final List<LinkableVisit> linkableVisits;
+  final Map<String, dynamic>? session;
+  final Map<String, dynamic> raw;
+
+  const ActiveAttendanceResult({
+    required this.active,
+    this.sessionId,
+    this.siteId,
+    this.siteName,
+    this.activityId,
+    this.trackingActive = false,
+    this.checkInAt,
+    this.recommendedPingSeconds = 270,
+    this.minPingIntervalSeconds = 180,
+    this.linkableVisits = const [],
+    this.session,
     this.raw = const {},
   });
 }
@@ -37,17 +138,28 @@ abstract class AttendanceRemoteDataSource {
     int? batteryPercent,
   });
 
-  /// POST /attendance/checkin — `{ geo, siteId? }` (siteId optional UUID).
+  /// POST /attendance/checkin — `{ geo, device, gpsEnabled, activityId?, odometer* }`.
   Future<AttendanceDutyResult> dutyCheckIn({
     String? siteId,
+    String? activityId,
     required double latitude,
     required double longitude,
     required double accuracy,
     required String capturedAt,
     int? batteryPercent,
+    bool? batteryCharging,
+    bool gpsEnabled = true,
+    Map<String, dynamic>? device,
+    String? odometerUploadId,
+    double? odometerReading,
+    bool? mockLocation,
+    String? locationPermission,
+    double? altitude,
+    double? speed,
+    double? heading,
   });
 
-  /// POST /attendance/checkout — `{ geo }` only.
+  /// POST /attendance/checkout — `{ geo, device?, gpsEnabled?, odometer* }`.
   Future<AttendanceDutyResult> dutyCheckOut({
     String? siteId,
     String? sessionId,
@@ -56,6 +168,16 @@ abstract class AttendanceRemoteDataSource {
     required double accuracy,
     required String capturedAt,
     int? batteryPercent,
+    bool? batteryCharging,
+    bool gpsEnabled = true,
+    Map<String, dynamic>? device,
+    String? odometerUploadId,
+    double? odometerReading,
+    bool? mockLocation,
+    String? locationPermission,
+    double? altitude,
+    double? speed,
+    double? heading,
   });
 
   /// POST /attendance/pings — `{ geo }` only.
@@ -66,13 +188,37 @@ abstract class AttendanceRemoteDataSource {
     required double accuracy,
     required String capturedAt,
     int? batteryPercent,
+    bool? batteryCharging,
   });
 
-  /// GET /attendance/active — current open daily-duty session(s).
+  /// GET /attendance/active — current open daily-duty session.
   Future<Map<String, dynamic>> getActiveAttendance();
+
+  /// Typed wrapper around [getActiveAttendance].
+  Future<ActiveAttendanceResult> getActiveAttendanceResult();
+
+  /// GET /attendance/visits — linkable site visits.
+  Future<List<LinkableVisit>> getLinkableVisits({String? siteId, String? date});
+
+  /// PATCH /attendance/active/activity — link or clear visit on open session.
+  Future<AttendanceDutyResult> linkActiveActivity(String? activityId);
+
+  /// GET /attendance/mine — optional `date` / `active`.
+  Future<Map<String, dynamic>> getMineSessions({String? date, bool? active});
+
+  /// GET /attendance/live — team/own sessions by user.
+  Future<Map<String, dynamic>> getLiveAttendance({
+    bool active = true,
+    String? date,
+    int? limit,
+    int? offset,
+  });
 
   /// GET /attendance/mine/trail — optional `?date=yyyy-MM-dd`.
   Future<Map<String, dynamic>> getMineTrail({String? date});
+
+  /// GET /attendance/:sessionId/trail — admin/team session trail.
+  Future<Map<String, dynamic>> getSessionTrail(String sessionId);
 }
 
 class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
@@ -267,12 +413,36 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     }
   }
 
+  void _logRequestId(dynamic data) {
+    if (data is Map && data['requestId'] != null) {
+      developer.log(
+        'Attendance requestId=${data['requestId']}',
+        name: 'Attendance',
+      );
+    }
+  }
+
+  String _errorMessage(dynamic respData, String fallback) {
+    if (respData is Map) {
+      _logRequestId(respData);
+      if (respData['error'] != null) return respData['error'].toString();
+      if (respData['message'] != null) return respData['message'].toString();
+    }
+    return fallback;
+  }
+
   Map<String, dynamic> _geoPayload({
     required double latitude,
     required double longitude,
     required double accuracy,
     required String capturedAt,
     int? batteryPercent,
+    bool? batteryCharging,
+    bool? mockLocation,
+    String? locationPermission,
+    double? altitude,
+    double? speed,
+    double? heading,
   }) {
     final at = capturedAt.trim().isNotEmpty
         ? capturedAt
@@ -283,7 +453,32 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       'accuracy': accuracy,
       'capturedAt': at,
       if (batteryPercent != null) 'batteryPercent': batteryPercent,
+      if (batteryCharging != null) 'batteryCharging': batteryCharging,
+      if (mockLocation != null) 'mockLocation': mockLocation,
+      if (locationPermission != null && locationPermission.isNotEmpty)
+        'locationPermission': locationPermission,
+      if (altitude != null) 'altitude': altitude,
+      if (speed != null) 'speed': speed,
+      if (heading != null) 'heading': heading,
     };
+  }
+
+  List<LinkableVisit> _parseLinkableVisits(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => LinkableVisit.fromJson(Map<String, dynamic>.from(m)))
+        .where((v) => v.id.isNotEmpty)
+        .toList();
+  }
+
+  int _pingSeconds(Map<String, dynamic> map, String key, int fallback) {
+    final tracking = map['tracking'] is Map
+        ? Map<String, dynamic>.from(map['tracking'] as Map)
+        : null;
+    final v = map[key] ?? tracking?[key];
+    if (v is num) return v.toInt();
+    return int.tryParse(v?.toString() ?? '') ?? fallback;
   }
 
   AttendanceDutyResult _parseDutyResult(
@@ -308,31 +503,152 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     final siteId = nested['siteId']?.toString() ??
         map['siteId']?.toString() ??
         fallbackSiteId;
+    final siteName =
+        nested['siteName']?.toString() ?? map['siteName']?.toString();
+    final activityId =
+        nested['activityId']?.toString() ?? map['activityId']?.toString();
+    final tracking = map['tracking'] is Map
+        ? Map<String, dynamic>.from(map['tracking'] as Map)
+        : null;
+    final trackingActive = map['trackingActive'] == true ||
+        tracking?['active'] == true;
     return AttendanceDutyResult(
       sessionId: (sessionId != null && sessionId.isNotEmpty) ? sessionId : null,
       siteId: (siteId != null && siteId.isNotEmpty) ? siteId : null,
+      siteName: (siteName != null && siteName.isNotEmpty) ? siteName : null,
+      activityId:
+          (activityId != null && activityId.isNotEmpty && activityId != 'null')
+              ? activityId
+              : null,
+      trackingActive: trackingActive,
+      recommendedPingSeconds: _pingSeconds(map, 'recommendedPingSeconds', 270),
+      minPingIntervalSeconds: _pingSeconds(map, 'minPingIntervalSeconds', 180),
+      linkableVisits: _parseLinkableVisits(
+        map['linkableVisits'] ?? nested['linkableVisits'],
+      ),
       raw: map,
+    );
+  }
+
+  ActiveAttendanceResult _parseActiveResult(Map<String, dynamic> normalized) {
+    final explicitActive = normalized['active'];
+    Map<String, dynamic>? session;
+    if (normalized['session'] is Map) {
+      session = Map<String, dynamic>.from(normalized['session'] as Map);
+    }
+
+    Map<String, dynamic>? firstItem;
+    final items = normalized['items'];
+    if (items is List && items.isNotEmpty && items.first is Map) {
+      firstItem = Map<String, dynamic>.from(items.first as Map);
+    }
+
+    final source = session ?? firstItem ?? normalized;
+    final sessionId = source['sessionId']?.toString() ??
+        normalized['sessionId']?.toString();
+    final checkOutAt = source['checkOutAt']?.toString();
+    final checkInAt = source['checkInAt']?.toString() ??
+        normalized['checkInAt']?.toString();
+    final tracking = source['tracking'] is Map
+        ? Map<String, dynamic>.from(source['tracking'] as Map)
+        : null;
+    final trackingActive = source['trackingActive'] == true ||
+        normalized['trackingActive'] == true ||
+        tracking?['active'] == true;
+
+    bool active;
+    if (explicitActive is bool) {
+      active = explicitActive;
+    } else {
+      active = sessionId != null &&
+          sessionId.isNotEmpty &&
+          (checkOutAt == null || checkOutAt.isEmpty) &&
+          (trackingActive || checkInAt != null);
+    }
+
+    if (!active && session == null && firstItem == null) {
+      return ActiveAttendanceResult(
+        active: false,
+        recommendedPingSeconds:
+            _pingSeconds(normalized, 'recommendedPingSeconds', 270),
+        minPingIntervalSeconds:
+            _pingSeconds(normalized, 'minPingIntervalSeconds', 180),
+        linkableVisits: _parseLinkableVisits(normalized['linkableVisits']),
+        raw: normalized,
+      );
+    }
+
+    final siteId =
+        source['siteId']?.toString() ?? normalized['siteId']?.toString();
+    final siteName =
+        source['siteName']?.toString() ?? normalized['siteName']?.toString();
+    final activityId =
+        source['activityId']?.toString() ?? normalized['activityId']?.toString();
+
+    return ActiveAttendanceResult(
+      active: active,
+      sessionId: (sessionId != null && sessionId.isNotEmpty) ? sessionId : null,
+      siteId: (siteId != null && siteId.isNotEmpty) ? siteId : null,
+      siteName: (siteName != null && siteName.isNotEmpty) ? siteName : null,
+      activityId:
+          (activityId != null && activityId.isNotEmpty && activityId != 'null')
+              ? activityId
+              : null,
+      trackingActive: trackingActive,
+      checkInAt: checkInAt,
+      recommendedPingSeconds:
+          _pingSeconds(source, 'recommendedPingSeconds', 270),
+      minPingIntervalSeconds:
+          _pingSeconds(source, 'minPingIntervalSeconds', 180),
+      linkableVisits: _parseLinkableVisits(
+        normalized['linkableVisits'] ?? source['linkableVisits'],
+      ),
+      session: source,
+      raw: normalized,
     );
   }
 
   @override
   Future<AttendanceDutyResult> dutyCheckIn({
     String? siteId,
+    String? activityId,
     required double latitude,
     required double longitude,
     required double accuracy,
     required String capturedAt,
     int? batteryPercent,
+    bool? batteryCharging,
+    bool gpsEnabled = true,
+    Map<String, dynamic>? device,
+    String? odometerUploadId,
+    double? odometerReading,
+    bool? mockLocation,
+    String? locationPermission,
+    double? altitude,
+    double? speed,
+    double? heading,
   }) async {
     const path = '/attendance/checkin';
     final payload = <String, dynamic>{
-      if (siteId != null && siteId.isNotEmpty) 'siteId': siteId,
+      // Site is resolved by activityId / nearest LIVE site — do not invent siteId.
+      if (activityId != null && activityId.isNotEmpty) 'activityId': activityId,
+      'gpsEnabled': gpsEnabled,
+      if (device != null && device.isNotEmpty) 'device': device,
+      if (odometerUploadId != null && odometerUploadId.isNotEmpty)
+        'odometerUploadId': odometerUploadId,
+      if (odometerReading != null) 'odometerReading': odometerReading,
       'geo': _geoPayload(
         latitude: latitude,
         longitude: longitude,
         accuracy: accuracy,
         capturedAt: capturedAt,
         batteryPercent: batteryPercent,
+        batteryCharging: batteryCharging,
+        mockLocation: mockLocation,
+        locationPermission: locationPermission,
+        altitude: altitude,
+        speed: speed,
+        heading: heading,
       ),
     };
 
@@ -353,22 +669,29 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         ),
       );
 
-      if (response.statusCode == 409 ||
-          (response.data is Map && (response.data as Map)['error'] != null)) {
-        final errorMsg = (response.data as Map)['error']?.toString() ??
-            'Already checked in';
-        throw Exception(errorMsg);
+      _logRequestId(response.data);
+
+      if (response.statusCode == 409) {
+        final errorMsg = response.data is Map
+            ? (response.data as Map)['error']?.toString() ?? 'Already checked in'
+            : 'Already checked in';
+        throw AttendanceConflictException(errorMsg);
+      }
+
+      if (response.data is Map && (response.data as Map)['error'] != null) {
+        throw Exception((response.data as Map)['error'].toString());
       }
 
       return _parseDutyResult(response.data, fallbackSiteId: siteId);
+    } on AttendanceConflictException {
+      rethrow;
     } on DioException catch (e) {
-      final respData = e.response?.data;
-      final msg = respData is Map && respData['error'] != null
-          ? respData['error'].toString()
-          : (respData is Map && respData['message'] != null
-              ? respData['message'].toString()
-              : (e.message ?? 'Failed to check in'));
-      throw Exception(msg);
+      if (e.response?.statusCode == 409) {
+        throw AttendanceConflictException(
+          _errorMessage(e.response?.data, 'Already checked in'),
+        );
+      }
+      throw Exception(_errorMessage(e.response?.data, e.message ?? 'Failed to check in'));
     }
   }
 
@@ -381,16 +704,36 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     required double accuracy,
     required String capturedAt,
     int? batteryPercent,
+    bool? batteryCharging,
+    bool gpsEnabled = true,
+    Map<String, dynamic>? device,
+    String? odometerUploadId,
+    double? odometerReading,
+    bool? mockLocation,
+    String? locationPermission,
+    double? altitude,
+    double? speed,
+    double? heading,
   }) async {
     const path = '/attendance/checkout';
-    // New API: checkout body is `{ geo }` only (session resolved server-side).
     final payload = <String, dynamic>{
+      'gpsEnabled': gpsEnabled,
+      if (device != null && device.isNotEmpty) 'device': device,
+      if (odometerUploadId != null && odometerUploadId.isNotEmpty)
+        'odometerUploadId': odometerUploadId,
+      if (odometerReading != null) 'odometerReading': odometerReading,
       'geo': _geoPayload(
         latitude: latitude,
         longitude: longitude,
         accuracy: accuracy,
         capturedAt: capturedAt,
         batteryPercent: batteryPercent,
+        batteryCharging: batteryCharging,
+        mockLocation: mockLocation,
+        locationPermission: locationPermission,
+        altitude: altitude,
+        speed: speed,
+        heading: heading,
       ),
     };
 
@@ -407,15 +750,12 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
           headers: const {'Content-Type': 'application/json'},
         ),
       );
+      _logRequestId(response.data);
       return _parseDutyResult(response.data, fallbackSiteId: siteId);
     } on DioException catch (e) {
-      final respData = e.response?.data;
-      final msg = respData is Map && respData['error'] != null
-          ? respData['error'].toString()
-          : (respData is Map && respData['message'] != null
-              ? respData['message'].toString()
-              : (e.message ?? 'Failed to check out'));
-      throw Exception(msg);
+      throw Exception(
+        _errorMessage(e.response?.data, e.message ?? 'Failed to check out'),
+      );
     }
   }
 
@@ -427,9 +767,9 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     required double accuracy,
     required String capturedAt,
     int? batteryPercent,
+    bool? batteryCharging,
   }) async {
     const path = '/attendance/pings';
-    // New API: pings body is `{ geo }` only.
     final payload = <String, dynamic>{
       'geo': _geoPayload(
         latitude: latitude,
@@ -437,16 +777,28 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         accuracy: accuracy,
         capturedAt: capturedAt,
         batteryPercent: batteryPercent,
+        batteryCharging: batteryCharging,
       ),
     };
 
-    await _dio.post(
-      path,
-      data: payload,
-      options: Options(
-        headers: const {'Content-Type': 'application/json'},
-      ),
-    );
+    try {
+      await _dio.post(
+        path,
+        data: payload,
+        options: Options(
+          headers: const {'Content-Type': 'application/json'},
+        ),
+      );
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 429) {
+        throw AttendanceRateLimitedException(
+          _errorMessage(e.response?.data, 'Ping too soon'),
+        );
+      }
+      throw Exception(
+        _errorMessage(e.response?.data, e.message ?? 'Failed to send ping'),
+      );
+    }
   }
 
   @override
@@ -466,15 +818,174 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
           },
         ),
       );
+      _logRequestId(response.data);
       return _normalizeAttendancePayload(response.data);
     } on DioException catch (e) {
-      final respData = e.response?.data;
-      final msg = respData is Map && respData['error'] != null
-          ? respData['error'].toString()
-          : (respData is Map && respData['message'] != null
-              ? respData['message'].toString()
-              : (e.message ?? 'Failed to load active attendance'));
-      throw Exception(msg);
+      throw Exception(
+        _errorMessage(
+          e.response?.data,
+          e.message ?? 'Failed to load active attendance',
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<ActiveAttendanceResult> getActiveAttendanceResult() async {
+    final normalized = await getActiveAttendance();
+    return _parseActiveResult(normalized);
+  }
+
+  @override
+  Future<List<LinkableVisit>> getLinkableVisits({
+    String? siteId,
+    String? date,
+  }) async {
+    const path = '/attendance/visits';
+    final query = <String, dynamic>{};
+    if (siteId != null && siteId.isNotEmpty) query['siteId'] = siteId;
+    if (date != null && date.isNotEmpty) query['date'] = date;
+
+    developer.log(
+      '🌐 Linkable Visits → ${_dio.options.baseUrl}$path',
+      name: 'Attendance',
+    );
+
+    try {
+      final response = await _dio.get(
+        path,
+        queryParameters: query.isEmpty ? null : query,
+        options: Options(
+          headers: const {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache',
+          },
+        ),
+      );
+      _logRequestId(response.data);
+      if (response.data is Map) {
+        final map = Map<String, dynamic>.from(response.data as Map);
+        return _parseLinkableVisits(map['items'] ?? map['linkableVisits']);
+      }
+      if (response.data is List) {
+        return _parseLinkableVisits(response.data);
+      }
+      return const [];
+    } on DioException catch (e) {
+      throw Exception(
+        _errorMessage(e.response?.data, e.message ?? 'Failed to load visits'),
+      );
+    }
+  }
+
+  @override
+  Future<AttendanceDutyResult> linkActiveActivity(String? activityId) async {
+    const path = '/attendance/active/activity';
+    final payload = <String, dynamic>{'activityId': activityId};
+
+    developer.log(
+      '🌐 Link Active Activity → ${_dio.options.baseUrl}$path payload: $payload',
+      name: 'Attendance',
+    );
+
+    try {
+      final response = await _dio.patch(
+        path,
+        data: payload,
+        options: Options(
+          headers: const {'Content-Type': 'application/json'},
+        ),
+      );
+      _logRequestId(response.data);
+      return _parseDutyResult(response.data);
+    } on DioException catch (e) {
+      throw Exception(
+        _errorMessage(
+          e.response?.data,
+          e.message ?? 'Failed to link visit',
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> getMineSessions({
+    String? date,
+    bool? active,
+  }) async {
+    const path = '/attendance/mine';
+    final query = <String, dynamic>{};
+    if (date != null && date.isNotEmpty) query['date'] = date;
+    if (active != null) query['active'] = active;
+
+    developer.log(
+      '🌐 Mine Sessions → ${_dio.options.baseUrl}$path',
+      name: 'Attendance',
+    );
+
+    try {
+      final response = await _dio.get(
+        path,
+        queryParameters: query.isEmpty ? null : query,
+        options: Options(
+          headers: const {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache',
+          },
+        ),
+      );
+      _logRequestId(response.data);
+      return _normalizeAttendancePayload(response.data);
+    } on DioException catch (e) {
+      throw Exception(
+        _errorMessage(
+          e.response?.data,
+          e.message ?? 'Failed to load attendance sessions',
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> getLiveAttendance({
+    bool active = true,
+    String? date,
+    int? limit,
+    int? offset,
+  }) async {
+    const path = '/attendance/live';
+    final query = <String, dynamic>{
+      'active': active,
+      if (!active && date != null && date.isNotEmpty) 'date': date,
+      if (limit != null) 'limit': limit,
+      if (offset != null) 'offset': offset,
+    };
+
+    developer.log(
+      '🌐 Live Attendance → ${_dio.options.baseUrl}$path active=$active',
+      name: 'Attendance',
+    );
+
+    try {
+      final response = await _dio.get(
+        path,
+        queryParameters: query,
+        options: Options(
+          headers: const {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache',
+          },
+        ),
+      );
+      _logRequestId(response.data);
+      return _normalizeAttendancePayload(response.data);
+    } on DioException catch (e) {
+      throw Exception(
+        _errorMessage(
+          e.response?.data,
+          e.message ?? 'Failed to load live attendance',
+        ),
+      );
     }
   }
 
@@ -501,15 +1012,45 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
           },
         ),
       );
+      _logRequestId(response.data);
       return _normalizeAttendancePayload(response.data);
     } on DioException catch (e) {
-      final respData = e.response?.data;
-      final msg = respData is Map && respData['error'] != null
-          ? respData['error'].toString()
-          : (respData is Map && respData['message'] != null
-              ? respData['message'].toString()
-              : (e.message ?? 'Failed to load attendance trail'));
-      throw Exception(msg);
+      throw Exception(
+        _errorMessage(
+          e.response?.data,
+          e.message ?? 'Failed to load attendance trail',
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> getSessionTrail(String sessionId) async {
+    final path = '/attendance/$sessionId/trail';
+    developer.log(
+      '🌐 Session Trail → ${_dio.options.baseUrl}$path',
+      name: 'Attendance',
+    );
+
+    try {
+      final response = await _dio.get(
+        path,
+        options: Options(
+          headers: const {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache',
+          },
+        ),
+      );
+      _logRequestId(response.data);
+      return _normalizeAttendancePayload(response.data);
+    } on DioException catch (e) {
+      throw Exception(
+        _errorMessage(
+          e.response?.data,
+          e.message ?? 'Failed to load session trail',
+        ),
+      );
     }
   }
 
@@ -535,8 +1076,28 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     }
     final map = Map<String, dynamic>.from(data);
 
+    // Canonical active=false response.
+    if (map['active'] == false) {
+      map['items'] = <dynamic>[];
+      map['total'] = 0;
+      map['session'] = null;
+      return map;
+    }
+
     if (map['sessions'] is List && map['items'] is! List) {
       map['items'] = map['sessions'];
+    }
+
+    // Canonical active=true flat session on the root object.
+    if (map['active'] == true &&
+        map['sessionId'] != null &&
+        map['items'] is! List) {
+      return {
+        ...map,
+        'items': [map],
+        'total': 1,
+        'session': map,
+      };
     }
 
     final looksLikeSession = map['sessionId'] != null ||

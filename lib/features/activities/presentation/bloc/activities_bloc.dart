@@ -673,10 +673,14 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
 
         final latest = state;
         if (latest is ActivitiesLoaded) {
+          final isEmailOnly =
+              currentState.selectedActivityDetail!.activity.isEmailOnlyActivity;
           emit(latest.copyWith(
             selectedActivityDetail: () => updatedDetail,
             isSendingMom: false,
-            actionSuccessMessage: () => 'MOM and Email sent successfully',
+            actionSuccessMessage: () => isEmailOnly
+                ? 'Email sent successfully'
+                : 'MOM and Email sent successfully',
           ));
         }
       } catch (e) {

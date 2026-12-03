@@ -1452,6 +1452,7 @@ class AppController extends ChangeNotifier {
     final cached = GeoAddressService.instance.getCached(
       pt.latitude,
       pt.longitude,
+      skipKnownPlaces: true,
     );
     if (cached != null) {
       if (currentAddress != cached) {
@@ -1460,7 +1461,9 @@ class AppController extends ChangeNotifier {
       }
       return;
     }
-    GeoAddressService.instance.resolve(pt.latitude, pt.longitude).then((addr) {
+    GeoAddressService.instance
+        .resolve(pt.latitude, pt.longitude, liveGps: true)
+        .then((addr) {
       if (addr != null && addr != currentAddress && !_disposed) {
         currentAddress = addr;
         _safeNotify();

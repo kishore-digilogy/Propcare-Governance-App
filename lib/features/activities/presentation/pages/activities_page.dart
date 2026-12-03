@@ -6,8 +6,9 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/models/meta_model.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/storage/hive_storage.dart';
+import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/custom_dropdown_button2.dart';
-import '../../../../core/widgets/app_shimmer.dart';
+import '../../../../core/widgets/connected_nodes_loader.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../../data/datasources/activities_remote_datasource.dart';
@@ -43,6 +44,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   bool _isRoleChipsExpanded = false;
   /// True when opened from dashboard with a status — hides the 4 count cards.
   late bool _fromDashboardStatus;
+  NestedBackController? _shellBackController;
 
   @override
   void initState() {
@@ -73,9 +75,45 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextController = ShellBackScope.maybeOf(
+      context,
+    )?.controllerFor(isTeam: widget.isTeam);
+    if (_shellBackController != nextController) {
+      if (_shellBackController?.handleBack == _handleNestedBack) {
+        _shellBackController?.handleBack = null;
+      }
+      _shellBackController = nextController;
+    }
+    _shellBackController?.handleBack = _handleNestedBack;
+  }
+
+  bool _handleNestedBack() {
+    final cur = _bloc.state;
+    if (cur is! ActivitiesLoaded) return false;
+    if (cur.selectedActivityDetail != null || cur.isLoadingActivity) {
+      _bloc.add(const CloseActivityDetail());
+      return true;
+    }
+    if (cur.selectedSite != null) {
+      _bloc.add(const CloseSiteActivitiesDetail());
+      return true;
+    }
+    return false;
+  }
+
+  @override
   void didUpdateWidget(covariant ActivitiesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.isTeam != widget.isTeam) {
+      if (_shellBackController?.handleBack == _handleNestedBack) {
+        _shellBackController?.handleBack = null;
+      }
+      _shellBackController = ShellBackScope.maybeOf(
+        context,
+      )?.controllerFor(isTeam: widget.isTeam);
+      _shellBackController?.handleBack = _handleNestedBack;
       _bloc.add(LoadActivities(
         view: widget.isTeam ? 'below' : 'mine',
       ));
@@ -84,6 +122,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
   @override
   void dispose() {
+    if (_shellBackController?.handleBack == _handleNestedBack) {
+      _shellBackController?.handleBack = null;
+    }
     _searchController.dispose();
     if (_ownsBloc) {
       _bloc.close();
@@ -93,32 +134,32 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider.value(
-      value: _bloc,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF8FAFC),
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: BlocConsumer<ActivitiesBloc, ActivitiesState>(
-          listener: (context, state) {
-            if (state is ActivitiesLoaded) {
-              if (state.actionSuccessMessage != null) {
-                AppSnackBar.success(
-                  context,
-                  message: state.actionSuccessMessage!,
-                );
-              } else if (state.actionErrorMessage != null) {
-                AppSnackBar.error(
-                  context,
-                  message: state.actionErrorMessage!,
-                );
+    final scaffold = Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: BlocConsumer<ActivitiesBloc, ActivitiesState>(
+            listener: (context, state) {
+              if (state is ActivitiesLoaded) {
+                if (state.actionSuccessMessage != null) {
+                  AppSnackBar.success(
+                    context,
+                    message: state.actionSuccessMessage!,
+                  );
+                } else if (state.actionErrorMessage != null) {
+                  AppSnackBar.error(
+                    context,
+                    message: state.actionErrorMessage!,
+                  );
+                }
               }
-            }
-          },
-          builder: (context, state) {
-            if (state is ActivitiesLoading) {
-              return const ShimmerListLoading();
+            },
+            builder: (context, state) {
+            if (state is ActivitiesLoading || state is ActivitiesInitial) {
+              return const ConnectedNodesLoader(
+                message: 'Connecting your workspace...',
+              );
             }
 
             if (state is ActivitiesError) {
@@ -138,8 +179,8 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
               // 1. If an individual activity is selected for detail/execution
               if (state.selectedActivityDetail != null || state.isLoadingActivity) {
                 if (state.isLoadingActivity) {
-                  return const Center(
-                    child: CircularProgressIndicator(color: AppColors.primary),
+                  return const ConnectedNodesLoader(
+                    message: 'Connecting your workspace...',
                   );
                 }
                 return ActivityExecutionView(
@@ -238,6 +279,34 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         ),
           ),
         ),
+      );
+
+    // Inside AppShell, AppShell owns the single PopScope and delegates to _shellBackController.
+    if (_shellBackController != null) {
+      return BlocProvider.value(value: _bloc, child: scaffold);
+    }
+
+    // Standalone pushed route handles nested sub-view system back directly.
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocSelector<ActivitiesBloc, ActivitiesState, bool>(
+        bloc: _bloc,
+        selector: (state) {
+          if (state is! ActivitiesLoaded) return false;
+          return state.selectedActivityDetail != null ||
+              state.isLoadingActivity ||
+              state.selectedSite != null;
+        },
+        builder: (context, hasOpenDetail) {
+          return PopScope(
+            canPop: !hasOpenDetail,
+            onPopInvokedWithResult: (didPop, _) {
+              if (didPop || !hasOpenDetail) return;
+              _handleNestedBack();
+            },
+            child: scaffold,
+          );
+        },
       ),
     );
   }
@@ -250,14 +319,14 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             ? state.response.myRoleLabel
             : 'CRRM / Super Admin');
     final subtitle = '$roleLabel · Governance Activities';
-    final canPop = Navigator.of(context).canPop();
+    final canPop = SafeNav.canPopRoute(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (canPop) ...[
           InkWell(
-            onTap: () => Navigator.of(context).pop(),
+            onTap: () => SafeNav.popIfCurrent(context),
             borderRadius: BorderRadius.circular(8),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

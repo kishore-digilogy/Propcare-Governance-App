@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:propcare_governance/features/dashboard/presentation/pages/app_shell.dart';
 import 'package:propcare_governance/core/models/meta_model.dart';
 import 'package:propcare_governance/core/services/location_service.dart';
 import 'package:propcare_governance/core/services/meta_service.dart';
@@ -68,10 +70,15 @@ const sampleActivityDetail = ActivityDetailModel(
 class MockActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
   final ActivitiesBySiteResponseModel bySiteResponse;
   final SiteActivitiesResponseModel siteActivitiesResponse;
+  final ActivityDetailModel? overrideDetail;
+  int completeCallCount = 0;
+  int momCallCount = 0;
+  List<dynamic>? lastCompleteAnswers;
 
   MockActivitiesRemoteDataSource({
     required this.bySiteResponse,
     required this.siteActivitiesResponse,
+    this.overrideDetail,
   });
 
   @override
@@ -124,7 +131,7 @@ class MockActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
 
   @override
   Future<ActivityDetailModel> getActivityDetail(String activityId) async {
-    return sampleActivityDetail;
+    return overrideDetail ?? sampleActivityDetail;
   }
 
   @override
@@ -137,7 +144,10 @@ class MockActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     List<dynamic>? findings,
     LocationResult? geo,
   }) async {
-    return sampleActivityDetail.activity.copyWith(
+    completeCallCount++;
+    lastCompleteAnswers = answers;
+    final base = (overrideDetail ?? sampleActivityDetail).activity;
+    return base.copyWith(
       status: 'COMPLETED',
       statusLabel: 'MOM Pending',
       visitDate: visitDate,
@@ -153,6 +163,7 @@ class MockActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     required double longitude,
     required double accuracy,
     required String capturedAt,
+    int? batteryPercent,
   }) async => true;
 
   @override
@@ -169,6 +180,8 @@ class MockActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     bool activeOnly = true,
     String? siteId,
     int? limit,
+    int? offset,
+    String? date,
   }) async => [];
 
   @override
@@ -176,6 +189,8 @@ class MockActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     bool activeOnly = false,
     String? siteId,
     int? limit,
+    int? offset,
+    String? date,
   }) async => {};
 
   @override
@@ -183,9 +198,11 @@ class MockActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     required String activityId,
     required Map<String, dynamic> payload,
   }) async {
+    momCallCount++;
     final curMom = Map<String, dynamic>.from(payload);
     curMom['sentAt'] = DateTime.now().toIso8601String();
-    return sampleActivityDetail.activity.copyWith(
+    final base = (overrideDetail ?? sampleActivityDetail).activity;
+    return base.copyWith(
       status: 'COMPLETED',
       statusLabel: 'Completed',
       mom: curMom,
@@ -212,11 +229,16 @@ class DelayActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
   final ActivitiesBySiteResponseModel bySiteResponse;
   final SiteActivitiesResponseModel siteActivitiesResponse;
   final Future<SiteActivitiesResponseModel> Function()? onGetActivities;
+  final ActivityDetailModel? overrideDetail;
+  int completeCallCount = 0;
+  int momCallCount = 0;
+  List<dynamic>? lastCompleteAnswers;
 
   DelayActivitiesRemoteDataSource({
     required this.bySiteResponse,
     required this.siteActivitiesResponse,
     this.onGetActivities,
+    this.overrideDetail,
   });
 
   @override
@@ -263,7 +285,7 @@ class DelayActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
 
   @override
   Future<ActivityDetailModel> getActivityDetail(String activityId) async {
-    return sampleActivityDetail;
+    return overrideDetail ?? sampleActivityDetail;
   }
 
   @override
@@ -276,7 +298,10 @@ class DelayActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     List<dynamic>? findings,
     LocationResult? geo,
   }) async {
-    return sampleActivityDetail.activity.copyWith(
+    completeCallCount++;
+    lastCompleteAnswers = answers;
+    final base = (overrideDetail ?? sampleActivityDetail).activity;
+    return base.copyWith(
       status: 'COMPLETED',
       statusLabel: 'MOM Pending',
       visitDate: visitDate,
@@ -292,6 +317,7 @@ class DelayActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     required double longitude,
     required double accuracy,
     required String capturedAt,
+    int? batteryPercent,
   }) async => true;
 
   @override
@@ -308,6 +334,8 @@ class DelayActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     bool activeOnly = true,
     String? siteId,
     int? limit,
+    int? offset,
+    String? date,
   }) async => [];
 
   @override
@@ -315,6 +343,8 @@ class DelayActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     bool activeOnly = false,
     String? siteId,
     int? limit,
+    int? offset,
+    String? date,
   }) async => {};
 
   @override
@@ -322,9 +352,11 @@ class DelayActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
     required String activityId,
     required Map<String, dynamic> payload,
   }) async {
+    momCallCount++;
     final curMom = Map<String, dynamic>.from(payload);
     curMom['sentAt'] = DateTime.now().toIso8601String();
-    return sampleActivityDetail.activity.copyWith(
+    final base = (overrideDetail ?? sampleActivityDetail).activity;
+    return base.copyWith(
       status: 'COMPLETED',
       statusLabel: 'Completed',
       mom: curMom,
@@ -811,7 +843,10 @@ void main() {
       // Simulate mobile phone screen dimensions (375x667)
       tester.view.physicalSize = const Size(375, 667);
       tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
       final mockSource = MockActivitiesRemoteDataSource(
         bySiteResponse: sampleBySiteResponse,
@@ -896,46 +931,79 @@ void main() {
       await tester.tap(find.text('CRRM Visit'));
       await tester.pumpAndSettle();
 
-      // ActivityExecutionView should now be visible
+      // ActivityExecutionView should now be visible with small Activity Master button in header
       expect(find.text('Activities > ACT-09006'), findsOneWidget);
       expect(find.textContaining('Visit Details'), findsWidgets);
       expect(find.textContaining('MOM'), findsWidgets);
       expect(find.text('Activity Master'), findsOneWidget);
+      expect(find.text('Execution Flow'), findsNothing);
+
+      // Tapping small Activity Master button shows details & Execution Flow in bottom sheet
+      await tester.tap(find.text('Activity Master'));
+      await tester.pumpAndSettle();
       expect(find.text('Execution Flow'), findsOneWidget);
-
-      // Submit visit
-      expect(find.text('Complete → Send MOM'), findsWidgets);
-      await tester.tap(find.text('Complete → Send MOM').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Complete → Send MOM').last);
+      expect(find.text('See Attendance'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // After visit is completed, auto-advances to Step 2: MOM & Email
+      // Step 1: only Complete button is shown (never Send MOM)
+      expect(find.widgetWithText(ElevatedButton, 'Complete'), findsWidgets);
+      expect(find.text('Complete → Send MOM'), findsNothing);
+      expect(find.widgetWithText(ElevatedButton, 'Send MOM'), findsNothing);
+
+      // Select Client Met explicitly before completing
+      await tester.ensureVisible(find.text('Yes').first);
+      await tester.tap(find.text('Yes').first);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.widgetWithText(ElevatedButton, 'Complete').last,
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Complete').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Complete').last);
+      await tester.pumpAndSettle();
+
+      expect(mockSource.completeCallCount, 1);
+      expect(mockSource.momCallCount, 0);
+
+      // After visit is completed, auto-advances to Step 2: MOM & Email (shows Send MOM, hides Complete)
       expect(find.text('2. MOM & Email'), findsOneWidget);
-      expect(find.text('Send MOM'), findsWidgets);
+      expect(find.widgetWithText(ElevatedButton, 'Send MOM'), findsWidgets);
+      expect(find.widgetWithText(ElevatedButton, 'Complete'), findsNothing);
       expect(find.text('prem@gmail.com'), findsWidgets);
       expect(find.text('POINTS DISCUSSED'), findsOneWidget);
 
-      // Tap on Step 1 in stepper to verify disabled fields & visit completed status
+      // Tap back onto Step 1 in stepper: Send MOM must NOT appear on Step 1
+      await tester.ensureVisible(find.textContaining('Checklist').first);
+      await tester.pumpAndSettle();
       await tester.tap(find.textContaining('Checklist').first);
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Visit Details'), findsWidgets);
       expect(find.byIcon(Icons.check), findsWidgets);
+      expect(find.widgetWithText(ElevatedButton, 'Send MOM'), findsNothing);
 
       // Return to Step 2 MOM and send MOM
-      await tester.tap(find.textContaining('MOM').first);
+      await tester.tap(find.text('MOM & Email'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Send MOM'), findsWidgets);
-      await tester.tap(find.text('Send MOM').first);
+      // Wait for visit-submitted SnackBar to dismiss before tapping sticky bottom bar button
+      await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(ElevatedButton, 'Send MOM'), findsWidgets);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Send MOM').first);
+      await tester.pumpAndSettle();
+      expect(mockSource.momCallCount, 1);
 
       // Automatically transitions to Action Points tab on MOM send, showing Sent badge & Completed metrics
       expect(find.text('Sent'), findsOneWidget);
       expect(find.text('Completed'), findsWidgets);
 
       // Tap Back to return to activities
+      await tester.ensureVisible(find.text('Back'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Back'));
       await tester.pumpAndSettle();
 
@@ -987,7 +1055,8 @@ void main() {
 
       expect(find.text('Activities > ACT-09006'), findsOneWidget);
       expect(find.text('Save Draft'), findsWidgets);
-      expect(find.text('Complete → Send MOM'), findsWidgets);
+      expect(find.widgetWithText(ElevatedButton, 'Complete'), findsWidgets);
+      expect(find.widgetWithText(ElevatedButton, 'Send MOM'), findsNothing);
       expect(caughtDetails, isNull);
 
       // Tapping step 2 without submitting visit details blocks navigation
@@ -995,8 +1064,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Please submit visit details first before proceeding to MOM.'), findsOneWidget);
 
-      // Tapping 'Complete → Send MOM' opens the confirmation dialog
-      await tester.tap(find.text('Complete → Send MOM').first);
+      // Dismiss SnackBar before tapping static bottom bar button
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // Select Client Met explicitly before completing
+      await tester.ensureVisible(find.text('Yes').first);
+      await tester.tap(find.text('Yes').first);
+      await tester.pumpAndSettle();
+
+      // Tapping 'Complete' opens the confirmation dialog
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Complete').first);
       await tester.pumpAndSettle();
 
       expect(find.text('Submit Visit'), findsOneWidget);
@@ -1004,18 +1082,145 @@ void main() {
         find.text('After Submit You Will Move To MOM & Email To Send The Client Communication.'),
         findsOneWidget,
       );
-      expect(find.text('Complete → Send MOM'), findsWidgets);
+      expect(find.widgetWithText(ElevatedButton, 'Complete'), findsWidgets);
 
-      // Tapping Complete -> Send MOM in dialog submits and transitions
-      await tester.tap(find.text('Complete → Send MOM').last);
+      // Tapping Complete in dialog submits complete API only and transitions to Step 2
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Complete').last);
       await tester.pumpAndSettle();
 
       expect(find.text('Submit Visit'), findsNothing);
+      expect(mockSource.completeCallCount, 1);
+      expect(mockSource.momCallCount, 0);
+      expect(find.widgetWithText(ElevatedButton, 'Send MOM'), findsWidgets);
 
       bloc.close();
     });
 
-    testWidgets('ActivityExecutionView tapping See Attendance shows under progress SnackBar', (tester) async {
+    testWidgets('ActivityExecutionView shows Complete button and hits complete API even when checklist is empty', (tester) async {
+      final emptyChecklistDetail = ActivityDetailModel(
+        activity: sampleActivityDetail.activity.copyWith(template: const []),
+        site: sampleActivityDetail.site,
+      );
+      final mockSource = MockActivitiesRemoteDataSource(
+        bySiteResponse: sampleBySiteResponse,
+        siteActivitiesResponse: sampleSiteActivitiesResponse,
+        overrideDetail: emptyChecklistDetail,
+      );
+      final bloc = ActivitiesBloc(remoteDataSource: mockSource);
+      bloc.emit(ActivitiesLoaded(
+        response: sampleBySiteResponse,
+        selectedActivityDetail: emptyChecklistDetail,
+      ));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ActivityExecutionView(
+              activityDetail: emptyChecklistDetail,
+              isSubmittingVisit: false,
+              isSendingMom: false,
+              bloc: bloc,
+              onBack: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('0 Items'), findsOneWidget);
+      expect(find.text('No checklist items configured for this activity.'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, 'Complete'), findsWidgets);
+      expect(find.widgetWithText(ElevatedButton, 'Send MOM'), findsNothing);
+
+      // Select Client Met explicitly before completing
+      await tester.ensureVisible(find.text('Yes').first);
+      await tester.tap(find.text('Yes').first);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.widgetWithText(ElevatedButton, 'Complete').last,
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Complete').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Complete').last);
+      await tester.pumpAndSettle();
+
+      expect(mockSource.completeCallCount, 1);
+      expect(mockSource.momCallCount, 0);
+      expect(mockSource.lastCompleteAnswers, isEmpty);
+
+      bloc.close();
+    });
+
+    testWidgets('Walk Around Checklist paginates 10 by 10 with View All and hides button when all items are shown', (tester) async {
+      final items = List.generate(
+        23,
+        (i) => ActivityTemplateItemModel(
+          key: 'k_$i',
+          title: 'Checklist Item ${i + 1}',
+          sortOrder: i,
+        ),
+      );
+      final longChecklistDetail = ActivityDetailModel(
+        activity: sampleActivityDetail.activity.copyWith(template: items),
+        site: sampleActivityDetail.site,
+      );
+      final mockSource = MockActivitiesRemoteDataSource(
+        bySiteResponse: sampleBySiteResponse,
+        siteActivitiesResponse: sampleSiteActivitiesResponse,
+        overrideDetail: longChecklistDetail,
+      );
+      final bloc = ActivitiesBloc(remoteDataSource: mockSource);
+      bloc.emit(ActivitiesLoaded(
+        response: sampleBySiteResponse,
+        selectedActivityDetail: longChecklistDetail,
+      ));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ActivityExecutionView(
+              activityDetail: longChecklistDetail,
+              isSubmittingVisit: false,
+              isSendingMom: false,
+              bloc: bloc,
+              onBack: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Page 1: first 10 visible, 11th hidden, View All (+10) visible
+      expect(find.text('Checklist Item 1'), findsOneWidget);
+      expect(find.text('Checklist Item 10'), findsOneWidget);
+      expect(find.text('Checklist Item 11'), findsNothing);
+      expect(find.text('Showing 10 of 23'), findsOneWidget);
+      expect(find.text('View All (+10)'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('View All (+10)'));
+      await tester.tap(find.text('View All (+10)'));
+      await tester.pumpAndSettle();
+
+      // Page 2: 20 visible, 21st hidden, View All (+3) visible
+      expect(find.text('Checklist Item 20'), findsOneWidget);
+      expect(find.text('Checklist Item 21'), findsNothing);
+      expect(find.text('Showing 20 of 23'), findsOneWidget);
+      expect(find.text('View All (+3)'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('View All (+3)'));
+      await tester.tap(find.text('View All (+3)'));
+      await tester.pumpAndSettle();
+
+      // Page 3: all 23 visible and View All hidden
+      expect(find.text('Checklist Item 23'), findsOneWidget);
+      expect(find.textContaining('View All'), findsNothing);
+      expect(find.textContaining('Showing '), findsNothing);
+
+      bloc.close();
+    });
+
+    testWidgets('ActivityExecutionView tapping See Attendance inside Activity Master sheet shows under progress SnackBar', (tester) async {
       final mockSource = MockActivitiesRemoteDataSource(
         bySiteResponse: sampleBySiteResponse,
         siteActivitiesResponse: sampleSiteActivitiesResponse,
@@ -1025,18 +1230,19 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: SingleChildScrollView(
-              child: ActivityExecutionView(
-                activityDetail: sampleActivityDetail,
-                isSubmittingVisit: false,
-                isSendingMom: false,
-                bloc: bloc,
-                onBack: () {},
-              ),
+            body: ActivityExecutionView(
+              activityDetail: sampleActivityDetail,
+              isSubmittingVisit: false,
+              isSendingMom: false,
+              bloc: bloc,
+              onBack: () {},
             ),
           ),
         ),
       );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Activity Master'));
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.text('See Attendance'));
@@ -1083,6 +1289,180 @@ void main() {
       expect(HiveStorage.isClusterExecutive, isFalse);
       HiveStorage.mockUserRole = null;
     });
+
+    testWidgets(
+      'Checklist and Client Met have no default selection and require manual selection before completing',
+      (tester) async {
+        final items = const [
+          ActivityTemplateItemModel(
+            key: 'k_1',
+            title: 'Sofas & crevices areas',
+            sortOrder: 0,
+          ),
+          ActivityTemplateItemModel(
+            key: 'k_2',
+            title: 'Odour check',
+            sortOrder: 1,
+          ),
+        ];
+        final detailWithChecklist = ActivityDetailModel(
+          activity: sampleActivityDetail.activity.copyWith(template: items),
+          site: sampleActivityDetail.site,
+        );
+        final mockSource = MockActivitiesRemoteDataSource(
+          bySiteResponse: sampleBySiteResponse,
+          siteActivitiesResponse: sampleSiteActivitiesResponse,
+          overrideDetail: detailWithChecklist,
+        );
+        final bloc = ActivitiesBloc(remoteDataSource: mockSource);
+        bloc.emit(
+          ActivitiesLoaded(
+            response: sampleBySiteResponse,
+            selectedActivityDetail: detailWithChecklist,
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ActivityExecutionView(
+                activityDetail: detailWithChecklist,
+                isSubmittingVisit: false,
+                isSendingMom: false,
+                bloc: bloc,
+                onBack: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Initially nothing is selected for checklist items or Client Met
+        expect(find.textContaining('0/2 Answered'), findsOneWidget);
+        expect(find.textContaining('Client Met Not selected'), findsOneWidget);
+
+        // Attempting Complete without selections blocks submission & flags rows
+        await tester.ensureVisible(
+          find.widgetWithText(ElevatedButton, 'Complete').last,
+        );
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Complete').last);
+        await tester.pumpAndSettle();
+
+        expect(mockSource.completeCallCount, 0);
+        expect(find.text('Checklist Incomplete'), findsOneWidget);
+        expect(find.text('Please select Yes, No, or NA'), findsWidgets);
+
+        // Dismiss snackbar if visible by advancing time, then select answers manually
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
+        // Checklist item 1 -> Yes, item 2 -> NA (0: item1 Yes, 1: item2 Yes, 2: Client Met Yes)
+        await tester.ensureVisible(find.text('Sofas & crevices areas'));
+        await tester.tap(find.text('Yes').at(0));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('NA').at(1));
+        await tester.pumpAndSettle();
+
+        // Trying Complete while Client Met is still unselected blocks with Client Met error
+        await tester.ensureVisible(
+          find.widgetWithText(ElevatedButton, 'Complete').last,
+        );
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Complete').last);
+        await tester.pumpAndSettle();
+
+        expect(mockSource.completeCallCount, 0);
+        expect(find.text('Client Met Required'), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
+        // Now select Client Met -> Yes and complete
+        await tester.ensureVisible(find.text('Client Met *'));
+        await tester.tap(find.text('Yes').last);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('2/2 Answered'), findsOneWidget);
+        expect(find.textContaining('Client Met Yes'), findsOneWidget);
+
+        await tester.ensureVisible(
+          find.widgetWithText(ElevatedButton, 'Complete').last,
+        );
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Complete').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Complete').last);
+        await tester.pumpAndSettle();
+
+        expect(mockSource.completeCallCount, 1);
+        expect(mockSource.lastCompleteAnswers, [
+          {'key': 'k_1', 'status': 'OK', 'remarks': ''},
+          {'key': 'k_2', 'status': 'NA', 'remarks': ''},
+        ]);
+
+        bloc.close();
+      },
+    );
+
+    testWidgets(
+      'Mobile system back inside Governance execution closes detail first, then returns to Dashboard',
+      (tester) async {
+        final mockSource = MockActivitiesRemoteDataSource(
+          bySiteResponse: sampleBySiteResponse,
+          siteActivitiesResponse: sampleSiteActivitiesResponse,
+        );
+        final bloc = ActivitiesBloc(remoteDataSource: mockSource);
+        bloc.emit(
+          const ActivitiesLoaded(
+            response: sampleBySiteResponse,
+            view: 'mine',
+          ),
+        );
+
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (context, state) => AppShell(
+                initialPageIndex: 6,
+                pages: [
+                  const Scaffold(body: Center(child: Text('Home Dashboard'))),
+                  const Scaffold(body: Text('Sites')),
+                  const Scaffold(body: Text('Renewals')),
+                  const Scaffold(body: Text('Drafts')),
+                  const Scaffold(body: Text('Transition')),
+                  const Scaffold(body: Text('Create')),
+                  ActivitiesPage(
+                    isTeam: false,
+                    bloc: bloc,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.pumpAndSettle();
+
+        // Open an activity inside Governance
+        await tester.tap(find.text('CRRM Visit'));
+        await tester.pumpAndSettle();
+        expect(find.text('Activities > ACT-09006'), findsOneWidget);
+
+        // First system back closes ActivityExecutionView back to My Governance list
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Activities > ACT-09006'), findsNothing);
+        expect(find.text('My Governance'), findsOneWidget);
+
+        // Second system back returns from My Governance to Home Dashboard
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Home Dashboard'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        bloc.close();
+      },
+    );
   });
 }
 
