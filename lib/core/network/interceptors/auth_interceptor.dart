@@ -85,7 +85,6 @@ class AuthInterceptor extends Interceptor {
         AppLogger.info('AuthInterceptor: Updated user profile.');
       }
     }
-
     super.onResponse(response, handler);
   }
 

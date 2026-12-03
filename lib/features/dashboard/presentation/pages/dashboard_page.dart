@@ -30,6 +30,7 @@ import '../bloc/dashboard_bloc.dart';
 import '../bloc/dashboard_event.dart';
 import '../bloc/dashboard_state.dart';
 import 'placeholder_page_view.dart';
+import 'upcoming_activities_page.dart';
 import '../../../tracking/presentation/widgets/dashboard_tracking_header.dart';
 import '../../../notifications/presentation/pages/notifications_page.dart';
 
@@ -890,7 +891,7 @@ class _BodyState extends State<_Body> {
   Widget _buildGovernanceOverviewPage(DashboardModel data) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 720;
+        // final isWide = constraints.maxWidth >= 720;
 
         return RefreshIndicator(
           color: _kBlue,
@@ -962,40 +963,40 @@ class _BodyState extends State<_Body> {
                 ),
                 const SizedBox(height: 14),
 
-                // ── Adaptive Analytics Section (2-Col on Tablet / 1-Col on Mobile)
-                if (isWide) ...[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _SitesByZoneCard(
-                          geography: data.geography,
-                          zones: data.workspace.zones,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(child: _ZonesCard(zones: data.workspace.zones)),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  _ClustersCard(clusters: data.workspace.clusters),
-                  const SizedBox(height: 14),
-                ] else ...[
-                  // ── Sites By Zone (Teal Progress Bars & View All)
-                  _SitesByZoneCard(
-                    geography: data.geography,
-                    zones: data.workspace.zones,
-                  ),
-                  const SizedBox(height: 14),
-
-                  // ── Zones table
-                  _ZonesCard(zones: data.workspace.zones),
-                  const SizedBox(height: 14),
-
-                  // ── Clusters table
-                  _ClustersCard(clusters: data.workspace.clusters),
-                  const SizedBox(height: 14),
-                ],
+                // ── Adaptive Analytics Section (commented out as of now)
+                // if (isWide) ...[
+                //   Row(
+                //     crossAxisAlignment: CrossAxisAlignment.start,
+                //     children: [
+                //       Expanded(
+                //         child: _SitesByZoneCard(
+                //           geography: data.geography,
+                //           zones: data.workspace.zones,
+                //         ),
+                //       ),
+                //       const SizedBox(width: 14),
+                //       Expanded(child: _ZonesCard(zones: data.workspace.zones)),
+                //     ],
+                //   ),
+                //   const SizedBox(height: 14),
+                //   _ClustersCard(clusters: data.workspace.clusters),
+                //   const SizedBox(height: 14),
+                // ] else ...[
+                //   // ── Sites By Zone (Teal Progress Bars & View All)
+                //   _SitesByZoneCard(
+                //     geography: data.geography,
+                //     zones: data.workspace.zones,
+                //   ),
+                //   const SizedBox(height: 14),
+                //
+                //   // ── Zones table
+                //   _ZonesCard(zones: data.workspace.zones),
+                //   const SizedBox(height: 14),
+                //
+                //   // ── Clusters table
+                //   _ClustersCard(clusters: data.workspace.clusters),
+                //   const SizedBox(height: 14),
+                // ],
                 const SizedBox(height: 10),
               ],
             ],
@@ -5138,25 +5139,13 @@ class _GovernanceParamCard extends StatelessWidget {
     final pct = (ratio * 100).round();
 
     return InkWell(
-      onTap: () {
-        if (param.key == 'misMmr') {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const MmrMisPage()),
-          );
-        } else if (param.key == 'rr') {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const RrPage()),
-          );
-        } else if (param.key == 'ehs' || param.key == 'hr') {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const ChecklistReportPage()),
-          );
-        } else if (param.key == 'siteVisits') {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const AllSitesPage()),
-          );
-        }
-      },
+      onTap: () => _showUnderDiscussionDialog(
+        context,
+        label: param.label,
+        icon: icon,
+        iconColor: iconColor,
+        iconBg: iconBg,
+      ),
       borderRadius: BorderRadius.circular(16),
       child: Container(
         width: double.infinity,
@@ -5320,6 +5309,226 @@ class _GovernanceParamCard extends StatelessWidget {
       ),
     );
   }
+
+  /// Displays a temporary notice when tapping a Governance Parameter card.
+  void _showUnderDiscussionDialog(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBg,
+  }) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Top illustration showcase
+                Stack(
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      color: Colors.white,
+                      padding: const EdgeInsets.fromLTRB(18, 22, 18, 8),
+                      child: Image.asset(
+                        'assets/icons/dashboard/under_discussion.png',
+                        height: 165,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => Container(
+                          width: 72,
+                          height: 72,
+                          decoration: BoxDecoration(
+                            color: iconBg,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(icon, size: 34, color: iconColor),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: Material(
+                        color: const Color(0xFFF1F5F9),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          onTap: () => Navigator.of(ctx).pop(),
+                          customBorder: const CircleBorder(),
+                          child: const Padding(
+                            padding: EdgeInsets.all(6),
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                // Content section
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(22, 14, 22, 22),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFF8FAFC),
+                    border: Border(
+                      top: BorderSide(color: Color(0xFFF1F5F9)),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Category + Status badge row
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: iconBg,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: iconColor.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(icon, size: 13, color: iconColor),
+                                const SizedBox(width: 5),
+                                Text(
+                                  label,
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: iconColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF7ED),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: const Color(0xFFFED7AA),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.forum_outlined,
+                                  size: 13,
+                                  color: Color(0xFFEA580C),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  'Under Discussion',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFFC2410C),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Better Insights Coming Soon',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.outfit(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF0F172A),
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'We are refining $label to bring you clearer metrics and detailed results soon. Stay tuned!',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.outfit(
+                          fontSize: 13,
+                          color: const Color(0xFF64748B),
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF2563EB)
+                                    .withValues(alpha: 0.28),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: ElevatedButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              shadowColor: Colors.transparent,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: Text(
+                              'Got it',
+                              style: GoogleFonts.outfit(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -5453,13 +5662,20 @@ class _UpcomingActivitiesSection extends StatefulWidget {
 
 class _UpcomingActivitiesSectionState
     extends State<_UpcomingActivitiesSection> {
-  bool _showAll = false;
+  static const int _previewCount = 5;
+
+  void _openAllUpcomingPage(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => UpcomingActivitiesPage(upcoming: widget.upcoming),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final upcoming = widget.upcoming;
-    final itemsToDisplay =
-        _showAll ? upcoming : upcoming.take(5).toList();
+    final itemsToDisplay = upcoming.take(_previewCount).toList();
 
     return Container(
       width: double.infinity,
@@ -5542,30 +5758,27 @@ class _UpcomingActivitiesSectionState
               ),
             )
           else ...[
-            for (final u in itemsToDisplay) _UpcomingActivityItemCard(activity: u),
-            if (upcoming.length > 5) ...[
+            for (final u in itemsToDisplay)
+              UpcomingActivityItemCard(activity: u),
+            if (upcoming.length > _previewCount) ...[
               const SizedBox(height: 8),
               InkWell(
-                onTap: () {
-                  setState(() {
-                    _showAll = !_showAll;
-                  });
-                },
+                onTap: () => _openAllUpcomingPage(context),
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
+                    color: const Color(0xFFEFF6FF),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    border: Border.all(color: const Color(0xFFDBEAFE)),
                   ),
                   alignment: Alignment.center,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        _showAll ? 'Show Less' : 'View All',
+                        'View All',
                         style: GoogleFonts.outfit(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
@@ -5573,12 +5786,10 @@ class _UpcomingActivitiesSectionState
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Icon(
-                        _showAll
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
+                      const Icon(
+                        Icons.arrow_forward_rounded,
                         size: 16,
-                        color: const Color(0xFF2563EB),
+                        color: Color(0xFF2563EB),
                       ),
                     ],
                   ),
@@ -5756,214 +5967,6 @@ class _KeyAlertItemCard extends StatelessWidget {
                 Icons.arrow_forward_rounded,
                 size: 16,
                 color: Color(0xFF94A3B8),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _UpcomingActivityItemCard extends StatelessWidget {
-  final UpcomingActivityModel activity;
-  const _UpcomingActivityItemCard({required this.activity});
-
-  static const _monthNames = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-  static const _weekdayNames = [
-    'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    DateTime? dt = DateTime.tryParse(activity.dueDate);
-    String monthStr = 'DATE';
-    String dayStr = '--';
-    String weekdayStr = 'VISIT';
-    String formattedDate = activity.dueDate;
-
-    if (dt != null) {
-      final mIdx = dt.month - 1;
-      monthStr = mIdx >= 0 && mIdx < 12 ? _monthNames[mIdx] : 'NOV';
-      dayStr = '${dt.day}';
-      final wIdx = dt.weekday - 1;
-      weekdayStr = wIdx >= 0 && wIdx < 7 ? _weekdayNames[wIdx] : 'DAY';
-      formattedDate = '${dt.day} $monthStr ${dt.year}';
-    }
-
-    String relativeText;
-    if (activity.daysUntil == 0) {
-      relativeText = 'Today';
-    } else if (activity.daysUntil == 1) {
-      relativeText = 'Tomorrow';
-    } else if (activity.daysUntil > 1) {
-      relativeText = 'In ${activity.daysUntil} Days';
-    } else if (activity.daysUntil < 0) {
-      relativeText = '${-activity.daysUntil} Days Ago';
-    } else {
-      relativeText = activity.state.isNotEmpty ? activity.state : 'Upcoming';
-    }
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.015),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
-          ),
-        ],
-      ),
-      child: InkWell(
-        onTap: () {
-          if (activity.id.isNotEmpty) {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => ActivityExecutionPage(
-                  activityId: activity.id,
-                  siteName: activity.siteName.isNotEmpty ? activity.siteName : null,
-                ),
-              ),
-            );
-          } else {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const ActivitiesPage(isTeam: false),
-              ),
-            );
-          }
-        },
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              // Calendar date ticket
-              Container(
-                width: 48,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFBAE6FD)),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF38BDF8),
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular(9),
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '* ${monthStr.toUpperCase()} *',
-                        style: GoogleFonts.outfit(
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        dayStr,
-                        style: GoogleFonts.outfit(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF0F172A),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        weekdayStr,
-                        style: GoogleFonts.outfit(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF64748B),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Activity details
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      activity.title,
-                      style: GoogleFonts.outfit(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF0F172A),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (activity.siteName.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        activity.siteName,
-                        style: GoogleFonts.outfit(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF64748B),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    if (formattedDate.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        formattedDate,
-                        style: GoogleFonts.outfit(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF94A3B8),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFDBEAFE)),
-                      ),
-                      child: Text(
-                        relativeText,
-                        style: GoogleFonts.outfit(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF2563EB),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
             ],
           ),
@@ -6667,14 +6670,33 @@ typedef _SitesByZoneCard = SitesByZoneCard;
 // Governance Overview (3D segmented ring + bullets)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class GovernanceCard extends StatelessWidget {
+class GovernanceCard extends StatefulWidget {
   final OverviewModel overview;
   const GovernanceCard({super.key, required this.overview});
 
+  @override
+  State<GovernanceCard> createState() => _GovernanceCardState();
+}
+
+typedef _RingCategoryLayout = ({
+  String status,
+  String label,
+  int count,
+  Color color,
+  Color accentColor,
+  double start,
+  double end,
+  int blocksInCat,
+  int heightLayers,
+});
+
+class _GovernanceCardState extends State<GovernanceCard> {
   // Glassy light rainbow palette
   static const _pendingColor = Color(0xFF4F7CFF);
   static const _completedColor = Color(0xFF7BDB8A);
   static const _dueColor = Color(0xFFFF8F70);
+
+  String? _highlightedStatus;
 
   void _openActivities(BuildContext context, {String? status}) {
     Navigator.of(context).push(
@@ -6687,132 +6709,423 @@ class GovernanceCard extends StatelessWidget {
     );
   }
 
+  static List<_RingCategoryLayout> _computeCategories(
+    int pending,
+    int completed,
+    int due,
+    int total,
+  ) {
+    if (total <= 0) return const [];
+    const ringSpan = math.pi * 2;
+    const ringStart = -math.pi / 2;
+    const categoryGap = 0.04;
+    final maxCount = math.max(pending, math.max(completed, due)).clamp(1, 1 << 30);
+
+    final raw = <({
+      String status,
+      String label,
+      int count,
+      Color color,
+      Color accentColor,
+    })>[
+      (
+        status: 'pending',
+        label: 'Pending',
+        count: pending,
+        color: _pendingColor,
+        accentColor: const Color(0xFF2563EB),
+      ),
+      (
+        status: 'completed',
+        label: 'Completed',
+        count: completed,
+        color: _completedColor,
+        accentColor: const Color(0xFF059669),
+      ),
+      (
+        status: 'due',
+        label: 'Due',
+        count: due,
+        color: _dueColor,
+        accentColor: const Color(0xFFEA580C),
+      ),
+    ].where((c) => c.count > 0).toList();
+
+    if (raw.isEmpty) return const [];
+
+    final usableRing = ringSpan - (categoryGap * raw.length);
+    final result = <_RingCategoryLayout>[];
+    var cursor = ringStart;
+
+    for (final cat in raw) {
+      final share = cat.count / total;
+      final sweep = (usableRing * share).clamp(0.06, usableRing);
+      final blocksInCat = math.max(2, (share * 12).round().clamp(2, 16));
+      final heightLayers = 3 + ((cat.count / maxCount) * 7).round();
+      result.add((
+        status: cat.status,
+        label: cat.label,
+        count: cat.count,
+        color: cat.color,
+        accentColor: cat.accentColor,
+        start: cursor,
+        end: cursor + sweep,
+        blocksInCat: blocksInCat,
+        heightLayers: heightLayers,
+      ));
+      cursor += sweep + categoryGap;
+    }
+    return result;
+  }
+
+  void _selectSegmentAt(
+    Offset localPosition,
+    Size size,
+    List<_RingCategoryLayout> categories, {
+    bool toggleIfSame = false,
+  }) {
+    if (categories.isEmpty) return;
+    final center = Offset(size.width * 0.50, size.height * 0.48);
+    final dx = localPosition.dx - center.dx;
+    final dy = localPosition.dy - center.dy;
+
+    var angle = math.atan2(dy, dx);
+    const ringStart = -math.pi / 2;
+    while (angle < ringStart) {
+      angle += math.pi * 2;
+    }
+    while (angle >= ringStart + math.pi * 2) {
+      angle -= math.pi * 2;
+    }
+
+    _RingCategoryLayout? matched;
+    for (final cat in categories) {
+      if (angle >= cat.start && angle <= cat.end) {
+        matched = cat;
+        break;
+      }
+    }
+
+    // Snap to closest category if press landed inside a small category gap
+    if (matched == null) {
+      var bestDist = double.infinity;
+      for (final cat in categories) {
+        final mid = (cat.start + cat.end) / 2;
+        final d = (angle - mid).abs();
+        if (d < bestDist) {
+          bestDist = d;
+          matched = cat;
+        }
+      }
+    }
+
+    if (matched == null) return;
+    if (toggleIfSame && _highlightedStatus == matched.status) {
+      setState(() => _highlightedStatus = null);
+    } else if (_highlightedStatus != matched.status) {
+      setState(() => _highlightedStatus = matched!.status);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pending = overview.governancePending;
-    final completed = overview.governanceCompleted;
-    final due = overview.governanceDue;
+    final pending = widget.overview.governancePending;
+    final completed = widget.overview.governanceCompleted;
+    final due = widget.overview.governanceDue;
     final total = pending + completed + due;
+    final categories = _computeCategories(pending, completed, due, total);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => _openActivities(context),
-        borderRadius: BorderRadius.circular(28),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF94A3B8).withValues(alpha: 0.3),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Governance Overview',
-                      style: GoogleFonts.outfit(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 18,
-                        color: const Color(0xFF0F172A),
-                      ),
+    _RingCategoryLayout? highlightedCat;
+    if (_highlightedStatus != null) {
+      for (final c in categories) {
+        if (c.status == _highlightedStatus) {
+          highlightedCat = c;
+          break;
+        }
+      }
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: _highlightedStatus != null
+          ? () => setState(() => _highlightedStatus = null)
+          : null,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(18, 18, 16, 18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: const Color(0xFFE8EEF5)),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF94A3B8).withValues(alpha: 0.22),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFFEFF6FF), Color(0xFFE0E7FF)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFDBEAFE)),
+                  ),
+                  child: Image.asset(
+                    'assets/icons/dashboard/governance_analytics.png',
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.pie_chart_rounded,
+                      color: Color(0xFF3B66F5),
+                      size: 22,
                     ),
                   ),
-                  Text(
-                    '$total',
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Governance Overview',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16.5,
+                          color: const Color(0xFF0F172A),
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        'Activity status breakdown',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w500,
+                          fontSize: 11.5,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFFF0F5FF), Color(0xFFE0ECFF)],
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Total',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 11.5,
+                          color: const Color(0xFF3B82F6),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '$total',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                          color: const Color(0xFF1E3A8A),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              height: 1,
+              color: const Color(0xFFF1F5F9),
+            ),
+            const SizedBox(height: 16),
+            if (total == 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Center(
+                  child: Text(
+                    'No governance activities yet',
                     style: GoogleFonts.outfit(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 18,
-                      color: const Color(0xFF0F172A),
+                      fontSize: 13,
+                      color: const Color(0xFF94A3B8),
+                    ),
+                  ),
+                ),
+              )
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    flex: 6,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _GovStatusTile(
+                          color: _pendingColor,
+                          bgColor: const Color(0xFFF0F4FF),
+                          borderColor: const Color(0xFFD6E2FF),
+                          accentColor: const Color(0xFF2563EB),
+                          icon: Icons.hourglass_top_rounded,
+                          count: pending,
+                          label: 'Pending',
+                          isHighlighted: _highlightedStatus == 'pending',
+                          onTap: () =>
+                              _openActivities(context, status: 'pending'),
+                        ),
+                        const SizedBox(height: 9),
+                        _GovStatusTile(
+                          color: _completedColor,
+                          bgColor: const Color(0xFFECFDF5),
+                          borderColor: const Color(0xFFBBF7D0),
+                          accentColor: const Color(0xFF059669),
+                          icon: Icons.check_circle_rounded,
+                          count: completed,
+                          label: 'Completed',
+                          isHighlighted: _highlightedStatus == 'completed',
+                          onTap: () =>
+                              _openActivities(context, status: 'completed'),
+                        ),
+                        const SizedBox(height: 9),
+                        _GovStatusTile(
+                          color: _dueColor,
+                          bgColor: const Color(0xFFFFF4F0),
+                          borderColor: const Color(0xFFFED7CA),
+                          accentColor: const Color(0xFFEA580C),
+                          icon: Icons.warning_amber_rounded,
+                          count: due,
+                          label: 'Due',
+                          isHighlighted: _highlightedStatus == 'due',
+                          onTap: () =>
+                              _openActivities(context, status: 'due'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 5,
+                    child: LayoutBuilder(
+                      builder: (context, chartConstraints) {
+                        const chartHeight = 162.0;
+                        final chartSize = Size(
+                          chartConstraints.maxWidth,
+                          chartHeight,
+                        );
+                        return SizedBox(
+                          height: chartHeight,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            alignment: Alignment.center,
+                            children: [
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTapUp: (details) => _selectSegmentAt(
+                                  details.localPosition,
+                                  chartSize,
+                                  categories,
+                                  toggleIfSame: true,
+                                ),
+                                child: SizedBox.expand(
+                                  child: CustomPaint(
+                                    painter: _Segmented3DRingPainter(
+                                      categories: categories,
+                                      total: total,
+                                      highlightedStatus: _highlightedStatus,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (highlightedCat != null)
+                                Positioned(
+                                  top: -4,
+                                  child: IgnorePointer(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF0F172A),
+                                        borderRadius: BorderRadius.circular(12),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black
+                                                .withValues(alpha: 0.18),
+                                            blurRadius: 10,
+                                            offset: const Offset(0, 3),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 8,
+                                            height: 8,
+                                            decoration: BoxDecoration(
+                                              color: highlightedCat.color,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            '${highlightedCat.label} · ${highlightedCat.count}',
+                                            style: GoogleFonts.outfit(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            '(${((highlightedCat.count / total) * 100).round()}%)',
+                                            style: GoogleFonts.outfit(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w500,
+                                              color: const Color(0xFFCBD5E1),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
-              if (total == 0)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Center(
-                    child: Text(
-                      'No governance activities yet',
-                      style: GoogleFonts.outfit(
-                        fontSize: 13,
-                        color: const Color(0xFF94A3B8),
-                      ),
-                    ),
-                  ),
-                )
-              else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      flex: 5,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _GovExpenseBullet(
-                            color: _pendingColor,
-                            count: pending,
-                            label: 'Pending',
-                            onTap: () =>
-                                _openActivities(context, status: 'pending'),
-                          ),
-                          const SizedBox(height: 16),
-                          _GovExpenseBullet(
-                            color: _completedColor,
-                            count: completed,
-                            label: 'Completed',
-                            onTap: () =>
-                                _openActivities(context, status: 'completed'),
-                          ),
-                          const SizedBox(height: 16),
-                          _GovExpenseBullet(
-                            color: _dueColor,
-                            count: due,
-                            label: 'Due',
-                            onTap: () =>
-                                _openActivities(context, status: 'due'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      flex: 6,
-                      child: InkWell(
-                        onTap: () => _openActivities(context),
-                        borderRadius: BorderRadius.circular(80),
-                        child: SizedBox(
-                          height: 168,
-                          child: CustomPaint(
-                            painter: _Segmented3DRingPainter(
-                              pending: pending,
-                              completed: completed,
-                              due: due,
-                              total: total,
-                              pendingColor: _pendingColor,
-                              completedColor: _completedColor,
-                              dueColor: _dueColor,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -6821,74 +7134,104 @@ class GovernanceCard extends StatelessWidget {
 
 typedef _GovernanceCard = GovernanceCard;
 
-class _GovExpenseBullet extends StatelessWidget {
+class _GovStatusTile extends StatelessWidget {
   final Color color;
+  final Color bgColor;
+  final Color borderColor;
+  final Color accentColor;
+  final IconData icon;
   final int count;
   final String label;
+  final bool isHighlighted;
   final VoidCallback onTap;
 
-  const _GovExpenseBullet({
+  const _GovStatusTile({
     required this.color,
+    required this.bgColor,
+    required this.borderColor,
+    required this.accentColor,
+    required this.icon,
     required this.count,
     required this.label,
+    this.isHighlighted = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: Container(
-                width: 8,
-                height: 8,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: isHighlighted ? Colors.white : bgColor,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isHighlighted ? accentColor : borderColor,
+              width: isHighlighted ? 1.8 : 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: (isHighlighted ? accentColor : color).withValues(
+                  alpha: isHighlighted ? 0.22 : 0.08,
+                ),
+                blurRadius: isHighlighted ? 12 : 8,
+                offset: Offset(0, isHighlighted ? 3 : 2),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
                 decoration: BoxDecoration(
-                  color: color,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.35),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
+                  color: isHighlighted ? bgColor : Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isHighlighted ? accentColor : borderColor,
+                  ),
+                ),
+                child: Icon(icon, size: 14, color: accentColor),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    fontWeight: isHighlighted ? FontWeight.w700 : FontWeight.w600,
+                    color: isHighlighted ? accentColor : const Color(0xFF1E293B),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$count',
-                    style: GoogleFonts.outfit(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF0F172A),
-                      height: 1.15,
-                    ),
+              const SizedBox(width: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                decoration: BoxDecoration(
+                  color: isHighlighted ? accentColor : Colors.white,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: isHighlighted ? accentColor : borderColor,
                   ),
-                  const SizedBox(height: 1),
-                  Text(
-                    label,
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF94A3B8),
-                    ),
+                ),
+                child: Text(
+                  '$count',
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: isHighlighted ? Colors.white : accentColor,
                   ),
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -6897,41 +7240,23 @@ class _GovExpenseBullet extends StatelessWidget {
 
 /// Glassy 3D segmented ring: arc width = share of total, height = relative count.
 class _Segmented3DRingPainter extends CustomPainter {
-  final int pending, completed, due, total;
-  final Color pendingColor;
-  final Color completedColor;
-  final Color dueColor;
+  final List<_RingCategoryLayout> categories;
+  final int total;
+  final String? highlightedStatus;
 
   const _Segmented3DRingPainter({
-    required this.pending,
-    required this.completed,
-    required this.due,
+    required this.categories,
     required this.total,
-    required this.pendingColor,
-    required this.completedColor,
-    required this.dueColor,
+    this.highlightedStatus,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (total <= 0) return;
+    if (total <= 0 || categories.isEmpty) return;
 
     final center = Offset(size.width * 0.50, size.height * 0.48);
     final radius = math.min(size.width, size.height) * 0.33;
-    final maxCount = math.max(pending, math.max(completed, due)).clamp(1, 1 << 30);
-
-    // Full ring — arc share matches each status count
-    const ringSpan = math.pi * 2;
-    const ringStart = -math.pi / 2;
     const blockGap = 0.022;
-    const categoryGap = 0.04;
-
-    final categories = <({int count, Color color})>[
-      (count: pending, color: pendingColor),
-      (count: completed, color: completedColor),
-      (count: due, color: dueColor),
-    ].where((c) => c.count > 0).toList();
-    if (categories.isEmpty) return;
 
     // Soft oval shadow under the ring
     canvas.drawOval(
@@ -6945,35 +7270,44 @@ class _Segmented3DRingPainter extends CustomPainter {
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
     );
 
-    final totalCategoryGaps = categoryGap * categories.length;
-    final usableRing = ringSpan - totalCategoryGaps;
-
     // Build discrete blocks: wider categories get more blocks
-    final blocks = <({double start, double sweep, Color color, int layers})>[];
-    double cursor = ringStart;
+    final blocks = <({
+      double start,
+      double sweep,
+      Color color,
+      int layers,
+      bool isDimmed,
+      bool isHighlighted,
+    })>[];
     for (final cat in categories) {
-      final share = cat.count / total;
-      final sweep = (usableRing * share).clamp(0.06, usableRing);
-      final blocksInCat = math.max(2, (share * 12).round().clamp(2, 16));
-      final heightLayers = 3 + ((cat.count / maxCount) * 7).round();
+      final sweep = cat.end - cat.start;
+      final blocksInCat = cat.blocksInCat;
       final gapsInside = blockGap * (blocksInCat - 1);
       final usable = (sweep - gapsInside).clamp(0.05, sweep);
       final each = usable / blocksInCat;
+      var cursor = cat.start;
+      final isCatHighlighted = highlightedStatus == cat.status;
+      final isCatDimmed = highlightedStatus != null && !isCatHighlighted;
+
       for (var i = 0; i < blocksInCat; i++) {
         final stepDown = ((blocksInCat - 1 - i) * 0.25).round();
         blocks.add((
           start: cursor,
           sweep: each.clamp(0.035, sweep),
           color: cat.color,
-          layers: (heightLayers - stepDown).clamp(3, 10),
+          layers: (cat.heightLayers - stepDown).clamp(3, 10),
+          isDimmed: isCatDimmed,
+          isHighlighted: isCatHighlighted,
         ));
         cursor += each + (i < blocksInCat - 1 ? blockGap : 0);
       }
-      cursor += categoryGap;
     }
 
-    // Draw back-to-front roughly by angle for nicer overlap
+    // Draw back-to-front roughly by angle, keeping highlighted segments on top
     final ordered = [...blocks]..sort((a, b) {
+      if (a.isHighlighted != b.isHighlighted) {
+        return a.isHighlighted ? 1 : -1;
+      }
       final ay = math.sin(a.start + a.sweep / 2);
       final by = math.sin(b.start + b.sweep / 2);
       return ay.compareTo(by);
@@ -6988,6 +7322,8 @@ class _Segmented3DRingPainter extends CustomPainter {
         sweep: b.sweep,
         color: b.color,
         layers: b.layers,
+        isDimmed: b.isDimmed,
+        isHighlighted: b.isHighlighted,
       );
     }
   }
@@ -7000,8 +7336,27 @@ class _Segmented3DRingPainter extends CustomPainter {
     required double sweep,
     required Color color,
     required int layers,
+    required bool isDimmed,
+    required bool isHighlighted,
   }) {
-    final stroke = 18.0;
+    final stroke = isHighlighted ? 21.5 : 18.0;
+    final opacityScale = isDimmed ? 0.28 : 1.0;
+
+    if (isHighlighted) {
+      final glow = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke + 6
+        ..strokeCap = StrokeCap.round
+        ..color = color.withValues(alpha: 0.28)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        start,
+        sweep,
+        false,
+        glow,
+      );
+    }
 
     // Vertical extrusion (side faces)
     for (var d = layers; d >= 1; d--) {
@@ -7015,7 +7370,7 @@ class _Segmented3DRingPainter extends CustomPainter {
           const Color(0xFF1E293B),
           0.12 + d * 0.045,
         )!
-            .withValues(alpha: 0.72);
+            .withValues(alpha: 0.72 * opacityScale);
       canvas.drawArc(
         Rect.fromCircle(center: Offset(center.dx, center.dy + y), radius: radius),
         start,
@@ -7035,10 +7390,11 @@ class _Segmented3DRingPainter extends CustomPainter {
         startAngle: start,
         endAngle: start + sweep,
         colors: [
-          Color.lerp(color, Colors.white, 0.45)!,
-          Color.lerp(color, Colors.white, 0.15)!,
-          color,
-          Color.lerp(color, const Color(0xFF64748B), 0.18)!,
+          Color.lerp(color, Colors.white, 0.45)!.withValues(alpha: opacityScale),
+          Color.lerp(color, Colors.white, 0.15)!.withValues(alpha: opacityScale),
+          color.withValues(alpha: opacityScale),
+          Color.lerp(color, const Color(0xFF64748B), 0.18)!
+              .withValues(alpha: opacityScale),
         ],
         stops: const [0.0, 0.25, 0.6, 1.0],
         transform: GradientRotation(start),
@@ -7050,7 +7406,7 @@ class _Segmented3DRingPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 5
       ..strokeCap = StrokeCap.round
-      ..color = Colors.white.withValues(alpha: 0.42);
+      ..color = Colors.white.withValues(alpha: 0.42 * opacityScale);
     canvas.drawArc(
       Rect.fromCircle(center: center, radius: radius + stroke * 0.22),
       start + sweep * 0.12,
@@ -7064,7 +7420,7 @@ class _Segmented3DRingPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3.5
       ..strokeCap = StrokeCap.round
-      ..color = Colors.white.withValues(alpha: 0.22);
+      ..color = Colors.white.withValues(alpha: 0.22 * opacityScale);
     canvas.drawArc(
       Rect.fromCircle(center: center, radius: radius - stroke * 0.28),
       start + sweep * 0.05,
@@ -7076,13 +7432,9 @@ class _Segmented3DRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_Segmented3DRingPainter old) =>
-      old.pending != pending ||
-      old.completed != completed ||
-      old.due != due ||
+      old.categories != categories ||
       old.total != total ||
-      old.pendingColor != pendingColor ||
-      old.completedColor != completedColor ||
-      old.dueColor != dueColor;
+      old.highlightedStatus != highlightedStatus;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -31,11 +31,15 @@ class DashboardTrackingHeader extends StatefulWidget {
 }
 
 class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
+  static String? _cachedUserId;
+  static bool _cachedServerCheckedIn = false;
+  static String? _cachedServerActivityId;
+
   late final AppController _controller;
   StreamSubscription? _trackingSub;
   bool _isServerCheckedIn = false;
   String? _serverCheckedInActivityId;
-  bool _isLoadingServerStatus = true;
+  bool _isLoadingServerStatus = false;
 
   @override
   void initState() {
@@ -47,10 +51,30 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
         _controller.hasLocationPermission) {
       _controller.refreshCurrentPosition(silent: true);
     }
+    _seedInitialAttendanceState();
     _trackingSub = LocationTrackingService.instance.statusStream.listen((_) {
       if (mounted) setState(() {});
     });
     _checkServerAttendanceStatus();
+  }
+
+  void _seedInitialAttendanceState() {
+    final currentUserId = HiveStorage.userId;
+    if (_cachedUserId != currentUserId) {
+      _cachedUserId = currentUserId;
+      _cachedServerCheckedIn = false;
+      _cachedServerActivityId = null;
+    }
+
+    final storedCheckedIn =
+        HiveStorage.get<bool>(StorageKeys.isDutyCheckedIn) ?? false;
+    final savedActivityId =
+        LocationTrackingService.instance.activeActivityId ??
+            HiveStorage.getString(StorageKeys.activeTrackingActivityId);
+
+    _isServerCheckedIn =
+        _cachedServerCheckedIn || storedCheckedIn || LocationTrackingService.instance.isTracking;
+    _serverCheckedInActivityId = savedActivityId ?? _cachedServerActivityId;
   }
 
   bool _isMapActive(Map<String, dynamic> item) {
@@ -180,6 +204,10 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
             );
           }
 
+          _cachedUserId = HiveStorage.userId;
+          _cachedServerCheckedIn = true;
+          _cachedServerActivityId = actId;
+
           if (mounted) {
             setState(() {
               _isServerCheckedIn = true;
@@ -197,6 +225,10 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
         if (LocationTrackingService.instance.isTracking) {
           await LocationTrackingService.instance.stopTracking();
         }
+
+        _cachedUserId = HiveStorage.userId;
+        _cachedServerCheckedIn = false;
+        _cachedServerActivityId = null;
 
         if (mounted) {
           setState(() {
@@ -330,8 +362,10 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
     )
         .then((_) async {
       if (!mounted) return;
-      // Re-sync immediately so clock-out restores "Ready to start your day?"
-      setState(() => _isLoadingServerStatus = true);
+      _seedInitialAttendanceState();
+      if (mounted) setState(() {});
+      // Re-sync silently in background so clock-out restores "Ready to start your day?"
+      // without flickering the CTA button into a loading spinner.
       await _checkServerAttendanceStatus();
     });
   }
@@ -571,6 +605,10 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
             } catch (_) {}
           }
 
+          _cachedUserId = HiveStorage.userId;
+          _cachedServerCheckedIn = true;
+          _cachedServerActivityId = selectedActivity?.id;
+
           if (mounted) {
             setState(() {
               _isServerCheckedIn = true;
@@ -684,6 +722,10 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
               await _controller.officeCheckOut();
             } catch (_) {}
           }
+
+          _cachedUserId = HiveStorage.userId;
+          _cachedServerCheckedIn = false;
+          _cachedServerActivityId = null;
 
           if (mounted) {
             setState(() {

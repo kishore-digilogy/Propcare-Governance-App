@@ -271,14 +271,26 @@ void main() {
       expect(find.text('Cluster Executive Visit'), findsOneWidget);
       expect(find.text('Orange'), findsOneWidget);
       expect(find.text('Tomorrow'), findsOneWidget);
+
+      // Tapping any Governance Parameter card opens Under Discussion notice
+      await tester.ensureVisible(find.text('Site Visits'));
+      await tester.tap(find.text('Site Visits'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Under Discussion'), findsOneWidget);
+      expect(find.textContaining('Stay tuned!'), findsOneWidget);
+
+      await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
+      expect(find.text('Under Discussion'), findsNothing);
     },
   );
 
   testWidgets(
-    'Upcoming activities card limits to 5 items and expands with bottom View All button',
+    'Upcoming activities card shows 5 preview items without pagination details and View All opens UpcomingActivitiesPage with min page size 10',
     (tester) async {
-      final sevenActivities = List.generate(
-        7,
+      final twelveActivities = List.generate(
+        12,
         (index) => UpcomingActivityModel(
           id: 'act-$index',
           title: 'Activity #$index',
@@ -295,39 +307,39 @@ void main() {
             body: SingleChildScrollView(
               child: WebAlertsAndUpcomingCard(
                 alerts: const [],
-                upcoming: sevenActivities,
+                upcoming: twelveActivities,
               ),
             ),
           ),
         ),
       );
 
-      // Initial state: only first 5 items rendered
+      // Dashboard card shows 5 items and View All without pagination details
       expect(find.text('Activity #0'), findsOneWidget);
       expect(find.text('Activity #4'), findsOneWidget);
       expect(find.text('Activity #5'), findsNothing);
-      expect(find.text('Activity #6'), findsNothing);
-
-      // Bottom View All button should be present
+      expect(find.textContaining('Showing '), findsNothing);
+      expect(find.textContaining('Page '), findsNothing);
       expect(find.text('View All'), findsOneWidget);
 
-      // Scroll to and tap View All
+      // Tap View All -> opens dedicated UpcomingActivitiesPage with page size 10
       await tester.ensureVisible(find.text('View All'));
       await tester.tap(find.text('View All'));
       await tester.pumpAndSettle();
 
-      // Now all 7 items are displayed
-      expect(find.text('Activity #5'), findsOneWidget);
-      expect(find.text('Activity #6'), findsOneWidget);
-      expect(find.text('Show Less'), findsOneWidget);
+      expect(find.text('10 / pg'), findsOneWidget);
+      expect(find.text('Showing 1–10 of 12'), findsOneWidget);
+      expect(find.text('Page 1 of 2'), findsOneWidget);
+      expect(find.text('Activity #0'), findsOneWidget);
 
-      // Tap Show Less to collapse back
-      await tester.ensureVisible(find.text('Show Less'));
-      await tester.tap(find.text('Show Less'));
+      // Advance to Page 2 on dedicated page
+      await tester.tap(find.byIcon(Icons.chevron_right_rounded));
       await tester.pumpAndSettle();
-
-      expect(find.text('Activity #5'), findsNothing);
-      expect(find.text('View All'), findsOneWidget);
+      expect(find.text('Showing 11–12 of 12'), findsOneWidget);
+      expect(find.text('Page 2 of 2'), findsOneWidget);
+      expect(find.text('Activity #10'), findsOneWidget);
+      expect(find.text('Activity #11'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -372,5 +384,56 @@ void main() {
 
     expect(find.byType(DashboardBelowFilterShimmer), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 300));
+  });
+
+  testWidgets('GovernanceCard renders styled header, Total pill, and status containers without overflow on 360px screen', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: GovernanceCard(overview: sampleDashboard.overview),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Governance Overview'), findsOneWidget);
+    expect(find.text('Activity status breakdown'), findsOneWidget);
+    expect(find.text('Total'), findsOneWidget);
+    expect(find.text('11'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('9'), findsOneWidget);
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('Due'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
+
+    // Tapping empty header area does NOT navigate away from GovernanceCard
+    await tester.tap(find.text('Governance Overview'));
+    await tester.pumpAndSettle();
+    expect(find.text('Governance Overview'), findsOneWidget);
+
+    // Tapping the chart highlights the tapped segment and shows status/count hint
+    final customPaintFinder = find.descendant(
+      of: find.byType(GovernanceCard),
+      matching: find.byType(CustomPaint),
+    );
+    final tapPoint = tester.getCenter(customPaintFinder) + const Offset(25, 0);
+    await tester.tapAt(tapPoint);
+    await tester.pumpAndSettle();
+    expect(find.text('Pending · 9'), findsOneWidget);
+    expect(find.text('(82%)'), findsOneWidget);
+
+    // Tapping the same segment again clears the highlight without navigating
+    await tester.tapAt(tapPoint);
+    await tester.pumpAndSettle();
+    expect(find.text('Pending · 9'), findsNothing);
+    expect(find.text('Governance Overview'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
