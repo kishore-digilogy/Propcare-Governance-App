@@ -100,7 +100,6 @@ class AuthInterceptor extends Interceptor {
       HiveStorage.clearAuth();
       appRouter.go(AppRoutes.login);
     }
-
     super.onError(err, handler);
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -21,14 +22,19 @@ class OdometerCaptureResult {
   });
 }
 
-/// Pre check-in / check-out flow:
-/// back camera (or Skip) → odometer text field → return result.
+/// Unified single-screen pre check-in / check-out odometer flow:
+/// message banner at top, odometer reading TextField, live back camera
+/// preview (or captured photo with Retake), and action button on the same page.
 class OdometerCapturePage extends StatefulWidget {
   final String actionLabel; // "Check In" | "Check Out"
+
+  /// Test hook: avoids initializing native camera plugins in widget tests.
+  final bool enableCameraOnInit;
 
   const OdometerCapturePage({
     super.key,
     required this.actionLabel,
+    this.enableCameraOnInit = true,
   });
 
   static Future<OdometerCaptureResult?> open(
@@ -47,65 +53,165 @@ class OdometerCapturePage extends StatefulWidget {
   State<OdometerCapturePage> createState() => _OdometerCapturePageState();
 }
 
-class _OdometerCapturePageState extends State<OdometerCapturePage> {
+class _OdometerCapturePageState extends State<OdometerCapturePage>
+    with WidgetsBindingObserver {
   final _picker = ImagePicker();
   final _readingController = TextEditingController();
 
-  /// 0 = camera step, 1 = reading step
-  int _step = 0;
+  CameraController? _cameraController;
+  bool _initializingCamera = false;
+  bool _cameraReady = false;
+  bool _capturingPhoto = false;
+  bool _flashOn = false;
+  String? _cameraError;
   String? _photoPath;
-  bool _skippedPhoto = false;
-  bool _openingCamera = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _openBackCamera();
-    });
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.enableCameraOnInit) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _initBackCamera();
+      });
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _cameraController?.dispose();
     _readingController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final controller = _cameraController;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (state == AppLifecycleState.inactive) {
+      controller.dispose();
+      _cameraController = null;
+      if (mounted) setState(() => _cameraReady = false);
+    } else if (state == AppLifecycleState.resumed &&
+        _photoPath == null &&
+        widget.enableCameraOnInit) {
+      _initBackCamera();
+    }
   }
 
   Future<bool> _ensureCameraPermission() async {
     var status = await Permission.camera.status;
     if (status.isGranted) return true;
     status = await Permission.camera.request();
-    if (status.isGranted) return true;
-    if (mounted) {
-      AppSnackBar.error(
-        context,
-        title: 'Camera permission needed',
-        message: 'Allow camera access to capture the odometer photo, or skip.',
-      );
-    }
-    return false;
+    return status.isGranted;
   }
 
-  Future<void> _openBackCamera() async {
-    if (_openingCamera) return;
-    setState(() => _openingCamera = true);
+  Future<void> _initBackCamera() async {
+    if (_initializingCamera) return;
+    setState(() {
+      _initializingCamera = true;
+      _cameraError = null;
+      _cameraReady = false;
+    });
+
     try {
       final allowed = await _ensureCameraPermission();
-      if (!allowed) return;
+      if (!allowed) {
+        if (mounted) {
+          setState(() {
+            _cameraError =
+                'Camera permission is needed for live odometer capture.';
+          });
+        }
+        return;
+      }
 
+      final cameras = await availableCameras();
+      if (cameras.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _cameraError = 'No camera found on this device.';
+          });
+        }
+        return;
+      }
+
+      final backCamera = cameras.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.back,
+        orElse: () => cameras.first,
+      );
+
+      await _cameraController?.dispose();
+      final controller = CameraController(
+        backCamera,
+        ResolutionPreset.high,
+        enableAudio: false,
+        imageFormatGroup: ImageFormatGroup.jpeg,
+      );
+      _cameraController = controller;
+      await controller.initialize();
+      await controller.setFlashMode(FlashMode.off);
+
+      if (!mounted) return;
+      setState(() {
+        _cameraReady = true;
+        _flashOn = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _cameraError = 'Camera preview unavailable. Use System Camera or Retry.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _initializingCamera = false);
+    }
+  }
+
+  Future<void> _toggleFlash() async {
+    final controller = _cameraController;
+    if (controller == null || !_cameraReady) return;
+    try {
+      final next = !_flashOn;
+      await controller.setFlashMode(next ? FlashMode.torch : FlashMode.off);
+      if (mounted) setState(() => _flashOn = next);
+    } catch (_) {}
+  }
+
+  Future<void> _captureFromPreview() async {
+    final controller = _cameraController;
+    if (controller == null || !_cameraReady || _capturingPhoto) return;
+    setState(() => _capturingPhoto = true);
+    try {
+      final file = await controller.takePicture();
+      if (!mounted) return;
+      setState(() {
+        _photoPath = file.path;
+      });
+    } catch (e) {
+      if (mounted) {
+        AppSnackBar.error(
+          context,
+          title: 'Capture failed',
+          message: e.toString().replaceAll('Exception: ', ''),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _capturingPhoto = false);
+    }
+  }
+
+  Future<void> _openSystemCameraFallback() async {
+    try {
       final file = await _picker.pickImage(
         source: ImageSource.camera,
         preferredCameraDevice: CameraDevice.rear,
         imageQuality: 85,
         maxWidth: 1920,
       );
-      if (!mounted) return;
-      if (file != null) {
-        setState(() {
-          _photoPath = file.path;
-          _skippedPhoto = false;
-          _step = 1;
-        });
+      if (file != null && mounted) {
+        setState(() => _photoPath = file.path);
       }
     } catch (e) {
       if (mounted) {
@@ -115,45 +221,52 @@ class _OdometerCapturePageState extends State<OdometerCapturePage> {
           message: e.toString().replaceAll('Exception: ', ''),
         );
       }
-    } finally {
-      if (mounted) setState(() => _openingCamera = false);
     }
   }
 
-  void _skipPhoto() {
-    setState(() {
-      _photoPath = null;
-      _skippedPhoto = true;
-      _step = 1;
-    });
+  void _retakePhoto() {
+    setState(() => _photoPath = null);
+    if (!_cameraReady && widget.enableCameraOnInit) {
+      _initBackCamera();
+    }
   }
 
-  void _submitReading() {
+  double? _parseOptionalReading({required bool strict}) {
+    final raw = _readingController.text.trim().replaceAll(',', '');
+    if (raw.isEmpty) return null;
+    final parsed = double.tryParse(raw);
+    if (parsed == null && strict) {
+      AppSnackBar.error(
+        context,
+        title: 'Invalid reading',
+        message: 'Enter a valid odometer number (km).',
+      );
+    }
+    return parsed;
+  }
+
+  void _submitAndContinue() {
     final raw = _readingController.text.trim().replaceAll(',', '');
     double? reading;
     if (raw.isNotEmpty) {
-      reading = double.tryParse(raw);
-      if (reading == null) {
-        AppSnackBar.error(
-          context,
-          title: 'Invalid reading',
-          message: 'Enter a valid odometer number (km).',
-        );
-        return;
-      }
+      reading = _parseOptionalReading(strict: true);
+      if (reading == null) return;
     }
 
     Navigator.of(context).pop(
       OdometerCaptureResult(
         photoPath: _photoPath,
         readingKm: reading,
-        skippedPhoto: _skippedPhoto || _photoPath == null,
+        skippedPhoto: _photoPath == null,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final isCheckOut = widget.actionLabel.toLowerCase().contains('out');
+    final hasPhoto = _photoPath != null && File(_photoPath!).existsSync();
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -176,262 +289,400 @@ class _OdometerCapturePageState extends State<OdometerCapturePage> {
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          child: _step == 0 ? _buildCameraStep() : _buildReadingStep(),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCameraStep() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFF7ED),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFFED7AA)),
-          ),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.speed_rounded, color: Color(0xFFEA580C)),
-              const SizedBox(width: 10),
+              // 1. Message banner at top
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF7ED),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFFED7AA)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.speed_rounded,
+                      color: Color(0xFFEA580C),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Enter odometer km & capture photo for ${widget.actionLabel.toLowerCase()}.',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF9A3412),
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // 2. Odometer number TextField right above the camera
+              TextField(
+                controller: _readingController,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                ],
+                style: GoogleFonts.outfit(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF0F172A),
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Odometer reading (km)',
+                  labelStyle: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF64748B),
+                  ),
+                  hintText: 'e.g. 45230.5',
+                  hintStyle: GoogleFonts.outfit(color: const Color(0xFF94A3B8)),
+                  prefixIcon: const Icon(
+                    Icons.pin_outlined,
+                    color: Color(0xFFEA580C),
+                    size: 20,
+                  ),
+                  suffixText: 'km',
+                  suffixStyle: GoogleFonts.outfit(
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF64748B),
+                  ),
+                  filled: true,
+                  fillColor: Colors.white,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide:
+                        const BorderSide(color: Color(0xFFEA580C), width: 1.4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // 3. Inline Back Camera Viewfinder or Captured Photo Preview
               Expanded(
-                child: Text(
-                  'Capture your vehicle odometer with the back camera before ${widget.actionLabel.toLowerCase()}.',
-                  style: GoogleFonts.outfit(
-                    fontSize: 13.5,
-                    color: const Color(0xFF9A3412),
-                    height: 1.35,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F172A),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: _buildCameraBody(hasPhoto),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // 4. Bottom Check In / Check Out action button on the same page
+              SizedBox(
+                height: 50,
+                child: ElevatedButton.icon(
+                  onPressed: _capturingPhoto ? null : _submitAndContinue,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isCheckOut
+                        ? const Color(0xFFEF4444)
+                        : AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: Icon(
+                    isCheckOut ? Icons.logout_rounded : Icons.login_rounded,
+                    size: 20,
+                  ),
+                  label: Text(
+                    hasPhoto
+                        ? widget.actionLabel
+                        : '${widget.actionLabel} (Without Photo)',
+                    style: GoogleFonts.outfit(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
         ),
-        const Spacer(),
-        Center(
-          child: Container(
-            width: 120,
-            height: 120,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF1E8),
-              shape: BoxShape.circle,
-              border: Border.all(color: const Color(0xFFFDBA74), width: 2),
-            ),
-            child: _openingCamera
-                ? const Padding(
-                    padding: EdgeInsets.all(36),
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      color: Color(0xFFEA580C),
-                    ),
-                  )
-                : const Icon(
-                    Icons.photo_camera_back_rounded,
-                    size: 48,
-                    color: Color(0xFFEA580C),
-                  ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        Text(
-          _openingCamera ? 'Opening back camera…' : 'Ready to capture',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.outfit(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            color: const Color(0xFF334155),
-          ),
-        ),
-        const Spacer(),
-        SizedBox(
-          height: 48,
-          child: ElevatedButton.icon(
-            onPressed: _openingCamera ? null : _openBackCamera,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFEA580C),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            icon: const Icon(Icons.camera_alt_rounded, size: 20),
-            label: Text(
-              'Open Back Camera',
-              style: GoogleFonts.outfit(
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 46,
-          child: OutlinedButton(
-            onPressed: _openingCamera ? null : _skipPhoto,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFF64748B),
-              side: const BorderSide(color: Color(0xFFCBD5E1)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: Text(
-              'Skip Photo',
-              style: GoogleFonts.outfit(
-                fontWeight: FontWeight.w600,
-                fontSize: 14.5,
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 
-  Widget _buildReadingStep() {
-    final hasPhoto = _photoPath != null && File(_photoPath!).existsSync();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (hasPhoto) ...[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: AspectRatio(
-              aspectRatio: 16 / 10,
-              child: Image.file(
-                File(_photoPath!),
-                fit: BoxFit.cover,
+  Widget _buildCameraBody(bool hasPhoto) {
+    if (hasPhoto) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.file(
+            File(_photoPath!),
+            fit: BoxFit.cover,
+          ),
+          Positioned(
+            top: 12,
+            right: 12,
+            child: Material(
+              color: Colors.black.withValues(alpha: 0.65),
+              borderRadius: BorderRadius.circular(20),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: _retakePhoto,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.refresh_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Retake',
+                        style: GoogleFonts.outfit(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          TextButton.icon(
-            onPressed: () {
-              setState(() {
-                _step = 0;
-                _photoPath = null;
-                _skippedPhoto = false;
-              });
-              _openBackCamera();
-            },
-            icon: const Icon(Icons.refresh_rounded, size: 18),
-            label: Text(
-              'Retake photo',
-              style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
+          Positioned(
+            bottom: 12,
+            left: 12,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0xFF16A34A).withValues(alpha: 0.9),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    color: Colors.white,
+                    size: 15,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Odometer photo captured',
+                    style: GoogleFonts.outfit(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ] else
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(12),
+        ],
+      );
+    }
+
+    if (_cameraReady && _cameraController != null) {
+      final controller = _cameraController!;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipRect(
+            child: FittedBox(
+              fit: BoxFit.cover,
+              child: SizedBox(
+                width: controller.value.previewSize?.height ?? 720,
+                height: controller.value.previewSize?.width ?? 1280,
+                child: CameraPreview(controller),
+              ),
             ),
-            child: Row(
+          ),
+          Positioned(
+            top: 12,
+            right: 12,
+            child: Material(
+              color: Colors.black.withValues(alpha: 0.55),
+              shape: const CircleBorder(),
+              child: IconButton(
+                onPressed: _toggleFlash,
+                icon: Icon(
+                  _flashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                  color: _flashOn ? const Color(0xFFFBBF24) : Colors.white,
+                  size: 20,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 14,
+            left: 0,
+            right: 0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.info_outline_rounded, color: Color(0xFF64748B)),
-                const SizedBox(width: 10),
-                Expanded(
+                GestureDetector(
+                  onTap: _capturingPhoto ? null : _captureFromPreview,
+                  child: Container(
+                    width: 66,
+                    height: 66,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.22),
+                      border: Border.all(color: Colors.white, width: 3),
+                    ),
+                    child: Center(
+                      child: _capturingPhoto
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Container(
+                              width: 50,
+                              height: 50,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white,
+                              ),
+                              child: const Icon(
+                                Icons.camera_alt_rounded,
+                                color: Color(0xFF0F172A),
+                                size: 24,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                   child: Text(
-                    'Photo skipped. You can still enter the odometer reading.',
+                    'Tap shutter to capture photo',
                     style: GoogleFonts.outfit(
-                      fontSize: 13,
-                      color: const Color(0xFF475569),
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
               ],
             ),
           ),
-        const SizedBox(height: 20),
-        Text(
-          'Odometer reading (km)',
-          style: GoogleFonts.outfit(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-            color: const Color(0xFF334155),
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _readingController,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-          ],
-          style: GoogleFonts.outfit(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFF0F172A),
-          ),
-          decoration: InputDecoration(
-            hintText: 'e.g. 45230.5',
-            hintStyle: GoogleFonts.outfit(color: const Color(0xFF94A3B8)),
-            filled: true,
-            fillColor: Colors.white,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        ],
+      );
+    }
+
+    if (_initializingCamera) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: Color(0xFFEA580C),
             ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFFEA580C), width: 1.4),
-            ),
-            suffixText: 'km',
-            suffixStyle: GoogleFonts.outfit(
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF64748B),
-            ),
-          ),
-        ),
-        const Spacer(),
-        SizedBox(
-          height: 48,
-          child: ElevatedButton(
-            onPressed: _submitReading,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: Text(
-              'Continue ${widget.actionLabel}',
+            const SizedBox(height: 12),
+            Text(
+              'Starting back camera…',
               style: GoogleFonts.outfit(
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
+                color: Colors.white70,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
               ),
             ),
-          ),
+          ],
         ),
-        const SizedBox(height: 8),
-        TextButton(
-          onPressed: () {
-            setState(() => _step = 0);
-          },
-          child: Text(
-            'Back',
-            style: GoogleFonts.outfit(
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF64748B),
+      );
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.photo_camera_back_rounded,
+              color: Colors.white70,
+              size: 42,
             ),
-          ),
+            const SizedBox(height: 10),
+            Text(
+              _cameraError ?? 'Tap below to capture your odometer photo.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.outfit(
+                color: Colors.white70,
+                fontSize: 13,
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: _initBackCamera,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFEA580C),
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                  label: const Text('Retry Camera'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _openSystemCameraFallback,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white54),
+                  ),
+                  icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                  label: const Text('System Camera'),
+                ),
+              ],
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

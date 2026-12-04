@@ -36,6 +36,9 @@ class LocationRecord {
     this.bearing,
     this.source = 'native',
     this.syncStatus = 'pending',
+    this.gpsEnabled = true,
+    this.mockLocation = false,
+    this.locationPermission = 'granted',
   });
 
   final String id;
@@ -52,6 +55,9 @@ class LocationRecord {
   final DateTime recordedAt;
   final String source;
   final String syncStatus;
+  final bool gpsEnabled;
+  final bool mockLocation;
+  final String locationPermission;
 
   GeoPoint get point => GeoPoint(latitude, longitude);
 
@@ -70,6 +76,9 @@ class LocationRecord {
         'recorded_at': recordedAt.millisecondsSinceEpoch,
         'source': source,
         'sync_status': syncStatus,
+        'gps_enabled': gpsEnabled ? 1 : 0,
+        'mock_location': mockLocation ? 1 : 0,
+        'location_permission': locationPermission,
       };
 
   factory LocationRecord.fromMap(Map<String, Object?> map) => LocationRecord(
@@ -87,6 +96,10 @@ class LocationRecord {
         recordedAt: DateTime.fromMillisecondsSinceEpoch(map['recorded_at'] as int),
         source: (map['source'] as String?) ?? 'native',
         syncStatus: (map['sync_status'] as String?) ?? 'pending',
+        gpsEnabled: (map['gps_enabled'] as int? ?? 1) != 0,
+        mockLocation: (map['mock_location'] as int? ?? 0) != 0,
+        locationPermission:
+            (map['location_permission'] as String?) ?? 'granted',
       );
 }
 

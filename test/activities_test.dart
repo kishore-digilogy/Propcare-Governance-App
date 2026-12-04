@@ -1059,13 +1059,17 @@ void main() {
       expect(find.widgetWithText(ElevatedButton, 'Send MOM'), findsNothing);
       expect(caughtDetails, isNull);
 
-      // Tapping step 2 without submitting visit details blocks navigation
+      // Tapping step 2 without submitting visit details allows proceeding to MOM
       await tester.tap(find.text('MOM'));
       await tester.pumpAndSettle();
-      expect(find.text('Please submit visit details first before proceeding to MOM.'), findsOneWidget);
+      expect(
+        find.text('Please submit visit details first before proceeding to MOM.'),
+        findsNothing,
+      );
+      expect(find.widgetWithText(ElevatedButton, 'Send MOM'), findsOneWidget);
 
-      // Dismiss SnackBar before tapping static bottom bar button
-      await tester.pump(const Duration(seconds: 5));
+      // Navigate back to step 1 (Checklist & Visit Details) to submit visit
+      await tester.tap(find.text('Checklist'));
       await tester.pumpAndSettle();
 
       // Select Client Met explicitly before completing

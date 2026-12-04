@@ -768,9 +768,11 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     required String capturedAt,
     int? batteryPercent,
     bool? batteryCharging,
+    bool gpsEnabled = true,
   }) async {
     const path = '/attendance/pings';
     final payload = <String, dynamic>{
+      'gpsEnabled': gpsEnabled,
       'geo': _geoPayload(
         latitude: latitude,
         longitude: longitude,

@@ -147,7 +147,7 @@ class TrackingBridge(
             )
             putExtra(
                 TrackingService.KEY_STATIONARY_SECONDS,
-                (call.argument<Any>("stationarySeconds") as? Number)?.toLong() ?: 300L,
+                (call.argument<Any>("stationarySeconds") as? Number)?.toLong() ?: 120L,
             )
             call.argument<String>("activityId")?.let { putExtra(TrackingService.KEY_ACTIVITY_ID, it) }
             call.argument<String>("siteId")?.let { putExtra(TrackingService.KEY_SITE_ID, it) }

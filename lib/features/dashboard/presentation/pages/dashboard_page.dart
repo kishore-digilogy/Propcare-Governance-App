@@ -5547,100 +5547,80 @@ class _WebAlertsAndUpcomingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Key Alerts
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.02),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
+        // ── Key Alerts (no outer wrapper container)
+        InkWell(
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const NotificationsPage(),
               ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            );
+          },
+          borderRadius: BorderRadius.circular(10),
+          child: Row(
             children: [
-              InkWell(
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const NotificationsPage(),
-                    ),
-                  );
-                },
-                borderRadius: BorderRadius.circular(10),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: const Color(0xFFDBEAFE)),
-                      ),
-                      child: const Icon(
-                        Icons.notifications_none_rounded,
-                        size: 17,
-                        color: Color(0xFF0284C7),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Key Alerts',
-                      style: GoogleFonts.outfit(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF0F172A),
-                      ),
-                    ),
-                    const Spacer(),
-                    Container(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE0F2FE),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        '${alerts.length}',
-                        style: GoogleFonts.outfit(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF0284C7),
-                        ),
-                      ),
-                    ),
-                  ],
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFFDBEAFE)),
+                ),
+                child: const Icon(
+                  Icons.notifications_none_rounded,
+                  size: 17,
+                  color: Color(0xFF0284C7),
                 ),
               ),
-              const SizedBox(height: 14),
-              if (alerts.isEmpty)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text(
-                      'No Critical Alerts In Your Allocation.',
-                      style: GoogleFonts.outfit(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF94A3B8),
-                      ),
-                    ),
+              const SizedBox(width: 10),
+              Text(
+                'Key Alerts',
+                style: GoogleFonts.outfit(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F2FE),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '${alerts.length}',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF0284C7),
                   ),
-                )
-              else
-                for (final a in alerts) _KeyAlertItemCard(alert: a),
+                ),
+              ),
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        if (alerts.isEmpty)
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'No Critical Alerts In Your Allocation.',
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF94A3B8),
+                ),
+              ),
+            ),
+          )
+        else
+          for (final a in alerts) _KeyAlertItemCard(alert: a),
         const SizedBox(height: 14),
 
         // ── Upcoming Activities
@@ -5677,128 +5657,112 @@ class _UpcomingActivitiesSectionState
     final upcoming = widget.upcoming;
     final itemsToDisplay = upcoming.take(_previewCount).toList();
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // ── Upcoming Activities (no outer wrapper container)
+        Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFFDBEAFE)),
+              ),
+              child: const Icon(
+                Icons.calendar_month_outlined,
+                size: 17,
+                color: Color(0xFF2563EB),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              'Upcoming Activities',
+              style: GoogleFonts.outfit(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF0F172A),
+              ),
+            ),
+            if (upcoming.isNotEmpty) ...[
+              const Spacer(),
               Container(
-                width: 32,
-                height: 32,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: const Color(0xFFEFF6FF),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFDBEAFE)),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
-                  Icons.calendar_month_outlined,
-                  size: 17,
-                  color: Color(0xFF2563EB),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'Upcoming Activities',
-                style: GoogleFonts.outfit(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF0F172A),
-                ),
-              ),
-              if (upcoming.isNotEmpty) ...[
-                const Spacer(),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '${upcoming.length}',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF2563EB),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 14),
-          if (upcoming.isEmpty)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  'No Upcoming Visits In Your Allocation. New Dates Will Appear Here.',
-                  textAlign: TextAlign.center,
+                  '${upcoming.length}',
                   style: GoogleFonts.outfit(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF94A3B8),
-                  ),
-                ),
-              ),
-            )
-          else ...[
-            for (final u in itemsToDisplay)
-              UpcomingActivityItemCard(activity: u),
-            if (upcoming.length > _previewCount) ...[
-              const SizedBox(height: 8),
-              InkWell(
-                onTap: () => _openAllUpcomingPage(context),
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFDBEAFE)),
-                  ),
-                  alignment: Alignment.center,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        'View All',
-                        style: GoogleFonts.outfit(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF2563EB),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 16,
-                        color: Color(0xFF2563EB),
-                      ),
-                    ],
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF2563EB),
                   ),
                 ),
               ),
             ],
           ],
+        ),
+        const SizedBox(height: 12),
+        if (upcoming.isEmpty)
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'No Upcoming Visits In Your Allocation. New Dates Will Appear Here.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF94A3B8),
+                ),
+              ),
+            ),
+          )
+        else ...[
+          for (final u in itemsToDisplay)
+            UpcomingActivityItemCard(activity: u),
+          if (upcoming.length > _previewCount) ...[
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: () => _openAllUpcomingPage(context),
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFDBEAFE)),
+                ),
+                alignment: Alignment.center,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'View All',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF2563EB),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 16,
+                      color: Color(0xFF2563EB),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
-      ),
+      ],
     );
   }
 }
@@ -5807,6 +5771,27 @@ class _KeyAlertItemCard extends StatelessWidget {
   final KeyAlertModel alert;
   const _KeyAlertItemCard({required this.alert});
 
+  void _openAlertTarget(BuildContext context) {
+    final href = alert.href;
+    if (href.contains('statusBucket=due') || href.contains('activities')) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const ActivitiesPage(isTeam: true)),
+      );
+    } else if (href.contains('renewals')) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const RenewalSitesPage()),
+      );
+    } else if (href.contains('issues')) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const IssuesPage()),
+      );
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const ActivitiesPage(isTeam: true)),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tone = alert.tone.toLowerCase();
@@ -5814,161 +5799,111 @@ class _KeyAlertItemCard extends StatelessWidget {
     final isOrange = tone == 'orange' ||
         tone == 'amber' ||
         alert.title.toLowerCase().contains('renew');
-    final isBlue = !isRed && !isOrange;
 
-    final headerBg = isRed
-        ? const Color(0xFFEF4444)
-        : (isOrange ? const Color(0xFFF59E0B) : const Color(0xFF0284C7));
-    final bodyBg = isRed
-        ? const Color(0xFFFEF2F2)
-        : (isOrange ? const Color(0xFFFFFBEB) : const Color(0xFFF0F9FF));
-    final borderColor = isRed
-        ? const Color(0xFFFECACA)
-        : (isOrange ? const Color(0xFFFDE68A) : const Color(0xFFBAE6FD));
-    final textColor = isRed
-        ? const Color(0xFFDC2626)
-        : (isOrange ? const Color(0xFFD97706) : const Color(0xFF0284C7));
+    final avatarBg = isRed
+        ? const Color(0xFFDC6B6B)
+        : (isOrange ? const Color(0xFFE59A4C) : const Color(0xFF5B9BD5));
 
-    String headerTag = 'ALERT';
+    String avatarTag = 'OPEN';
     if (isRed) {
-      headerTag = 'DUE';
+      avatarTag = 'DUE';
     } else if (isOrange) {
       final m = RegExp(r'(\d+)').firstMatch(alert.title);
-      headerTag = m != null ? '${m.group(1)} D' : '30 D';
-    } else if (isBlue) {
-      headerTag = 'OPEN';
+      avatarTag = m != null ? '${m.group(1)}D' : '30D';
     }
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.015),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
-          ),
-        ],
-      ),
-      child: InkWell(
-        onTap: () {
-          final href = alert.href;
-          if (href.contains('statusBucket=due') || href.contains('activities')) {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const ActivitiesPage(isTeam: true),
-              ),
-            );
-          } else if (href.contains('renewals')) {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const RenewalSitesPage()),
-            );
-          } else if (href.contains('issues')) {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const IssuesPage()),
-            );
-          } else {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const ActivitiesPage(isTeam: true),
-              ),
-            );
-          }
-        },
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              // Ticket counter badge
-              Container(
-                width: 46,
-                decoration: BoxDecoration(
-                  color: bodyBg,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: borderColor),
+    final timeLabel = alert.time?.trim();
+    final hasTime = timeLabel != null && timeLabel.isNotEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: const Color(0xFFF3F4F6),
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: () => _openAlertTarget(context),
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 14,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // Soft solid coral/amber/blue squircle avatar matching reference design
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: avatarBg,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    avatarTag,
+                    style: GoogleFonts.outfit(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      decoration: BoxDecoration(
-                        color: headerBg,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(9),
+                const SizedBox(width: 14),
+                // Alert title, optional time, and message
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              alert.title,
+                              style: GoogleFonts.outfit(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF111827),
+                                height: 1.2,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (hasTime) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              timeLabel,
+                              style: GoogleFonts.outfit(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (alert.detail.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          alert.detail,
+                          style: GoogleFonts.outfit(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w400,
+                            color: const Color(0xFF525866),
+                            height: 1.35,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        headerTag,
-                        style: GoogleFonts.outfit(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Text(
-                        '${alert.count > 0 ? alert.count : (alert.title.isNotEmpty ? '!' : '0')}',
-                        style: GoogleFonts.outfit(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: textColor,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Alert title and detail
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      alert.title,
-                      style: GoogleFonts.outfit(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF0F172A),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (alert.detail.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        alert.detail,
-                        style: GoogleFonts.outfit(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF64748B),
-                          height: 1.3,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(
-                Icons.arrow_forward_rounded,
-                size: 16,
-                color: Color(0xFF94A3B8),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

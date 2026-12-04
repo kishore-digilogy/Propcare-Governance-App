@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:propcare_governance/core/storage/hive_storage.dart';
 import 'package:propcare_governance/features/mom/data/datasources/mom_remote_datasource.dart';
 import 'package:propcare_governance/features/mom/data/models/mom_activity_model.dart';
 import 'package:propcare_governance/features/mom/data/models/mom_by_site_model.dart';
@@ -10,6 +11,8 @@ import 'package:propcare_governance/features/mom/presentation/pages/mom_page.dar
 
 class MockMomRemoteDataSource implements MomRemoteDataSource {
   final List<MomActivityModel> dummyActivities;
+  Map<String, dynamic>? lastSentPayload;
+  String? lastSentActivityId;
 
   MockMomRemoteDataSource({List<MomActivityModel>? activities})
       : dummyActivities = activities ??
@@ -110,6 +113,8 @@ class MockMomRemoteDataSource implements MomRemoteDataSource {
     required String activityId,
     required Map<String, dynamic> payload,
   }) async {
+    lastSentActivityId = activityId;
+    lastSentPayload = payload;
     return true;
   }
 
@@ -292,30 +297,12 @@ void main() {
       expect(find.text('All sites'), findsOneWidget);
       expect(find.text('Pick A Visit To Send Or Review MOM.'), findsOneWidget);
 
-      // Verify Visit selector and Summary strip
-      expect(find.textContaining('Select Visit'), findsOneWidget);
-      expect(find.text('Governance'), findsWidgets);
-      expect(find.text('Visit date'), findsWidgets);
-
-      // Verify Style Switcher: Dropdown, Badges, Cards
-      expect(find.text('Dropdown'), findsOneWidget);
-      expect(find.text('Badges'), findsOneWidget);
-      expect(find.text('Cards'), findsOneWidget);
-
-      // Switch style to Badges
-      await tester.tap(find.text('Badges'));
-      await tester.pumpAndSettle();
-
-      // Switch style to Cards
-      await tester.tap(find.text('Cards'));
-      await tester.pumpAndSettle();
-
-      // Switch back to Dropdown
-      await tester.tap(find.text('Dropdown'));
-      await tester.pumpAndSettle();
-
-      // Status pill & Role dropdown
-      expect(find.textContaining('SENT ON'), findsOneWidget);
+      // Visit Selector / Summary / Metric / Status-Role overview is hidden for now
+      expect(find.textContaining('Select Visit'), findsNothing);
+      expect(find.text('Dropdown'), findsNothing);
+      expect(find.text('Badges'), findsNothing);
+      expect(find.text('Cards'), findsNothing);
+      expect(find.textContaining('SENT ON'), findsNothing);
 
       // Sub-tabs: MOM and Action Points
       expect(find.text('MOM'), findsWidgets);
@@ -336,5 +323,147 @@ void main() {
 
       bloc.close();
     });
+
+    testWidgets(
+      'Pending MOM form lets user add Points Discussed (point, department, targetDate) and closing email text, and posts exact payload',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final mockDataSource = MockMomRemoteDataSource();
+        final bloc = MomBloc(dataSource: mockDataSource)
+          ..add(const LoadMomBySite());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MomPage(bloc: bloc),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Select pending activity ACT-BE8E3 directly to open its MOM form
+        await tester.tap(find.text('CRRM Review').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('POINTS DISCUSSED'), findsOneWidget);
+        expect(find.text('Add Point'), findsOneWidget);
+        expect(find.text('Email'), findsOneWidget);
+
+        // Add one point
+        await tester.ensureVisible(find.text('Add Point'));
+        await tester.tap(find.text('Add Point'));
+        await tester.pumpAndSettle();
+
+        final pointField = find.widgetWithText(TextField, 'Observation / Action');
+        expect(pointField, findsOneWidget);
+        await tester.enterText(pointField, 'FLoor cleaning not good');
+
+        // Select Department -> EHS
+        await tester.tap(find.text('Select Department'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('EHS').last);
+        await tester.pumpAndSettle();
+
+        // Send MOM
+        await tester.ensureVisible(find.text('Send MOM'));
+        await tester.tap(find.text('Send MOM'));
+        await tester.pumpAndSettle();
+
+        expect(mockDataSource.lastSentActivityId, equals('act-2'));
+        final payload = mockDataSource.lastSentPayload!;
+        expect(payload['to'], equals(['kishorekumar@digilogy.co']));
+        expect(payload['cc'], isA<List>());
+        expect(payload['closing'],
+            equals('Next governance visit will follow the scheduled frequency. Action points are tracked in PropCare with owners and TAT.'));
+        final pts = List<Map<String, dynamic>>.from(payload['points'] as List);
+        expect(pts.length, equals(1));
+        expect(pts.first['point'], equals('FLoor cleaning not good'));
+        expect(pts.first['department'], equals('EHS'));
+        expect((pts.first['targetDate'] as String), isNotEmpty);
+
+        bloc.close();
+      },
+    );
+
+    testWidgets(
+      'Multi-email To/Cc stores all entered emails and always shows top 5 suggestions',
+      (tester) async {
+        HiveStorage.clearRecipientEmailHistoryForTesting();
+        addTearDown(HiveStorage.clearRecipientEmailHistoryForTesting);
+
+        tester.view.physicalSize = const Size(1200, 2000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final mockDataSource = MockMomRemoteDataSource();
+        final bloc = MomBloc(dataSource: mockDataSource)
+          ..add(const LoadMomBySite());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MomPage(bloc: bloc),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('CRRM Review').first);
+        await tester.pumpAndSettle();
+
+        // Enter 7 emails into To: all 7 must be stored in history
+        final allEntered = [
+          'u1@digilogy.co',
+          'u2@digilogy.co',
+          'u3@digilogy.co',
+          'u4@digilogy.co',
+          'u5@digilogy.co',
+          'u6@digilogy.co',
+          'u7@digilogy.co',
+        ];
+        final toInput = find.widgetWithText(TextField, 'Add Email...').first;
+        final toAddBtn = find.widgetWithText(OutlinedButton, 'Add').first;
+        for (final email in allEntered) {
+          await tester.enterText(toInput, email);
+          await tester.tap(toAddBtn);
+          await tester.pumpAndSettle();
+        }
+
+        // All 7 emails persisted without truncation
+        expect(HiveStorage.savedRecipientEmails.length, equals(7));
+
+        // Cc (which starts empty) shows ONLY top 5 suggestions always
+        expect(find.text('u7@digilogy.co'), findsWidgets);
+        expect(find.text('u6@digilogy.co'), findsWidgets);
+        expect(find.text('u5@digilogy.co'), findsWidgets);
+        expect(find.text('u4@digilogy.co'), findsWidgets);
+        expect(find.text('u3@digilogy.co'), findsWidgets);
+        final top5 = HiveStorage.topRecipientEmailSuggestions(limit: 5);
+        expect(top5, equals(['u7@digilogy.co', 'u6@digilogy.co', 'u5@digilogy.co', 'u4@digilogy.co', 'u3@digilogy.co']));
+
+        // Typing filters stored list beyond top 5 (finds u1@digilogy.co)
+        final ccInput = find.widgetWithText(TextField, 'Add Email...').last;
+        await tester.enterText(ccInput, 'u1@');
+        await tester.pumpAndSettle();
+        final filtered = HiveStorage.topRecipientEmailSuggestions(query: 'u1@', limit: 5);
+        expect(filtered, equals(['u1@digilogy.co']));
+
+        // Clicking suggestion adds chip cleanly
+        await tester.tap(find.text('u1@digilogy.co').last);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Send MOM'));
+        await tester.tap(find.text('Send MOM'));
+        await tester.pumpAndSettle();
+
+        final payload = mockDataSource.lastSentPayload!;
+        expect(payload['to'], containsAll(allEntered));
+        expect(payload['cc'], contains('u1@digilogy.co'));
+
+        bloc.close();
+      },
+    );
   });
 }

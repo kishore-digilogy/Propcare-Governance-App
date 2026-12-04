@@ -436,4 +436,125 @@ void main() {
     expect(find.text('Governance Overview'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  test('KeyAlertModel.fromJson parses optional time and dates cleanly', () {
+    final withClockTime = KeyAlertModel.fromJson({
+      'tone': 'red',
+      'title': 'SOS alert',
+      'detail': 'Help needed',
+      'time': '10:30',
+    });
+    expect(withClockTime.time, '10:30');
+
+    final withDateOnly = KeyAlertModel.fromJson({
+      'tone': 'orange',
+      'title': 'Renewal Watch',
+      'detail': 'Expiring soon',
+      'dueDate': '2026-12-04',
+    });
+    expect(withDateOnly.time, '4 Dec');
+
+    final withoutTime = KeyAlertModel.fromJson({
+      'tone': 'blue',
+      'title': 'Open tickets',
+      'detail': '2 active issues',
+    });
+    expect(withoutTime.time, isNull);
+  });
+
+  testWidgets(
+    'Key Alerts and Upcoming Activities render without outer containers, use muted squircle avatars, and cut top-right notch only on Upcoming Activities',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            backgroundColor: Colors.white,
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: WebAlertsAndUpcomingCard(
+                alerts: const [
+                  KeyAlertModel(
+                    tone: 'red',
+                    title: 'Governance overdue',
+                    detail: '1 activity past due for your role.',
+                    href: '/activities/team?statusBucket=due',
+                    count: 1,
+                    time: '10:30',
+                  ),
+                  KeyAlertModel(
+                    tone: 'orange',
+                    title: 'Renewal Watch (30d)',
+                    detail: '2 sites due for renewal.',
+                    href: '/sites/renewals',
+                    count: 2,
+                  ),
+                  KeyAlertModel(
+                    tone: 'blue',
+                    title: 'Open Issues',
+                    detail: '3 issues assigned.',
+                    href: '/issues',
+                    count: 3,
+                  ),
+                ],
+                upcoming: const [
+                  UpcomingActivityModel(
+                    id: 'act-today',
+                    title: 'Cluster Lead Visit',
+                    siteName: 'Hero Motocorp Limited HK',
+                    dueDate: '2026-12-04',
+                    daysUntil: 0,
+                    state: 'Today',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Headers and item text render directly without outer card containers
+      expect(find.text('Key Alerts'), findsOneWidget);
+      expect(find.text('Upcoming Activities'), findsOneWidget);
+      expect(find.text('Governance overdue'), findsOneWidget);
+      expect(find.text('10:30'), findsOneWidget);
+      expect(find.text('DUE'), findsOneWidget);
+      expect(find.text('30D'), findsOneWidget);
+      expect(find.text('OPEN'), findsOneWidget);
+      expect(find.text('Cluster Lead Visit'), findsOneWidget);
+      expect(find.text('Hero Motocorp Limited HK'), findsOneWidget);
+      expect(find.text('Today'), findsOneWidget);
+
+      // Verify avatar squircle colors match the muted coral-red / warm amber / slate-blue palette
+      final containers = tester.widgetList<Container>(find.byType(Container));
+      final avatarDecorations = containers
+          .map((c) => c.decoration)
+          .whereType<BoxDecoration>()
+          .map((d) => d.color)
+          .toList();
+      expect(avatarDecorations, contains(const Color(0xFFDC6B6B)));
+      expect(avatarDecorations, contains(const Color(0xFFE59A4C)));
+      expect(avatarDecorations, contains(const Color(0xFF5B9BD5)));
+
+      // Only Upcoming Activities card has the top-right cutout notch (none on Key Alerts)
+      final clippedPaths = tester
+          .widgetList<ClipPath>(find.byType(ClipPath))
+          .where((cp) => cp.clipper != null)
+          .toList();
+      expect(clippedPaths.length, 1);
+
+      // Due label sits in top-right notch with black-with-opacity styling
+      final todayWidget = tester.widget<Text>(find.text('Today'));
+      expect(todayWidget.style?.color, Colors.black.withValues(alpha: 0.65));
+
+      // Both Key Alerts cards and Upcoming Activity cards use soft grey #F3F4F6 fill
+      final cardMaterials = tester
+          .widgetList<Material>(find.byType(Material))
+          .where((m) => m.color == const Color(0xFFF3F4F6))
+          .toList();
+      expect(cardMaterials.length, 4);
+      expect(find.byIcon(Icons.arrow_forward_rounded), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -19,6 +19,7 @@ import '../../services/tracking_controller.dart';
 import '../pages/clock_in_page.dart';
 import '../pages/field_tracking_page.dart';
 import 'activity_picker_bottom_sheet.dart';
+import 'gps_guard_dialog.dart';
 
 /// Clean & Compact Attendance Duty Card for Dashboard Header.
 /// When user checks in for duty, it starts tracking and opens the dedicated FieldTrackingPage.
@@ -349,102 +350,19 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
     ).push(MaterialPageRoute(builder: (_) => const FieldTrackingPage()));
   }
 
-  Future<bool> _ensureLocationPermissionsForDuty() async {
-    if (!_controller.isMobile) return true;
-
-    // 1. Verify GPS service is enabled
-    final isGpsEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!isGpsEnabled) {
-      if (!mounted) return false;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              const Icon(Icons.location_disabled_rounded, color: Color(0xFFEF4444), size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text('GPS Location Required', style: GoogleFonts.outfit(fontWeight: FontWeight.w700, fontSize: 16)),
-              ),
-            ],
-          ),
-          content: Text(
-            'GPS location services are currently turned off. Please turn on GPS on your device to start field duty tracking.',
-            style: GoogleFonts.outfit(fontSize: 13.5, color: const Color(0xFF475569)),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('Cancel', style: GoogleFonts.outfit(color: const Color(0xFF64748B))),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2563EB),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: () {
-                Navigator.pop(ctx);
-                Geolocator.openLocationSettings();
-              },
-              child: Text('Turn On GPS', style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
-            ),
-          ],
-        ),
-      );
-      return false;
-    }
-
-    // 2. Check location permission
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-
-    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-      if (!mounted) return false;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              const Icon(Icons.security_rounded, color: Color(0xFFEF4444), size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text('Location Permission Needed', style: GoogleFonts.outfit(fontWeight: FontWeight.w700, fontSize: 16)),
-              ),
-            ],
-          ),
-          content: Text(
-            'Location access is required to verify your field attendance and track visits. Please enable location permissions in Settings.',
-            style: GoogleFonts.outfit(fontSize: 13.5, color: const Color(0xFF475569)),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('Cancel', style: GoogleFonts.outfit(color: const Color(0xFF64748B))),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2563EB),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: () {
-                Navigator.pop(ctx);
-                openAppSettings();
-              },
-              child: Text('Open Settings', style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
-            ),
-          ],
-        ),
-      );
-      return false;
-    }
+  Future<bool> _ensureLocationPermissionsForDuty({
+    String actionLabel = 'check in',
+    bool checkAlways = true,
+  }) async {
+    final ready = await ensureGpsEnabledForDuty(
+      context,
+      actionLabel: actionLabel,
+      requireMobile: _controller.isMobile,
+    );
+    if (!ready || !checkAlways || !_controller.isMobile) return ready;
 
     // 3. Check for "Always Allow" background location
+    final permission = await Geolocator.checkPermission();
     if (permission != LocationPermission.always) {
       try {
         final bgStatus = await Permission.locationAlways.request();
@@ -655,6 +573,12 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
       return;
     }
 
+    final hasGps = await _ensureLocationPermissionsForDuty(
+      actionLabel: 'check out',
+      checkAlways: false,
+    );
+    if (!hasGps || !mounted) return;
+
     final activeId =
         LocationTrackingService.instance.activeActivityId ??
         _serverCheckedInActivityId ??
@@ -667,24 +591,28 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
         controller: _controller,
         defaultActivityId: activeId,
         onConfirm: (selectedActivity) async {
-          await LocationTrackingService.instance.flushPendingPings();
+          if (_controller.isMobile &&
+              !(await Geolocator.isLocationServiceEnabled())) {
+            throw Exception(
+              'Location services are disabled on your device. Please turn on GPS.',
+            );
+          }
           final loc = await LocationService.getCurrentLocation();
+          try {
+            await LocationTrackingService.instance.flushPendingPings();
+          } catch (_) {}
           final checkOutId = selectedActivity?.id ?? activeId;
 
           if (checkOutId != null && checkOutId.isNotEmpty) {
-            try {
-              await AttendanceRemoteDataSourceImpl().markAttendance(
-                activityId: checkOutId,
-                type: 'checkout',
-                latitude: loc.latitude,
-                longitude: loc.longitude,
-                accuracy: loc.accuracy,
-                capturedAt: loc.capturedAt,
-                batteryPercent: loc.batteryPercent,
-              );
-            } catch (e) {
-              developer.log('Check-out notice: $e', name: 'Dashboard');
-            }
+            await AttendanceRemoteDataSourceImpl().markAttendance(
+              activityId: checkOutId,
+              type: 'checkout',
+              latitude: loc.latitude,
+              longitude: loc.longitude,
+              accuracy: loc.accuracy,
+              capturedAt: loc.capturedAt,
+              batteryPercent: loc.batteryPercent,
+            );
           }
 
           await LocationTrackingService.instance.stopTracking();
@@ -2254,10 +2182,11 @@ class ConfirmDutyCheckOutDialogState
     } catch (e) {
       if (mounted) {
         setState(() => _isSubmitting = false);
-        AppSnackBar.showError(
+        await showDutyActionErrorDialog(
           context,
+          title: 'Check-Out Failed',
           error: e,
-          title: 'Check-Out Notice',
+          actionLabel: 'check out',
         );
       }
     }

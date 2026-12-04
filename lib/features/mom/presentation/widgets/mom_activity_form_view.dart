@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/storage/hive_storage.dart';
 import '../../data/models/mom_activity_model.dart';
 import '../../data/models/mom_by_site_model.dart';
 import '../bloc/mom_bloc.dart';
 import '../bloc/mom_event.dart';
+import 'multi_email_chip_input.dart';
 
 const _kBlue = Color(0xFF1A73E8);
 const _kSlate = Color(0xFF64748B);
@@ -13,6 +15,32 @@ const _kBorder = Color(0xFFE2E8F0);
 const _kAmber = Color(0xFFD97706);
 const _kGreen = Color(0xFF16A34A);
 const _kDarkText = Color(0xFF0F172A);
+
+const _kDefaultClosingText =
+    'Next governance visit will follow the scheduled frequency. Action points are tracked in PropCare with owners and TAT.';
+
+const List<String> _kMomDepartments = [
+  'Operations',
+  'HR',
+  'EHS',
+  'L&D',
+  'Technical',
+  'Sales',
+];
+
+class _EditableMomPoint {
+  final TextEditingController pointController;
+  String department;
+  String targetDate;
+
+  _EditableMomPoint({
+    required String point,
+    required this.department,
+    required this.targetDate,
+  }) : pointController = TextEditingController(text: point);
+
+  void dispose() => pointController.dispose();
+}
 
 /// View displaying the MOM Form & Action Points (Matching Image 10 & Action Points).
 class MomActivityFormView extends StatefulWidget {
@@ -32,15 +60,23 @@ class MomActivityFormView extends StatefulWidget {
 }
 
 class _MomActivityFormViewState extends State<MomActivityFormView> {
+  /// Hidden for now; set true to re-enable Visit Selector, Summary Strip,
+  /// Metric Cards, and Status/Role header strip in the future.
+  static const bool _showVisitOverviewSection = false;
+
   int _selectedSubTab = 0; // 0 = MOM, 1 = Action Points
   int _visitSelectorStyle = 0; // 0 = Dropdown (Default), 1 = Wrapped Badges, 2 = Card Tiles
 
-  late final TextEditingController _toController;
-  late final TextEditingController _ccController;
-  late final TextEditingController _subjectController;
-  late final TextEditingController _bodyController;
-  late final TextEditingController _meetingAttendeesController;
-  late final TextEditingController _clientAttendeesController;
+  final List<String> _toList = [];
+  final List<String> _ccList = [];
+  final TextEditingController _subjectController = TextEditingController();
+  final TextEditingController _bodyController = TextEditingController();
+  final TextEditingController _meetingAttendeesController =
+      TextEditingController();
+  final TextEditingController _clientAttendeesController =
+      TextEditingController();
+  final TextEditingController _closingController = TextEditingController();
+  final List<_EditableMomPoint> _points = [];
 
   @override
   void initState() {
@@ -51,7 +87,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
   @override
   void didUpdateWidget(covariant MomActivityFormView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.activity.id != widget.activity.id) {
+    if (oldWidget.activity.id != widget.activity.id ||
+        oldWidget.activity.mom.sentAt != widget.activity.mom.sentAt) {
       _initFormData();
     }
   }
@@ -59,45 +96,58 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
   void _initFormData() {
     final act = widget.activity;
 
-    final toText = act.mom.to.isNotEmpty
-        ? act.mom.to.join(', ')
-        : 'kishorekumar@digilogy.co';
-    _toController = TextEditingController(text: toText);
+    _toList
+      ..clear()
+      ..addAll(
+        act.mom.to.isNotEmpty ? act.mom.to : const ['kishorekumar@digilogy.co'],
+      );
+    _ccList
+      ..clear()
+      ..addAll(act.mom.cc);
 
-    final ccText = act.mom.cc.isNotEmpty ? act.mom.cc.join(', ') : '';
-    _ccController = TextEditingController(text: ccText);
+    if (act.mom.sentAt != null) {
+      HiveStorage.saveRecipientEmails([...act.mom.to, ...act.mom.cc]);
+    }
 
-    final subjectText = act.mom.subject.isNotEmpty
+    _subjectController.text = act.mom.subject.isNotEmpty
         ? act.mom.subject
         : act.generateDefaultSubject(widget.site.siteName);
-    _subjectController = TextEditingController(text: subjectText);
+    _bodyController.text = act.mom.body;
+    _meetingAttendeesController.text = act.mom.meetingAttendees;
+    _clientAttendeesController.text = act.mom.clientAttendees;
+    _closingController.text =
+        act.mom.closing.isNotEmpty ? act.mom.closing : _kDefaultClosingText;
 
-    _bodyController = TextEditingController(text: act.mom.body);
-    _meetingAttendeesController =
-        TextEditingController(text: act.mom.meetingAttendees);
-    _clientAttendeesController =
-        TextEditingController(text: act.mom.clientAttendees);
+    for (final p in _points) {
+      p.dispose();
+    }
+    _points.clear();
+    for (final mp in act.mom.points) {
+      _points.add(
+        _EditableMomPoint(
+          point: mp.point,
+          department: mp.department == 'LD' ? 'L&D' : mp.department,
+          targetDate: mp.targetDate,
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
-    _toController.dispose();
-    _ccController.dispose();
     _subjectController.dispose();
     _bodyController.dispose();
     _meetingAttendeesController.dispose();
     _clientAttendeesController.dispose();
+    _closingController.dispose();
+    for (final p in _points) {
+      p.dispose();
+    }
     super.dispose();
   }
 
   void _sendMomEmail() {
-    final toList = _toController.text
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
-
-    if (toList.isEmpty) {
+    if (_toList.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please add at least one recipient in "To".'),
@@ -107,20 +157,30 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       return;
     }
 
-    final ccList = _ccController.text
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
+    HiveStorage.saveRecipientEmails([..._toList, ..._ccList]);
+
+    final pointsPayload = _points
+        .map((p) {
+          final rawDept = p.department.trim();
+          final deptVal = (rawDept == 'L&D') ? 'LD' : rawDept;
+          return {
+            'point': p.pointController.text.trim(),
+            'targetDate': p.targetDate.trim(),
+            if (deptVal.isNotEmpty) 'department': deptVal,
+          };
+        })
+        .where((p) => (p['point'] as String).isNotEmpty)
         .toList();
 
     final payload = {
-      'to': toList,
-      'cc': ccList,
+      'to': List<String>.from(_toList),
+      'cc': List<String>.from(_ccList),
       'subject': _subjectController.text.trim(),
       'body': _bodyController.text.trim(),
       'meetingAttendees': _meetingAttendeesController.text.trim(),
       'clientAttendees': _clientAttendeesController.text.trim(),
-      'points': widget.activity.mom.points.map((p) => p.toJson()).toList(),
+      'points': pointsPayload,
+      'closing': _closingController.text.trim(),
     };
 
     context.read<MomBloc>().add(
@@ -218,145 +278,147 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             ),
             const SizedBox(height: 16),
 
-            // ── Visit Selection (Dropdown / Badges / Cards) ─────────────────
-            if (activities.isNotEmpty) ...[
-              _buildVisitSelectorSection(act, activities),
-              const SizedBox(height: 12),
+            // ── Visit Selection, Summary, Metrics & Status/Role Strip (Hidden for now) ──
+            if (_showVisitOverviewSection) ...[
+              if (activities.isNotEmpty) ...[
+                _buildVisitSelectorSection(act, activities),
+                const SizedBox(height: 12),
 
-              // ── Summary Strip: Governance | Role | Visit date | Status ────
-              _buildSummaryStrip(act, isSent),
-              const SizedBox(height: 16),
-            ],
-
-            // ── 3 Metric Cards Row (All, Pending, Completed) ───────────────
-            Row(
-              children: [
-                Expanded(
-                  child: _DetailMetricCard(
-                    title: 'All',
-                    count: activities.length,
-                    icon: Icons.mail_outline_rounded,
-                    activeColor: _kBlue,
-                    isSelected: true,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _DetailMetricCard(
-                    title: 'Pending',
-                    count: activities.where((a) => a.isPending).length,
-                    icon: Icons.access_time_rounded,
-                    activeColor: _kAmber,
-                    bgColor: const Color(0xFFFFFBEB),
-                    borderColor: const Color(0xFFFDE68A),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _DetailMetricCard(
-                    title: 'Completed',
-                    count: activities.where((a) => a.isSent).length,
-                    icon: Icons.check_circle_outline_rounded,
-                    activeColor: _kGreen,
-                    bgColor: const Color(0xFFF0FDF4),
-                    borderColor: const Color(0xFFBBF7D0),
-                  ),
-                ),
+                // ── Summary Strip: Governance | Role | Visit date | Status ────
+                _buildSummaryStrip(act, isSent),
+                const SizedBox(height: 16),
               ],
-            ),
-            const SizedBox(height: 18),
 
-            // ── Sub-row: Green Sent Pill / Amber Pill on Left, Role Dropdown on Right ──
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                // Status Pill
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isSent
-                        ? const Color(0xFFDCFCE7)
-                        : const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isSent
-                          ? const Color(0xFFBBF7D0)
-                          : const Color(0xFFFDE68A),
+              // ── 3 Metric Cards Row (All, Pending, Completed) ───────────────
+              Row(
+                children: [
+                  Expanded(
+                    child: _DetailMetricCard(
+                      title: 'All',
+                      count: activities.length,
+                      icon: Icons.mail_outline_rounded,
+                      activeColor: _kBlue,
+                      isSelected: true,
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isSent
-                            ? Icons.check_circle_rounded
-                            : Icons.access_time_rounded,
-                        size: 15,
-                        color: isSent ? _kGreen : _kAmber,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        isSent
-                            ? 'SENT ON ${act.formattedSentAt.isNotEmpty ? act.formattedSentAt : act.formattedVisitDate}'
-                            : 'MOM PENDING',
-                        style: GoogleFonts.outfit(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: isSent ? _kGreen : _kAmber,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
-                    ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _DetailMetricCard(
+                      title: 'Pending',
+                      count: activities.where((a) => a.isPending).length,
+                      icon: Icons.access_time_rounded,
+                      activeColor: _kAmber,
+                      bgColor: const Color(0xFFFFFBEB),
+                      borderColor: const Color(0xFFFDE68A),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _DetailMetricCard(
+                      title: 'Completed',
+                      count: activities.where((a) => a.isSent).length,
+                      icon: Icons.check_circle_outline_rounded,
+                      activeColor: _kGreen,
+                      bgColor: const Color(0xFFF0FDF4),
+                      borderColor: const Color(0xFFBBF7D0),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
 
-                // Role Dropdown [ EHS ⌵ ]
-                if (availableRoles.isNotEmpty)
+              // ── Sub-row: Green Sent Pill / Amber Pill on Left, Role Dropdown on Right ──
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // Status Pill
                   Container(
-                    height: 36,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: _kBorder),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
                     ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: availableRoles.contains(currentRole)
-                            ? currentRole
-                            : availableRoles.first,
-                        icon: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          size: 18,
-                          color: _kSlate,
-                        ),
-                        style: GoogleFonts.outfit(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: _kDarkText,
-                        ),
-                        items: availableRoles.map((role) {
-                          return DropdownMenuItem<String>(
-                            value: role,
-                            child: Text(role),
-                          );
-                        }).toList(),
-                        onChanged: (newRole) {
-                          if (newRole != null) {
-                            context
-                                .read<MomBloc>()
-                                .add(SelectMomRole(newRole));
-                          }
-                        },
+                    decoration: BoxDecoration(
+                      color: isSent
+                          ? const Color(0xFFDCFCE7)
+                          : const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isSent
+                            ? const Color(0xFFBBF7D0)
+                            : const Color(0xFFFDE68A),
                       ),
                     ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isSent
+                              ? Icons.check_circle_rounded
+                              : Icons.access_time_rounded,
+                          size: 15,
+                          color: isSent ? _kGreen : _kAmber,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          isSent
+                              ? 'SENT ON ${act.formattedSentAt.isNotEmpty ? act.formattedSentAt : act.formattedVisitDate}'
+                              : 'MOM PENDING',
+                          style: GoogleFonts.outfit(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: isSent ? _kGreen : _kAmber,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 18),
+
+                  // Role Dropdown [ EHS ⌵ ]
+                  if (availableRoles.isNotEmpty)
+                    Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: _kBorder),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: availableRoles.contains(currentRole)
+                              ? currentRole
+                              : availableRoles.first,
+                          icon: const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: _kSlate,
+                          ),
+                          style: GoogleFonts.outfit(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: _kDarkText,
+                          ),
+                          items: availableRoles.map((role) {
+                            return DropdownMenuItem<String>(
+                              value: role,
+                              child: Text(role),
+                            );
+                          }).toList(),
+                          onChanged: (newRole) {
+                            if (newRole != null) {
+                              context
+                                  .read<MomBloc>()
+                                  .add(SelectMomRole(newRole));
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 18),
+            ],
 
             // ── Main Card (Activity Title + Sub-tabs + Content) ────────────
             Container(
@@ -1057,25 +1119,43 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
 
   // ── MOM Sub-tab Content (To, Cc, Subject, Body, Attendees) ────────────────
   Widget _buildMomSubTabContent(MomActivityModel act, bool isSent) {
+    final isWide = MediaQuery.sizeOf(context).width >= 720;
+    final toInput = MultiEmailChipInput(
+      key: ValueKey('mom_to_${act.id}'),
+      label: 'To *',
+      emails: _toList,
+      isReadonly: isSent,
+      onAdd: (email) => setState(() => _toList.add(email)),
+      onRemove: (email) => setState(() => _toList.remove(email)),
+    );
+    final ccInput = MultiEmailChipInput(
+      key: ValueKey('mom_cc_${act.id}'),
+      label: 'Cc',
+      emails: _ccList,
+      isReadonly: isSent,
+      onAdd: (email) => setState(() => _ccList.add(email)),
+      onRemove: (email) => setState(() => _ccList.remove(email)),
+      chipBackgroundColor: const Color(0xFFEFF6FF),
+      chipBorderColor: const Color(0xFFBFDBFE),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // To *
-        _fieldLabel('To *'),
-        _readonlyOrEditableField(
-          controller: _toController,
-          isReadonly: isSent,
-          hint: 'e.g. client@example.com',
-        ),
-        const SizedBox(height: 14),
-
-        // Cc
-        _fieldLabel('Cc'),
-        _readonlyOrEditableField(
-          controller: _ccController,
-          isReadonly: isSent,
-          hint: 'Add comma-separated emails',
-        ),
+        if (isWide)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: toInput),
+              const SizedBox(width: 16),
+              Expanded(child: ccInput),
+            ],
+          )
+        else ...[
+          toInput,
+          const SizedBox(height: 14),
+          ccInput,
+        ],
         const SizedBox(height: 14),
 
         // Subject *
@@ -1114,6 +1194,66 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           isReadonly: isSent,
           maxLines: 2,
           hint: 'Names Of Client Attendees',
+        ),
+        const SizedBox(height: 18),
+
+        // POINTS DISCUSSED section
+        Text(
+          'POINTS DISCUSSED',
+          style: GoogleFonts.outfit(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFF475569),
+            letterSpacing: 0.6,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _buildPointsDiscussedSection(isSent: isSent),
+        if (!isSent) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () {
+              setState(() {
+                _points.add(
+                  _EditableMomPoint(
+                    point: '',
+                    department: '',
+                    targetDate: DateTime.now()
+                        .toIso8601String()
+                        .split('T')
+                        .first,
+                  ),
+                );
+              });
+            },
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _kBlue,
+              backgroundColor: Colors.white,
+              side: const BorderSide(color: Color(0xFFD0E1FD)),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            icon: const Icon(Icons.add, size: 16),
+            label: Text(
+              'Add Point',
+              style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+
+        // Email closing statement
+        _fieldLabel('Email'),
+        _readonlyOrEditableField(
+          controller: _closingController,
+          isReadonly: isSent,
+          maxLines: 3,
+          hint: _kDefaultClosingText,
         ),
         const SizedBox(height: 22),
 
@@ -1228,6 +1368,490 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(color: _kBlue, width: 1.5),
         ),
+      ),
+    );
+  }
+
+  String _formatTargetDate(String iso) {
+    if (iso.isEmpty) return 'Select Date';
+    final dt = DateTime.tryParse(iso);
+    if (dt == null) return iso;
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    const weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+    return '${dt.day} ${months[dt.month - 1]} ${dt.year} ${weekdays[dt.weekday - 1]}';
+  }
+
+  Future<void> _pickTargetDate(int index) async {
+    final point = _points[index];
+    final initial = DateTime.tryParse(point.targetDate) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        point.targetDate = picked.toIso8601String().split('T').first;
+      });
+    }
+  }
+
+  void _showDepartmentPicker(int index) {
+    var search = '';
+    final currentDept = _points[index].department;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (context, setModalState) {
+          final filtered = _kMomDepartments
+              .where((d) => d.toLowerCase().contains(search.toLowerCase()))
+              .toList();
+
+          return Dialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Select Department',
+                          style: GoogleFonts.outfit(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: _kDarkText,
+                          ),
+                        ),
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () => Navigator.of(dialogCtx).pop(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      onChanged: (v) => setModalState(() => search = v),
+                      style: GoogleFonts.outfit(fontSize: 13),
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        hintText: 'Search department...',
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: const BorderSide(color: _kBorder),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: const BorderSide(color: _kBorder),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 240),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) =>
+                            const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                        itemBuilder: (context, i) {
+                          final dept = filtered[i];
+                          final selected = dept == currentDept;
+                          return ListTile(
+                            dense: true,
+                            title: Text(
+                              dept,
+                              style: GoogleFonts.outfit(
+                                fontSize: 13.5,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: selected ? _kBlue : _kDarkText,
+                              ),
+                            ),
+                            trailing: selected
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    size: 18,
+                                    color: _kBlue,
+                                  )
+                                : null,
+                            onTap: () {
+                              setState(() {
+                                _points[index].department = dept;
+                              });
+                              Navigator.of(dialogCtx).pop();
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildDepartmentSelectorWidget(int idx, bool isSent) {
+    final dept = _points[idx].department;
+    final hasDept = dept.isNotEmpty;
+    if (isSent) {
+      return Text(
+        hasDept ? dept : '—',
+        style: GoogleFonts.outfit(fontSize: 12.5, color: _kDarkText),
+      );
+    }
+    return InkWell(
+      onTap: () => _showDepartmentPicker(idx),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: _kBorder),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(
+              child: Text(
+                hasDept ? dept : 'Select Department',
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: hasDept ? _kDarkText : _kSlate,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.keyboard_arrow_down_rounded,
+                size: 16, color: _kSlate),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTargetDateWidget(int idx, bool isSent) {
+    final point = _points[idx];
+    final hasDate = point.targetDate.isNotEmpty;
+    if (isSent) {
+      return Text(
+        hasDate ? _formatTargetDate(point.targetDate) : '—',
+        style: GoogleFonts.outfit(fontSize: 12.5, color: _kDarkText),
+      );
+    }
+    return InkWell(
+      onTap: () => _pickTargetDate(idx),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: _kBorder),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Icon(
+                Icons.calendar_today_outlined,
+                size: 13,
+                color: _kBlue,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                hasDate ? _formatTargetDate(point.targetDate) : 'Select Date',
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: hasDate ? _kDarkText : _kSlate,
+                ),
+              ),
+            ),
+            if (hasDate)
+              InkWell(
+                onTap: () => setState(() => point.targetDate = ''),
+                borderRadius: BorderRadius.circular(10),
+                child: const Padding(
+                  padding: EdgeInsets.all(2),
+                  child: Icon(Icons.close_rounded, size: 14, color: _kSlate),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPointsDiscussedSection({required bool isSent}) {
+    final isWide = MediaQuery.sizeOf(context).width >= 600;
+
+    if (_points.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: _kBorder),
+        ),
+        child: Text(
+          isSent
+              ? 'No points discussed were recorded.'
+              : 'No points added yet — tap "+ Add Point" below.',
+          style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
+        ),
+      );
+    }
+
+    if (!isWide) {
+      return Column(
+        children: List.generate(_points.length, (idx) {
+          final p = _points[idx];
+          return Container(
+            margin: EdgeInsets.only(bottom: idx == _points.length - 1 ? 0 : 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: _kBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: isSent
+                          ? Text(
+                              p.pointController.text,
+                              style: GoogleFonts.outfit(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: _kDarkText,
+                              ),
+                            )
+                          : TextField(
+                              controller: p.pointController,
+                              style: GoogleFonts.outfit(
+                                fontSize: 13,
+                                color: _kDarkText,
+                              ),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                border: InputBorder.none,
+                                hintText: 'Observation / Action',
+                                hintStyle: GoogleFonts.outfit(
+                                  fontSize: 13,
+                                  color: _kSlate.withValues(alpha: 0.7),
+                                ),
+                              ),
+                            ),
+                    ),
+                    if (!isSent)
+                      IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: _kBlue,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            final removed = _points.removeAt(idx);
+                            removed.dispose();
+                          });
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: _buildDepartmentSelectorWidget(idx, isSent)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _buildTargetDateWidget(idx, isSent)),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: const BoxDecoration(
+              color: Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(9)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 6,
+                  child: Text(
+                    'Point',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _kSlate,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    'Department',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _kSlate,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 4,
+                  child: Text(
+                    'Target',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _kSlate,
+                    ),
+                  ),
+                ),
+                if (!isSent) const SizedBox(width: 36),
+              ],
+            ),
+          ),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+          ...List.generate(_points.length, (idx) {
+            final p = _points[idx];
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: idx > 0
+                      ? const BorderSide(color: Color(0xFFF1F5F9))
+                      : BorderSide.none,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 6,
+                    child: isSent
+                        ? Text(
+                            p.pointController.text,
+                            style: GoogleFonts.outfit(
+                              fontSize: 13,
+                              color: _kDarkText,
+                            ),
+                          )
+                        : TextField(
+                            controller: p.pointController,
+                            style: GoogleFonts.outfit(
+                              fontSize: 13,
+                              color: _kDarkText,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              border: InputBorder.none,
+                              hintText: 'Observation / Action',
+                              hintStyle: GoogleFonts.outfit(
+                                fontSize: 13,
+                                color: _kSlate.withValues(alpha: 0.7),
+                              ),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 3,
+                    child: _buildDepartmentSelectorWidget(idx, isSent),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 4,
+                    child: _buildTargetDateWidget(idx, isSent),
+                  ),
+                  if (!isSent)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        size: 18,
+                        color: _kBlue,
+                      ),
+                      onPressed: () {
+                        setState(() {
+                          final removed = _points.removeAt(idx);
+                          removed.dispose();
+                        });
+                      },
+                    ),
+                ],
+              ),
+            );
+          }),
+        ],
       ),
     );
   }

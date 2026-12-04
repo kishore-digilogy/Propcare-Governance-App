@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -17,6 +18,7 @@ import '../../core/widgets/google_route_map.dart';
 import '../../data/models/place.dart';
 import '../../services/tracking_controller.dart';
 import '../widgets/activity_picker_bottom_sheet.dart';
+import '../widgets/gps_guard_dialog.dart';
 import 'location_tracking_page.dart';
 
 /// Dedicated Field Tracking & Site Attendance Page.
@@ -351,6 +353,13 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
   }
 
   Future<void> _handleOfficeCheckOut() async {
+    final hasGps = await ensureGpsEnabledForDuty(
+      context,
+      actionLabel: 'check out',
+      requireMobile: _controller.isMobile,
+    );
+    if (!hasGps || !mounted) return;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -380,7 +389,16 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
 
     if (confirmed == true) {
       try {
-        await LocationTrackingService.instance.flushPendingPings();
+        if (_controller.isMobile &&
+            !(await Geolocator.isLocationServiceEnabled())) {
+          throw Exception(
+            'Location services are disabled on your device. Please turn on GPS.',
+          );
+        }
+        await LocationService.getCurrentLocation();
+        try {
+          await LocationTrackingService.instance.flushPendingPings();
+        } catch (_) {}
         await _controller.officeCheckOut();
         await LocationTrackingService.instance.stopTracking();
         if (mounted) {
@@ -388,7 +406,12 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
         }
       } catch (e) {
         if (mounted) {
-          AppSnackBar.error(context, message: e.toString());
+          await showDutyActionErrorDialog(
+            context,
+            title: 'Check-Out Failed',
+            error: e,
+            actionLabel: 'check out',
+          );
         }
       }
     }

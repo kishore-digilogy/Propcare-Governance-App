@@ -48,7 +48,7 @@ class AppConfig {
   // ── Tracking engine ───────────────────────────────────────────────────────
   static const int locationIntervalMs = 12000; // 12 s target cadence
   static const double distanceFilterMeters = 5;
-  static const Duration stationaryThreshold = Duration(minutes: 5);
+  static const Duration stationaryThreshold = Duration(minutes: 2);
   static const double stationaryRadiusMeters = 30;
   static const double stationaryBreakHysteresis = 1.6; // 30 m → 48 m break
   // A new hold is ignored until the employee has moved this far from the

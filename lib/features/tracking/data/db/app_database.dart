@@ -51,11 +51,12 @@ class AppDatabase {
       return _factory.openDatabase(
         _path!,
         options: OpenDatabaseOptions(
-          version: 1,
+          version: 2,
           onConfigure: (db) async {
             await db.execute('PRAGMA foreign_keys = ON');
           },
           onCreate: _onCreate,
+          onUpgrade: _onUpgrade,
           onOpen: _onOpen,
         ),
       );
@@ -73,13 +74,28 @@ class AppDatabase {
 
     return openDatabase(
       path,
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
       onOpen: _onOpen,
     );
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      for (final stmt in [
+        'ALTER TABLE location_records ADD COLUMN gps_enabled INTEGER NOT NULL DEFAULT 1',
+        'ALTER TABLE location_records ADD COLUMN mock_location INTEGER NOT NULL DEFAULT 0',
+        "ALTER TABLE location_records ADD COLUMN location_permission TEXT NOT NULL DEFAULT 'granted'",
+      ]) {
+        try {
+          await db.execute(stmt);
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> _onOpen(Database db) async {
@@ -206,7 +222,10 @@ class AppDatabase {
         movement_status TEXT NOT NULL DEFAULT 'unknown',
         recorded_at INTEGER NOT NULL,
         source TEXT NOT NULL DEFAULT 'native',
-        sync_status TEXT NOT NULL DEFAULT 'pending'
+        sync_status TEXT NOT NULL DEFAULT 'pending',
+        gps_enabled INTEGER NOT NULL DEFAULT 1,
+        mock_location INTEGER NOT NULL DEFAULT 0,
+        location_permission TEXT NOT NULL DEFAULT 'granted'
       )
     ''');
     batch.execute('CREATE INDEX idx_locations_session ON location_records(session_id, recorded_at)');

@@ -29,6 +29,10 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         static let authToken = "propcare.tracking.authToken"
         static let origin = "propcare.tracking.origin"
         static let lastPingAt = "propcare.tracking.lastPingAt"
+        static let pendingPings = "propcare.tracking.pendingPings"
+        static let lastBufferedPingAt = "propcare.tracking.lastBufferedPingAt"
+        static let lastLat = "propcare.tracking.lastLat"
+        static let lastLng = "propcare.tracking.lastLng"
     }
 
     private let methodChannel: FlutterMethodChannel
@@ -44,7 +48,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
     private var intervalMs: TimeInterval = 12
     private var distanceFilter: CLLocationDistance = 5
     private var stationaryRadius: CLLocationDistance = 30
-    private var stationarySeconds: TimeInterval = 300
+    private var stationarySeconds: TimeInterval = 120
 
     private var anchor: CLLocation?
     private var anchorSince: Date?
@@ -58,7 +62,9 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
     private var heartbeatTimer: Timer?
 
     private var lastLocationForPing: CLLocation?
-    private let pingIntervalSeconds: TimeInterval = 300 // 5 minutes native background ping
+    private let pingIntervalSeconds: TimeInterval = 270 // Recommended 270s (~4.5m) batch flush
+    private let batchPointGapSeconds: TimeInterval = 30
+    private let maxBatchItems = 30
     private var pingTimer: Timer?
     private var lastCapturedLocation: CLLocation?
     private var capturedStationaryForCurrentLocation = false
@@ -261,6 +267,8 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         defaults.set(false, forKey: Keys.tracking)
         defaults.removeObject(forKey: Keys.activityId)
         defaults.removeObject(forKey: Keys.siteId)
+        defaults.removeObject(forKey: Keys.lastLat)
+        defaults.removeObject(forKey: Keys.lastLng)
         emitStatus(false)
         result(true)
     }
@@ -462,13 +470,20 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         defaults.set(milliseconds(now), forKey: Keys.lastFixAt)
         defaults.set(providerName(location), forKey: Keys.provider)
 
-        // ── Native background 5-minute ping directly to API ──────────────────
+        // ── Native background batch buffer + 270s flush to API ────────────────
         lastLocationForPing = location
+        if abs(location.coordinate.latitude) > 0.0001 || abs(location.coordinate.longitude) > 0.0001 {
+            defaults.set(location.coordinate.latitude, forKey: Keys.lastLat)
+            defaults.set(location.coordinate.longitude, forKey: Keys.lastLng)
+        }
         if !isAppInForeground {
+            if shouldCaptureToLocalDb {
+                enqueueBackgroundPingItem(location)
+            }
             let lastPing = defaults.double(forKey: Keys.lastPingAt)
             let nowMs = Date().timeIntervalSince1970 * 1000
             if lastPing == 0 || (nowMs - lastPing) >= (pingIntervalSeconds * 1000) {
-                sendLocationPing(location)
+                flushBackgroundPingBatch(fallbackLocation: location)
             }
         }
     }
@@ -490,16 +505,77 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         pingTimer = nil
     }
 
+    private func isoUtcString(_ date: Date = Date()) -> String {
+        let isoFormatter = DateFormatter()
+        isoFormatter.locale = Locale(identifier: "en_US_POSIX")
+        isoFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+        isoFormatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
+        return isoFormatter.string(from: date)
+    }
+
+    private func enqueueBackgroundPingItem(_ location: CLLocation?) {
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        let lastBufferedAt = defaults.double(forKey: Keys.lastBufferedPingAt)
+        if lastBufferedAt > 0 && (nowMs - lastBufferedAt) < (batchPointGapSeconds * 1000) {
+            return
+        }
+
+        let authStatus = CLLocationManager.authorizationStatus()
+        let permGranted = authStatus == .authorizedAlways || authStatus == .authorizedWhenInUse
+        let gpsOn = CLLocationManager.locationServicesEnabled() && permGranted && location != nil
+
+        var geo: [String: Any] = [
+            "capturedAt": isoUtcString(),
+            "locationPermission": permGranted ? (CLLocationManager.locationServicesEnabled() ? "granted" : "gps_off") : "denied",
+        ]
+        let battery = batteryLevel()
+        if battery >= 0 {
+            geo["batteryPercent"] = battery
+        }
+        if gpsOn, let loc = location {
+            defaults.set(loc.coordinate.latitude, forKey: Keys.lastLat)
+            defaults.set(loc.coordinate.longitude, forKey: Keys.lastLng)
+            geo["latitude"] = loc.coordinate.latitude
+            geo["longitude"] = loc.coordinate.longitude
+            geo["accuracy"] = max(1.0, loc.horizontalAccuracy)
+            geo["mockLocation"] = false
+        } else {
+            let fallbackLoc = location ?? lastLocationForPing ?? lastCapturedLocation ?? activeLocation ?? manager.location
+            if let prev = fallbackLoc,
+               abs(prev.coordinate.latitude) > 0.0001 || abs(prev.coordinate.longitude) > 0.0001 {
+                geo["latitude"] = prev.coordinate.latitude
+                geo["longitude"] = prev.coordinate.longitude
+            } else if let prevLat = defaults.object(forKey: Keys.lastLat) as? Double,
+                      let prevLng = defaults.object(forKey: Keys.lastLng) as? Double,
+                      abs(prevLat) > 0.0001 || abs(prevLng) > 0.0001 {
+                geo["latitude"] = prevLat
+                geo["longitude"] = prevLng
+            }
+        }
+
+        let item: [String: Any] = [
+            "gpsEnabled": gpsOn,
+            "geo": geo,
+        ]
+
+        var queue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+        queue.append(item)
+        if queue.count > maxBatchItems * 2 {
+            queue.removeFirst(queue.count - maxBatchItems * 2)
+        }
+        defaults.set(queue, forKey: Keys.pendingPings)
+        defaults.set(nowMs, forKey: Keys.lastBufferedPingAt)
+    }
+
     private func triggerBackgroundPing() {
         guard !isAppInForeground else { return }
         guard defaults.bool(forKey: Keys.tracking) else { return }
         let loc = lastLocationForPing ?? manager.location
-        if let loc = loc {
-            sendLocationPing(loc)
-        }
+        enqueueBackgroundPingItem(loc)
+        flushBackgroundPingBatch(fallbackLocation: loc)
     }
 
-    private func sendLocationPing(_ location: CLLocation) {
+    private func flushBackgroundPingBatch(fallbackLocation: CLLocation?) {
         if isAppInForeground {
             print("[LocationTracking] App in foreground; skipping native Swift ping (handled by Flutter).")
             return
@@ -508,7 +584,6 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         let siteId = defaults.string(forKey: Keys.siteId) ?? ""
         let activityId = defaults.string(forKey: Keys.activityId) ?? ""
         let sessionKey = defaults.string(forKey: Keys.sessionId) ?? sessionId
-        // Geo-only pings; allow while tracking even without site/activity (daily duty).
         guard defaults.bool(forKey: Keys.tracking) ||
                 !siteId.isEmpty ||
                 !activityId.isEmpty ||
@@ -516,11 +591,21 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
 
         let nowMs = Date().timeIntervalSince1970 * 1000
         let lastPing = defaults.double(forKey: Keys.lastPingAt)
-        // Rate-limit check: Server requires min 180s (3m), our cycle is 5m (300s).
         if lastPing > 0 && (nowMs - lastPing) < 180_000 {
-            print("[LocationTracking] Skipping Swift ping: last ping was \((nowMs - lastPing)/1000)s ago (< 180s limit).")
+            print("[LocationTracking] Skipping Swift batch ping: last ping was \((nowMs - lastPing)/1000)s ago (< 180s limit).")
             return
         }
+
+        var queue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+        if queue.isEmpty, let loc = fallbackLocation {
+            enqueueBackgroundPingItem(loc)
+            queue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+        }
+        guard !queue.isEmpty else { return }
+
+        let batchCount = min(queue.count, maxBatchItems)
+        let itemsToSend = Array(queue.prefix(batchCount))
+
         let rawBase = defaults.string(forKey: Keys.baseUrl) ?? "https://stagegovernance.digilogy.dev/api"
         let cleanBase = rawBase.hasSuffix("/") ? rawBase : "\(rawBase)/"
         let normalizedBase = cleanBase.hasSuffix("api/") ? cleanBase : "\(cleanBase)api/"
@@ -547,21 +632,17 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
 
-        let isoFormatter = DateFormatter()
-        isoFormatter.locale = Locale(identifier: "en_US_POSIX")
-        isoFormatter.timeZone = TimeZone(secondsFromGMT: 0)
-        isoFormatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
-        let capturedAt = isoFormatter.string(from: Date())
-
-        let accuracyInt = max(1, Int(location.horizontalAccuracy.rounded()))
-        // New API: pings body is `{ geo }` only.
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        let device: [String: Any] = [
+            "model": UIDevice.current.model,
+            "make": "Apple",
+            "platform": "ios",
+            "osVersion": UIDevice.current.systemVersion,
+            "appVersion": appVersion,
+        ]
         let payload: [String: Any] = [
-            "geo": [
-                "latitude": location.coordinate.latitude,
-                "longitude": location.coordinate.longitude,
-                "accuracy": accuracyInt,
-                "capturedAt": capturedAt
-            ]
+            "device": device,
+            "items": itemsToSend,
         ]
 
         guard let httpBody = try? JSONSerialization.data(withJSONObject: payload) else { return }
@@ -571,18 +652,26 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             ? sessionKey
             : (!siteId.isEmpty ? siteId : (!activityId.isEmpty ? activityId : "duty"))
         let task = URLSession.shared.dataTask(with: request) { [weak self] _, response, error in
+            guard let self = self else { return }
             if let httpResponse = response as? HTTPURLResponse {
                 if httpResponse.statusCode == 200 || httpResponse.statusCode == 201 {
-                    self?.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
-                    print("📍 Native Swift iOS background location ping SUCCESS for \(label) [\(location.coordinate.latitude), \(location.coordinate.longitude)] (HTTP \(httpResponse.statusCode))")
+                    var currentQueue = self.defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+                    if currentQueue.count >= batchCount {
+                        currentQueue.removeFirst(batchCount)
+                    } else {
+                        currentQueue.removeAll()
+                    }
+                    self.defaults.set(currentQueue, forKey: Keys.pendingPings)
+                    self.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
+                    print("📍 Native Swift iOS batch ping (\(batchCount) items) SUCCESS for \(label) (HTTP \(httpResponse.statusCode))")
                 } else if httpResponse.statusCode == 429 {
-                    self?.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
-                    print("⚠️ Native Swift iOS background location ping rate limited (429). Will wait 5 minutes.")
+                    self.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
+                    print("⚠️ Native Swift iOS batch ping rate limited (429).")
                 } else {
-                    print("⚠️ Native Swift iOS background location ping response \(httpResponse.statusCode) for \(label)")
+                    print("⚠️ Native Swift iOS batch ping response \(httpResponse.statusCode) for \(label)")
                 }
             } else if let error = error {
-                print("❌ Native Swift iOS background location ping error: \(error.localizedDescription)")
+                print("❌ Native Swift iOS batch ping error: \(error.localizedDescription)")
             }
         }
         task.resume()

@@ -356,4 +356,98 @@ class HiveStorage {
   static Future<void> clearRecentEmails() async {
     await delete(StorageKeys.recentEmails);
   }
+
+  // ── Recipient Email History (Store All Entered, Suggest Top 5) ────────────
+
+  static final List<String> _memoryRecipientEmails = [];
+
+  @visibleForTesting
+  static void clearRecipientEmailHistoryForTesting() {
+    _memoryRecipientEmails.clear();
+  }
+
+  /// Returns all persisted recipient emails (most recently used first).
+  static List<String> get savedRecipientEmails {
+    try {
+      if (_box != null) {
+        final raw = _box!.get(StorageKeys.savedRecipientEmails);
+        if (raw is List) {
+          return raw
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList();
+        }
+        return [];
+      }
+    } catch (_) {}
+    return List<String>.from(_memoryRecipientEmails);
+  }
+
+  /// Persists a recipient email without capping history length.
+  static Future<void> saveRecipientEmail(String email) async {
+    await saveRecipientEmails([email]);
+  }
+
+  /// Persists multiple recipient emails without capping history length.
+  static Future<void> saveRecipientEmails(Iterable<String> emails) async {
+    final current = savedRecipientEmails;
+    var changed = false;
+
+    for (final raw in emails) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty || !trimmed.contains('@')) continue;
+      current.removeWhere((e) => e.toLowerCase() == trimmed.toLowerCase());
+      current.insert(0, trimmed);
+      changed = true;
+    }
+
+    if (!changed) return;
+
+    if (_box != null) {
+      await put(StorageKeys.savedRecipientEmails, current);
+    } else {
+      _memoryRecipientEmails
+        ..clear()
+        ..addAll(current);
+    }
+  }
+
+  /// Returns up to [limit] (default 5) stored/extra email suggestions matching [query],
+  /// excluding addresses already present in [exclude].
+  static List<String> topRecipientEmailSuggestions({
+    String query = '',
+    Iterable<String> exclude = const [],
+    Iterable<String> extraPool = const [],
+    int limit = 5,
+  }) {
+    final excludedLower = exclude
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    final q = query.trim().toLowerCase();
+
+    final seen = <String>{};
+    final ordered = <String>[];
+
+    void addCandidate(String raw) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty || !trimmed.contains('@')) return;
+      final lower = trimmed.toLowerCase();
+      if (excludedLower.contains(lower)) return;
+      if (!seen.add(lower)) return;
+      if (q.isEmpty || lower.contains(q)) {
+        ordered.add(trimmed);
+      }
+    }
+
+    for (final e in savedRecipientEmails) {
+      addCandidate(e);
+      if (ordered.length >= limit) return ordered;
+    }
+    for (final e in extraPool) {
+      addCandidate(e);
+      if (ordered.length >= limit) return ordered;
+    }
+    return ordered;
+  }
 }

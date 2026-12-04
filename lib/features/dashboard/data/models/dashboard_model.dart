@@ -366,6 +366,7 @@ class KeyAlertModel {
   final String detail;
   final String href;
   final int count;
+  final String? time;
 
   const KeyAlertModel({
     this.tone = 'blue',
@@ -373,7 +374,43 @@ class KeyAlertModel {
     this.detail = '',
     this.href = '',
     this.count = 0,
+    this.time,
   });
+
+  static String? _formatAlertTime(dynamic raw) {
+    if (raw == null) return null;
+    final s = raw.toString().trim();
+    if (s.isEmpty) return null;
+    if (RegExp(r'^\d{1,2}:\d{2}(\s?[AP]M)?$', caseSensitive: false)
+        .hasMatch(s)) {
+      return s;
+    }
+    final dt = DateTime.tryParse(s);
+    if (dt != null) {
+      if (s.contains('T') || RegExp(r'\d{2}:\d{2}').hasMatch(s)) {
+        final local = dt.toLocal();
+        final hh = local.hour.toString().padLeft(2, '0');
+        final mm = local.minute.toString().padLeft(2, '0');
+        return '$hh:$mm';
+      }
+      const months = [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ];
+      return '${dt.day} ${months[dt.month - 1]}';
+    }
+    return s.length <= 12 ? s : null;
+  }
 
   factory KeyAlertModel.fromJson(dynamic item) {
     if (item is KeyAlertModel) return item;
@@ -382,6 +419,15 @@ class KeyAlertModel {
       final detail = item['detail'] as String? ?? '';
       final tone = item['tone'] as String? ?? 'blue';
       final href = item['href'] as String? ?? '';
+      final time = _formatAlertTime(
+        item['time'] ??
+            item['createdAt'] ??
+            item['updatedAt'] ??
+            item['timestamp'] ??
+            item['at'] ??
+            item['dueDate'] ??
+            item['date'],
+      );
 
       int count = 0;
       final countRaw = item['count'];
@@ -402,6 +448,7 @@ class KeyAlertModel {
         detail: detail,
         href: href,
         count: count,
+        time: time,
       );
     }
     final str = item.toString();

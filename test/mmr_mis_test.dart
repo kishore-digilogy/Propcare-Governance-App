@@ -490,11 +490,11 @@ void main() {
 
       // Add a recipient email and send directly without checklist completion
       await tester.enterText(
-        find.widgetWithText(TextField, 'Add New To Email'),
+        find.widgetWithText(TextField, 'Add Email...').first,
         'lead@digilogy.co',
       );
-      await tester.ensureVisible(find.text('Add Email'));
-      await tester.tap(find.text('Add Email'));
+      await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Add').first);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Add').first);
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Send email').last);

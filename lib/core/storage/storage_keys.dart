@@ -18,6 +18,7 @@ class StorageKeys {
   // App flags & history
   static const String isOnboardingSeen = 'is_onboarding_seen';
   static const String recentEmails = 'recent_emails';
+  static const String savedRecipientEmails = 'saved_recipient_emails';
 
   // Continuous Location Tracking
   static const String isDutyCheckedIn = 'is_duty_checked_in';

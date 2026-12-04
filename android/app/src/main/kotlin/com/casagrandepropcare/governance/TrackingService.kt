@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.abs
@@ -67,6 +68,10 @@ class TrackingService : Service(), LocationListener {
         const val KEY_ORIGIN = "origin"
         const val KEY_LAST_PING_AT = "lastPingAt"
         const val KEY_APP_IN_FOREGROUND = "isAppInForeground"
+        const val KEY_PENDING_PINGS = "pendingBackgroundPings"
+        const val KEY_LAST_BUFFERED_PING_AT = "lastBufferedPingAt"
+        const val KEY_LAST_PING_LAT = "lastPingLat"
+        const val KEY_LAST_PING_LNG = "lastPingLng"
 
         fun setAppInForeground(context: Context, inForeground: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -115,7 +120,7 @@ class TrackingService : Service(), LocationListener {
     private var intervalMs = 12_000L
     private var distanceFilter = 5f
     private var stationaryRadius = 30.0
-    private var stationarySeconds = 300L
+    private var stationarySeconds = 120L
 
     private var anchorLat = Double.NaN
     private var anchorLng = Double.NaN
@@ -135,7 +140,9 @@ class TrackingService : Service(), LocationListener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastLocationForPing: Location? = null
-    private val pingIntervalMs = 5 * 60 * 1000L // 5 minutes native background ping
+    private val pingIntervalMs = 270 * 1000L // Recommended 270s (~4.5m) batch flush interval
+    private val batchPointGapMs = 30 * 1000L // ~30s min gap between buffered batch items
+    private val maxBatchItems = 30
     private var lastCapturedLat = Double.NaN
     private var lastCapturedLng = Double.NaN
     private var capturedStationaryForCurrentLocation = false
@@ -146,6 +153,131 @@ class TrackingService : Service(), LocationListener {
             if (updatesRegistered) {
                 mainHandler.postDelayed(this, pingIntervalMs)
             }
+        }
+    }
+
+    private fun isoUtcNow(timeMs: Long = System.currentTimeMillis()): String {
+        val isoFormat = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        return isoFormat.format(java.util.Date(timeMs))
+    }
+
+    private fun isGpsAndPermissionActive(): Pair<Boolean, String> {
+        val hasFine = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) {
+            return Pair(false, "denied")
+        }
+        val gpsOn = try {
+            locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        } catch (_: Exception) {
+            false
+        }
+        return if (gpsOn) Pair(true, "granted") else Pair(false, "gps_off")
+    }
+
+    private fun isMockLocation(location: Location): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                location.isMock
+            } else {
+                @Suppress("DEPRECATION")
+                location.isFromMockProvider
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isValidCoords(lat: Double, lng: Double): Boolean =
+        !lat.isNaN() && !lng.isNaN() && (abs(lat) > 0.0001 || abs(lng) > 0.0001)
+
+    private fun persistLastKnownLatLng(lat: Double, lng: Double) {
+        if (!isValidCoords(lat, lng)) return
+        prefs.edit()
+            .putLong(KEY_LAST_PING_LAT, java.lang.Double.doubleToRawLongBits(lat))
+            .putLong(KEY_LAST_PING_LNG, java.lang.Double.doubleToRawLongBits(lng))
+            .apply()
+    }
+
+    private fun resolveLastKnownLatLng(candidate: Location?): Pair<Double, Double>? {
+        if (candidate != null && isValidCoords(candidate.latitude, candidate.longitude)) {
+            return Pair(candidate.latitude, candidate.longitude)
+        }
+        val lastPingLoc = lastLocationForPing
+        if (lastPingLoc != null && isValidCoords(lastPingLoc.latitude, lastPingLoc.longitude)) {
+            return Pair(lastPingLoc.latitude, lastPingLoc.longitude)
+        }
+        if (isValidCoords(lastCapturedLat, lastCapturedLng)) {
+            return Pair(lastCapturedLat, lastCapturedLng)
+        }
+        if (prefs.contains(KEY_LAST_PING_LAT) && prefs.contains(KEY_LAST_PING_LNG)) {
+            val lat = java.lang.Double.longBitsToDouble(prefs.getLong(KEY_LAST_PING_LAT, 0L))
+            val lng = java.lang.Double.longBitsToDouble(prefs.getLong(KEY_LAST_PING_LNG, 0L))
+            if (isValidCoords(lat, lng)) return Pair(lat, lng)
+        }
+        return null
+    }
+
+    private fun enqueueBackgroundPingItem(location: Location?) {
+        val now = System.currentTimeMillis()
+        val lastBufferedAt = prefs.getLong(KEY_LAST_BUFFERED_PING_AT, 0L)
+        if (lastBufferedAt > 0 && (now - lastBufferedAt) < batchPointGapMs) {
+            return
+        }
+
+        val (gpsOn, permLabel) = isGpsAndPermissionActive()
+        val effectiveGpsOn = gpsOn && location != null
+        val battery = batteryLevel(this)
+
+        val geoObj = JSONObject().apply {
+            if (effectiveGpsOn && location != null) {
+                persistLastKnownLatLng(location.latitude, location.longitude)
+                put("latitude", location.latitude)
+                put("longitude", location.longitude)
+                put("accuracy", location.accuracy.toDouble().coerceAtLeast(1.0))
+                put("mockLocation", isMockLocation(location))
+                put("locationPermission", permLabel)
+            } else {
+                val prev = resolveLastKnownLatLng(location)
+                if (prev != null) {
+                    put("latitude", prev.first)
+                    put("longitude", prev.second)
+                }
+                put("locationPermission", if (permLabel == "granted") "gps_off" else permLabel)
+            }
+            put("capturedAt", isoUtcNow(now))
+            if (battery >= 0) put("batteryPercent", battery)
+        }
+
+        val item = JSONObject().apply {
+            put("gpsEnabled", effectiveGpsOn)
+            put("geo", geoObj)
+        }
+
+        synchronized(this) {
+            val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
+            val arr = try {
+                JSONArray(raw)
+            } catch (_: Exception) {
+                JSONArray()
+            }
+            arr.put(item)
+            while (arr.length() > maxBatchItems * 2) {
+                arr.remove(0)
+            }
+            prefs.edit()
+                .putString(KEY_PENDING_PINGS, arr.toString())
+                .putLong(KEY_LAST_BUFFERED_PING_AT, now)
+                .apply()
         }
     }
 
@@ -160,12 +292,11 @@ class TrackingService : Service(), LocationListener {
         } catch (_: Exception) {
             null
         }
-        if (loc != null) {
-            sendLocationPing(loc)
-        }
+        enqueueBackgroundPingItem(loc)
+        flushBackgroundPingBatch(loc)
     }
 
-    private fun sendLocationPing(location: Location) {
+    private fun flushBackgroundPingBatch(fallbackLocation: Location? = null) {
         if (isAppInForeground(this)) {
             android.util.Log.d("TrackingService", "App in foreground; skipping native Kotlin ping (handled by Flutter).")
             return
@@ -181,15 +312,53 @@ class TrackingService : Service(), LocationListener {
         val authToken = prefs.getString(KEY_AUTH_TOKEN, "") ?: ""
         val origin = prefs.getString(KEY_ORIGIN, "https://stagegovernance.digilogy.dev") ?: "https://stagegovernance.digilogy.dev"
 
-        // Geo-only pings; allow while tracking even without site/activity (daily duty).
         if (!tracking && siteId.isEmpty() && activityId.isEmpty() && sessionKey.isEmpty()) return
 
         val now = System.currentTimeMillis()
         val lastPing = prefs.getLong(KEY_LAST_PING_AT, 0L)
-        // Rate-limit check: Server requires min 180s (3m), our cycle is 5m (300s).
         if (lastPing > 0 && (now - lastPing) < 180_000L) {
-            android.util.Log.d("TrackingService", "Skipping Kotlin ping: last ping was ${(now - lastPing) / 1000}s ago (< 180s limit).")
+            android.util.Log.d("TrackingService", "Skipping Kotlin batch ping: last ping was ${(now - lastPing) / 1000}s ago (< 180s limit).")
             return
+        }
+
+        val itemsToSend = JSONArray()
+        var batchCount = 0
+        synchronized(this) {
+            val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
+            val arr = try {
+                JSONArray(raw)
+            } catch (_: Exception) {
+                JSONArray()
+            }
+            val limit = min(arr.length(), maxBatchItems)
+            for (i in 0 until limit) {
+                itemsToSend.put(arr.get(i))
+            }
+            batchCount = limit
+        }
+
+        if (batchCount == 0 && fallbackLocation != null) {
+            enqueueBackgroundPingItem(fallbackLocation)
+            synchronized(this) {
+                val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
+                val arr = try {
+                    JSONArray(raw)
+                } catch (_: Exception) {
+                    JSONArray()
+                }
+                val limit = min(arr.length(), maxBatchItems)
+                for (i in 0 until limit) {
+                    itemsToSend.put(arr.get(i))
+                }
+                batchCount = limit
+            }
+        }
+        if (batchCount == 0) return
+
+        val appVersion = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+        } catch (_: Exception) {
+            "1.0.0"
         }
 
         Thread {
@@ -221,20 +390,16 @@ class TrackingService : Service(), LocationListener {
                     conn.setRequestProperty("Authorization", "Bearer $authToken")
                 }
 
-                val isoFormat = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
-                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                val deviceObj = JSONObject().apply {
+                    put("model", Build.MODEL ?: "unknown")
+                    put("make", Build.MANUFACTURER ?: "unknown")
+                    put("platform", "android")
+                    put("osVersion", Build.VERSION.RELEASE ?: "")
+                    put("appVersion", appVersion)
                 }
-                val capturedAt = isoFormat.format(java.util.Date(System.currentTimeMillis()))
-
-                val geoObj = JSONObject().apply {
-                    put("latitude", location.latitude)
-                    put("longitude", location.longitude)
-                    put("accuracy", location.accuracy.toInt().coerceAtLeast(1))
-                    put("capturedAt", capturedAt)
-                }
-                // New API: pings body is `{ geo }` only.
                 val payload = JSONObject().apply {
-                    put("geo", geoObj)
+                    put("device", deviceObj)
+                    put("items", itemsToSend)
                 }
 
                 val bodyBytes = payload.toString().toByteArray(Charsets.UTF_8)
@@ -251,22 +416,37 @@ class TrackingService : Service(), LocationListener {
                 }
                 val responseCode = conn.responseCode
                 if (responseCode == 200 || responseCode == 201) {
-                    prefs.edit().putLong(KEY_LAST_PING_AT, System.currentTimeMillis()).apply()
-                    android.util.Log.d("TrackingService", "📍 Native Kotlin background location ping SUCCESS for $label [${location.latitude}, ${location.longitude}] (HTTP $responseCode)")
+                    synchronized(this) {
+                        val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
+                        val arr = try {
+                            JSONArray(raw)
+                        } catch (_: Exception) {
+                            JSONArray()
+                        }
+                        val remaining = JSONArray()
+                        for (i in batchCount until arr.length()) {
+                            remaining.put(arr.get(i))
+                        }
+                        prefs.edit()
+                            .putString(KEY_PENDING_PINGS, remaining.toString())
+                            .putLong(KEY_LAST_PING_AT, System.currentTimeMillis())
+                            .apply()
+                    }
+                    android.util.Log.d("TrackingService", "📍 Native Kotlin batch ping ($batchCount items) SUCCESS for $label (HTTP $responseCode)")
                 } else if (responseCode == 429) {
                     prefs.edit().putLong(KEY_LAST_PING_AT, System.currentTimeMillis()).apply()
-                    android.util.Log.w("TrackingService", "⚠️ Native Kotlin background location ping rate limited (429). Will wait 5 minutes.")
+                    android.util.Log.w("TrackingService", "⚠️ Native Kotlin batch ping rate limited (429).")
                 } else {
                     val errBody = try {
                         conn.errorStream?.bufferedReader()?.use { it.readText() }
                     } catch (_: Exception) {
                         null
                     }
-                    android.util.Log.w("TrackingService", "⚠️ Native Kotlin background location ping response $responseCode for $label: $errBody")
+                    android.util.Log.w("TrackingService", "⚠️ Native Kotlin batch ping response $responseCode for $label: $errBody")
                 }
                 conn.disconnect()
             } catch (e: Exception) {
-                android.util.Log.e("TrackingService", "❌ Native Kotlin background location ping error: ${e.message}", e)
+                android.util.Log.e("TrackingService", "❌ Native Kotlin batch ping error: ${e.message}", e)
             }
         }.start()
     }
@@ -589,14 +769,18 @@ class TrackingService : Service(), LocationListener {
             TrackingQueue.append(this, record)
         }
         broadcast(record)
+        persistLastKnownLatLng(lat, lng)
         prefs.edit().putLong(KEY_LAST_FIX_AT, now).putString(KEY_PROVIDER, location.provider).apply()
 
-        // ── Native background 5-minute ping directly to API ──────────────────
+        // ── Native background batch buffer + 270s flush to API ────────────────
         lastLocationForPing = location
         if (!isAppInForeground(this)) {
+            if (shouldCaptureToLocalDb) {
+                enqueueBackgroundPingItem(location)
+            }
             val lastPing = prefs.getLong(KEY_LAST_PING_AT, 0L)
             if (lastPing == 0L || (now - lastPing) >= pingIntervalMs) {
-                sendLocationPing(location)
+                flushBackgroundPingBatch(location)
             }
         }
     }

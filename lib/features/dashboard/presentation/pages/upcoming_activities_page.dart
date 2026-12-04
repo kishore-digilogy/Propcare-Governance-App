@@ -51,171 +51,205 @@ class UpcomingActivityItemCard extends StatelessWidget {
       relativeText = activity.state.isNotEmpty ? activity.state : 'Upcoming';
     }
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.015),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
+    final isToday = activity.daysUntil == 0;
+    final avatarBg = isToday
+        ? const Color(0xFFE59A4C)
+        : const Color(0xFF5B9BD5);
+    final notchWidth = math.max(58.0, relativeText.length * 7.2 + 22.0);
+    const notchHeight = 26.0;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Stack(
+        children: [
+          ClipPath(
+            clipper: _UpcomingNotchedCardClipper(
+              notchWidth: notchWidth,
+              notchHeight: notchHeight,
+            ),
+            child: Material(
+              color: const Color(0xFFF3F4F6),
+              child: InkWell(
+                onTap: () {
+                  if (activity.id.isNotEmpty) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => ActivityExecutionPage(
+                          activityId: activity.id,
+                          siteName: activity.siteName.isNotEmpty
+                              ? activity.siteName
+                              : null,
+                        ),
+                      ),
+                    );
+                  } else {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const ActivitiesPage(isTeam: false),
+                      ),
+                    );
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      // Solid muted squircle date avatar matching Key Alerts style
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: avatarBg,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        alignment: Alignment.center,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              monthStr.toUpperCase(),
+                              style: GoogleFonts.outfit(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white.withValues(alpha: 0.9),
+                                letterSpacing: 0.4,
+                                height: 1.0,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              dayStr,
+                              style: GoogleFonts.outfit(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                height: 1.05,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      // Activity title, site & date
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding: EdgeInsets.only(right: notchWidth - 6),
+                              child: Text(
+                                activity.title,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF111827),
+                                  height: 1.2,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (activity.siteName.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                activity.siteName,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w400,
+                                  color: const Color(0xFF525866),
+                                  height: 1.3,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                            if (formattedDate.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                '$formattedDate · $weekdayStr',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w400,
+                                  color: const Color(0xFF94A3B8),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 3,
+            right: 8,
+            child: Text(
+              relativeText,
+              style: GoogleFonts.outfit(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: Colors.black.withValues(alpha: 0.65),
+              ),
+            ),
           ),
         ],
       ),
-      child: InkWell(
-        onTap: () {
-          if (activity.id.isNotEmpty) {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => ActivityExecutionPage(
-                  activityId: activity.id,
-                  siteName:
-                      activity.siteName.isNotEmpty ? activity.siteName : null,
-                ),
-              ),
-            );
-          } else {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const ActivitiesPage(isTeam: false),
-              ),
-            );
-          }
-        },
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              // Calendar date ticket
-              Container(
-                width: 48,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFBAE6FD)),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF38BDF8),
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular(9),
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '* ${monthStr.toUpperCase()} *',
-                        style: GoogleFonts.outfit(
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        dayStr,
-                        style: GoogleFonts.outfit(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF0F172A),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        weekdayStr,
-                        style: GoogleFonts.outfit(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF64748B),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Activity details
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      activity.title,
-                      style: GoogleFonts.outfit(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF0F172A),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (activity.siteName.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        activity.siteName,
-                        style: GoogleFonts.outfit(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF64748B),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    if (formattedDate.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        formattedDate,
-                        style: GoogleFonts.outfit(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF94A3B8),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFDBEAFE)),
-                      ),
-                      child: Text(
-                        relativeText,
-                        style: GoogleFonts.outfit(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF2563EB),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
+}
+
+/// Clips the top-right corner of an upcoming activity card with a smooth cutout
+/// notch where the due timing label sits.
+class _UpcomingNotchedCardClipper extends CustomClipper<Path> {
+  final double notchWidth;
+  final double notchHeight;
+
+  const _UpcomingNotchedCardClipper({
+    required this.notchWidth,
+    required this.notchHeight,
+  });
+
+  @override
+  Path getClip(Size size) {
+    const r = 18.0;
+    const stepRadius = 11.0;
+    final w = size.width;
+    final h = size.height;
+    final notchLeft = (w - notchWidth).clamp(r + stepRadius * 2, w);
+
+    return Path()
+      ..moveTo(0, r)
+      ..quadraticBezierTo(0, 0, r, 0)
+      ..lineTo(notchLeft - stepRadius, 0)
+      ..quadraticBezierTo(notchLeft, 0, notchLeft, stepRadius)
+      ..lineTo(notchLeft, notchHeight - stepRadius)
+      ..quadraticBezierTo(
+        notchLeft,
+        notchHeight,
+        notchLeft + stepRadius,
+        notchHeight,
+      )
+      ..lineTo(w - stepRadius, notchHeight)
+      ..quadraticBezierTo(w, notchHeight, w, notchHeight + stepRadius)
+      ..lineTo(w, h - r)
+      ..quadraticBezierTo(w, h, w - r, h)
+      ..lineTo(r, h)
+      ..quadraticBezierTo(0, h, 0, h - r)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(covariant _UpcomingNotchedCardClipper oldClipper) =>
+      oldClipper.notchWidth != notchWidth ||
+      oldClipper.notchHeight != notchHeight;
 }
 
 /// Shared compact pagination bar used both on the dashboard card and full page.

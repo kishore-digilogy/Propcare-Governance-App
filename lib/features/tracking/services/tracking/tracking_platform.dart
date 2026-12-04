@@ -10,7 +10,7 @@ class TrackingConfig {
     this.intervalMs = AppConfig.locationIntervalMs,
     this.distanceFilterMeters = AppConfig.distanceFilterMeters,
     this.stationaryRadiusMeters = AppConfig.stationaryRadiusMeters,
-    this.stationarySeconds = 300,
+    this.stationarySeconds = 120,
     this.activityId,
     this.baseUrl,
     this.sessionCookie,

@@ -14,6 +14,7 @@ import '../config/app_config.dart';
 import '../network/dio_client.dart';
 import '../storage/hive_storage.dart';
 import '../storage/storage_keys.dart';
+import 'device_info_service.dart';
 import 'location_service.dart';
 
 /// Status model representing the live state of location tracking for an activity.
@@ -90,6 +91,9 @@ class LocationTrackingService with WidgetsBindingObserver {
   Timer? _pingTimer;
   StreamSubscription<Position>? _movementSub;
   LocationTrackingStatus _status = const LocationTrackingStatus();
+  LocationResult? _lastSampleLocation;
+  DateTime? _lastSampleTime;
+  Map<String, dynamic>? _cachedDeviceInfo;
 
   final StreamController<LocationTrackingStatus> _statusController =
       StreamController<LocationTrackingStatus>.broadcast();
@@ -106,41 +110,74 @@ class LocationTrackingService with WidgetsBindingObserver {
   /// Movement threshold (in meters). If movement is less than this, user is on hold.
   static const double holdDistanceThresholdMeters = 20.0;
 
-  /// Default ping interval from attendance API (270 seconds).
+  /// Recommended flush interval from attendance API (270 seconds / ~4.5 min).
   static const Duration defaultPingInterval = Duration(seconds: 270);
 
-  /// Default minimum interval before another ping is accepted (180 seconds).
+  /// Minimum interval before another request is accepted (180 seconds).
   static const Duration defaultMinPingInterval = Duration(seconds: 180);
+
+  /// Local GPS sampling cadence before batch flush (45 seconds, within 30-60s).
+  static const Duration defaultSampleInterval = Duration(seconds: 45);
+
+  /// Minimum time gap between two queued batch points (30 seconds).
+  static const Duration defaultBatchPointGap = Duration(seconds: 30);
+
+  /// Maximum items allowed per batch ping request (30).
+  static const int defaultMaxBatchItems = 30;
 
   Duration _recommendedInterval = defaultPingInterval;
   Duration _minPingInterval = defaultMinPingInterval;
+  Duration _batchPointGap = defaultBatchPointGap;
+  int _maxBatchItems = defaultMaxBatchItems;
 
-  /// Test hook to override interval during testing.
+  /// Test hook to override flush interval during testing.
   static Duration? testPingInterval;
+
+  /// Test hook to override minimum queued point gap during testing.
+  static Duration? testBatchPointGap;
 
   /// Test hook to disable periodic timers during widget tests.
   static bool disableTimerForTesting = false;
 
-  /// Test hook to mock ping API call.
+  /// Test hook to mock per-location ping API call (legacy tests).
   static Future<bool> Function(String activityId, LocationResult loc)?
   mockPingSender;
+
+  /// Test hook to capture exact batch JSON sent to POST /attendance/pings.
+  static Future<bool> Function(Map<String, dynamic> payload)?
+  mockBatchPingSender;
 
   /// Test hook to swap in an isolated in-memory database during unit tests.
   static AppDatabase? testDatabase;
 
+  /// Test hook to inject device payload cleanly in unit tests.
+  static Map<String, dynamic>? testDevicePayload;
+
   Duration get pingInterval => testPingInterval ?? _recommendedInterval;
   Duration get minPingInterval => testPingInterval ?? _minPingInterval;
+  Duration get batchPointGap =>
+      testBatchPointGap ??
+      (testPingInterval != null ? Duration.zero : _batchPointGap);
+  int get maxBatchItems => _maxBatchItems;
 
-  /// Apply intervals returned by check-in / GET /attendance/active.
+  /// Apply intervals returned by check-in / GET /attendance/active / POST pings.
   void applyPingIntervals({
     int? recommendedSeconds,
     int? minSeconds,
+    int? batchPointGapSeconds,
+    int? maxBatchItems,
   }) {
     if (recommendedSeconds != null && recommendedSeconds > 0) {
       _recommendedInterval = Duration(seconds: recommendedSeconds);
     }
     if (minSeconds != null && minSeconds > 0) {
       _minPingInterval = Duration(seconds: minSeconds);
+    }
+    if (batchPointGapSeconds != null && batchPointGapSeconds > 0) {
+      _batchPointGap = Duration(seconds: batchPointGapSeconds);
+    }
+    if (maxBatchItems != null && maxBatchItems > 0) {
+      _maxBatchItems = maxBatchItems;
     }
     if (_status.isTracking) {
       _startTimer();
@@ -205,6 +242,10 @@ class LocationTrackingService with WidgetsBindingObserver {
     try {
       WidgetsBinding.instance.addObserver(this);
       NativeTrackingPlatform.setAppForeground(true);
+      NativeTrackingPlatform.syncNativeConfig(
+        baseUrl: AppConfig.baseUrl,
+        origin: AppConfig.appOrigin,
+      );
     } catch (_) {}
 
     // Prefer server source of truth on cold start / resume.
@@ -307,6 +348,13 @@ class LocationTrackingService with WidgetsBindingObserver {
       }
       if (lastPingStr != null) {
         lastTime = DateTime.tryParse(lastPingStr);
+      } else {
+        final startStr = HiveStorage.getString(
+          StorageKeys.activeTrackingStartTime,
+        );
+        if (startStr != null) {
+          lastTime = DateTime.tryParse(startStr);
+        }
       }
 
       _updateStatus(
@@ -371,8 +419,10 @@ class LocationTrackingService with WidgetsBindingObserver {
       pingsSent: initialLocation != null ? 1 : 0,
       isOnHold: false,
       message:
-          'Tracking started. Pings every ${pingInterval.inSeconds}s.',
+          'Tracking started. Flushing every ${pingInterval.inSeconds}s.',
     );
+    _lastSampleLocation = initialLocation;
+    _lastSampleTime = initialLocation != null ? DateTime.now() : null;
     _statusController.add(_status);
 
     // Persist in local storage
@@ -424,6 +474,8 @@ class LocationTrackingService with WidgetsBindingObserver {
     _pingTimer?.cancel();
     _pingTimer = null;
     _stopMovementStream();
+    _lastSampleLocation = null;
+    _lastSampleTime = null;
 
     final actId = _status.activityId;
     _syncNativeTracking(activityId: '', siteId: '');
@@ -467,7 +519,10 @@ class LocationTrackingService with WidgetsBindingObserver {
   void _startTimer() {
     _pingTimer?.cancel();
     if (disableTimerForTesting) return;
-    _pingTimer = Timer.periodic(pingInterval, (_) => checkAndSendPing());
+    _pingTimer = Timer.periodic(
+      defaultSampleInterval,
+      (_) => checkAndSendPing(),
+    );
   }
 
   /// Subscribes to a Geolocator position stream that fires only when the
@@ -527,51 +582,254 @@ class LocationTrackingService with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> _sendAndMarkPending(
+  Future<Map<String, dynamic>?> _getDevicePayload() async {
+    if (testDevicePayload != null) return testDevicePayload;
+    if (_cachedDeviceInfo != null) return _cachedDeviceInfo;
+    try {
+      _cachedDeviceInfo = await DeviceInfoService.buildDevicePayload();
+    } catch (_) {
+      return null;
+    }
+    return _cachedDeviceInfo;
+  }
+
+  /// Builds a single item object matching `{ gpsEnabled, geo }`.
+  Map<String, dynamic> _buildPingItem(
+    LocationRecord record, {
+    double? fallbackLat,
+    double? fallbackLng,
+  }) {
+    final capturedIso = record.recordedAt.toUtc().toIso8601String();
+    final hasRecordCoords = record.latitude != 0.0 || record.longitude != 0.0;
+    final lat = hasRecordCoords ? record.latitude : fallbackLat;
+    final lng = hasRecordCoords ? record.longitude : fallbackLng;
+    final hasValidCoords =
+        lat != null && lng != null && (lat != 0.0 || lng != 0.0);
+
+    if (!record.gpsEnabled) {
+      return {
+        'gpsEnabled': false,
+        'geo': {
+          if (hasValidCoords) 'latitude': lat,
+          if (hasValidCoords) 'longitude': lng,
+          'capturedAt': capturedIso,
+          if (record.battery > 0) 'batteryPercent': record.battery,
+          'locationPermission': record.locationPermission,
+        },
+      };
+    }
+    return {
+      'gpsEnabled': true,
+      'geo': {
+        'latitude': record.latitude,
+        'longitude': record.longitude,
+        'accuracy': record.accuracy,
+        'capturedAt': capturedIso,
+        if (record.battery > 0) 'batteryPercent': record.battery,
+        'mockLocation': record.mockLocation,
+        'locationPermission': record.locationPermission,
+      },
+    };
+  }
+
+  LocationResult? _resolveLastKnownLocation() {
+    if (_lastSampleLocation != null &&
+        (_lastSampleLocation!.latitude != 0.0 ||
+            _lastSampleLocation!.longitude != 0.0)) {
+      return _lastSampleLocation;
+    }
+    if (_status.lastPingLocation != null &&
+        (_status.lastPingLocation!.latitude != 0.0 ||
+            _status.lastPingLocation!.longitude != 0.0)) {
+      return _status.lastPingLocation;
+    }
+    try {
+      final lastLat = HiveStorage.get<double>(StorageKeys.activeTrackingLastLat);
+      final lastLng = HiveStorage.get<double>(StorageKeys.activeTrackingLastLng);
+      if (lastLat != null &&
+          lastLng != null &&
+          (lastLat != 0.0 || lastLng != 0.0)) {
+        return LocationResult(
+          latitude: lastLat,
+          longitude: lastLng,
+          accuracy: 10.0,
+          capturedAt: DateTime.now().toUtc().toIso8601String(),
+        );
+      }
+    } catch (_) {
+      // Hive might not be initialized in unit tests.
+    }
+    return null;
+  }
+
+  Future<bool> _flushBatchRecords(
     TrackingRepository? trackingRepo,
     List<LocationRecord> pendingRecords, {
-    LocationResult? currentLoc,
     String? siteId,
   }) async {
-    if (pendingRecords.isEmpty && currentLoc == null) return false;
+    if (pendingRecords.isEmpty) return false;
 
-    final locToSend = pendingRecords.isNotEmpty
-        ? LocationResult(
-            latitude: pendingRecords.last.latitude,
-            longitude: pendingRecords.last.longitude,
-            accuracy: pendingRecords.last.accuracy,
-            capturedAt: DateTime.now().toUtc().toIso8601String(),
-            batteryPercent: currentLoc?.batteryPercent ??
-                (pendingRecords.last.battery > 0
-                    ? pendingRecords.last.battery
-                    : null),
-          )
-        : currentLoc!;
+    final effectiveSiteId = siteId ??
+        _status.siteId ??
+        HiveStorage.getString(StorageKeys.activeTrackingSiteId);
+    final trackingKey = _status.activityId ??
+        HiveStorage.getString(StorageKeys.activeTrackingActivityId) ??
+        effectiveSiteId ??
+        'duty';
 
-    final sent = await _sendPing(locToSend, siteId: siteId);
-    if (sent && trackingRepo != null && pendingRecords.isNotEmpty) {
-      for (final record in pendingRecords) {
-        await trackingRepo.markLocationSynced(record.id);
+    final prevLoc = _resolveLastKnownLocation();
+    var fallbackLat = prevLoc?.latitude;
+    var fallbackLng = prevLoc?.longitude;
+    final items = <Map<String, dynamic>>[];
+    for (final record in pendingRecords) {
+      if (record.latitude != 0.0 || record.longitude != 0.0) {
+        fallbackLat = record.latitude;
+        fallbackLng = record.longitude;
       }
+      items.add(
+        _buildPingItem(
+          record,
+          fallbackLat: fallbackLat,
+          fallbackLng: fallbackLng,
+        ),
+      );
+    }
+
+    final device = await _getDevicePayload();
+    final payload = <String, dynamic>{
+      if (device != null && device.isNotEmpty) 'device': device,
+      'items': items,
+    };
+
+    var sent = false;
+    int? serverTotalPingCount;
+
+    if (mockBatchPingSender != null) {
+      sent = await mockBatchPingSender!(payload);
+    } else if (mockPingSender != null) {
+      final lastRec = pendingRecords.last;
+      final loc = LocationResult(
+        latitude: lastRec.latitude,
+        longitude: lastRec.longitude,
+        accuracy: lastRec.accuracy,
+        capturedAt: lastRec.recordedAt.toUtc().toIso8601String(),
+        batteryPercent: lastRec.battery > 0 ? lastRec.battery : null,
+        isMock: lastRec.mockLocation,
+      );
+      sent = await mockPingSender!(trackingKey, loc);
+    } else {
+      sent = await _postBatchPayload(
+        payload,
+        trackingKey: trackingKey,
+        onServerTracking: (tracking) {
+          final cnt = tracking['pingCount'];
+          if (cnt is num) serverTotalPingCount = cnt.toInt();
+        },
+      );
+    }
+
+    if (sent) {
+      if (trackingRepo != null) {
+        for (final record in pendingRecords) {
+          await trackingRepo.markLocationSynced(record.id);
+        }
+      }
+      _recordSuccessfulBatch(
+        pendingRecords,
+        serverTotalPingCount: serverTotalPingCount,
+      );
     }
     return sent;
   }
 
-  /// Checks local SQLite for unsynced location records (e.g. stored before the
-  /// 5-minute interval elapsed) and sends the latest one to POST /attendance/pings
+  Future<bool> _postBatchPayload(
+    Map<String, dynamic> payload, {
+    required String trackingKey,
+    void Function(Map<String, dynamic> tracking)? onServerTracking,
+  }) async {
+    const path = '/attendance/pings';
+    try {
+      final response = await _dio.post(
+        path,
+        data: payload,
+        options: Options(
+          validateStatus: (s) =>
+              s != null && ((s >= 200 && s < 400) || s == 429),
+        ),
+      );
+      final statusCode = response.statusCode ?? 200;
+
+      if (statusCode == 200 || statusCode == 201) {
+        if (response.data is Map) {
+          final data = Map<String, dynamic>.from(response.data as Map);
+          applyPingIntervals(
+            recommendedSeconds: (data['recommendedPingSeconds'] as num?)?.toInt(),
+            minSeconds: (data['minPingIntervalSeconds'] as num?)?.toInt(),
+            batchPointGapSeconds: (data['batchPointGapSeconds'] as num?)?.toInt(),
+            maxBatchItems: (data['maxBatchItems'] as num?)?.toInt(),
+          );
+          if (data['tracking'] is Map) {
+            onServerTracking?.call(
+              Map<String, dynamic>.from(data['tracking'] as Map),
+            );
+          }
+        }
+        developer.log(
+          '📍 Location batch ping (${(payload['items'] as List).length} item(s)) sent for $trackingKey',
+          name: 'LocationTracking',
+        );
+        return true;
+      } else if (statusCode == 429) {
+        _backoffAfterRateLimit(trackingKey);
+        return false;
+      }
+      return false;
+    } on DioException catch (e) {
+      final statusCode = e.response?.statusCode;
+      final body = e.response?.data?.toString() ?? '';
+
+      if (statusCode == 429) {
+        _backoffAfterRateLimit(trackingKey);
+        return false;
+      }
+
+      if (statusCode == 422 && body.contains('stale')) {
+        developer.log(
+          '⚠️ Server rejected stale timestamp; keeping queued items locally for next retry/clock-out.',
+          name: 'LocationTracking',
+        );
+        return false;
+      }
+      developer.log(
+        '❌ Location batch ping API error: ${e.message}',
+        name: 'LocationTracking',
+      );
+      return false;
+    } catch (e) {
+      developer.log(
+        '❌ Location batch ping error: $e',
+        name: 'LocationTracking',
+      );
+      return false;
+    }
+  }
+
+  /// Checks local SQLite for unsynced location records (e.g. sampled before the
+  /// 4.5-min flush interval) and sends them as an array to POST /attendance/pings
   /// before clock-out closes the active session.
   Future<bool> flushPendingPings({String? siteId}) async {
     final trackingRepo = _openTrackingRepo();
     if (trackingRepo == null) return false;
 
     try {
-      final pendingRecords = await trackingRepo.getPendingLocations(limit: 50);
+      final pendingRecords =
+          await trackingRepo.getPendingLocations(limit: _maxBatchItems);
       if (pendingRecords.isEmpty) return false;
       developer.log(
-        '📤 Flushing ${pendingRecords.length} pending local location record(s) before checkout.',
+        '📤 Flushing ${pendingRecords.length} pending local record(s) before checkout.',
         name: 'LocationTracking',
       );
-      return await _sendAndMarkPending(
+      return await _flushBatchRecords(
         trackingRepo,
         pendingRecords,
         siteId: siteId,
@@ -585,10 +843,9 @@ class LocationTrackingService with WidgetsBindingObserver {
     }
   }
 
-  /// Checks local storage and GPS position.
-  /// 1. Stationary hold: If movement < 20m, holds duplicate pings and DB inserts.
-  /// 2. If moving, stores coordinates into local DB until the 5-minute interval arrives.
-  /// 3. When the 5-minute interval arrives, sends ONE ping to the API and marks pending records synced.
+  /// Samples GPS locally every 30-60s (storing into local SQLite queue,
+  /// including GPS-off heartbeats) and flushes queued points as an `items`
+  /// array every ~270s (min 180s).
   Future<void> checkAndSendPing() async {
     final activityId =
         _status.activityId ??
@@ -610,93 +867,113 @@ class LocationTrackingService with WidgetsBindingObserver {
 
     try {
       final trackingRepo = _openTrackingRepo();
-
-      // 1. Capture current GPS fix
-      final currentLoc = await LocationService.getCurrentLocation();
+      final sample = await LocationService.captureSample();
       final now = DateTime.now();
 
-      // 2. Stationary hold detection (< 20m movement)
-      final lastLoc = _status.lastPingLocation;
-      final double distance = lastLoc != null
-          ? LocationService.calculateDistance(
-              lastLoc.latitude,
-              lastLoc.longitude,
-              currentLoc.latitude,
-              currentLoc.longitude,
-            )
-          : double.infinity;
+      bool shouldEnqueue = true;
+      double? distance;
 
-      final isStayingSameLocation = distance < holdDistanceThresholdMeters;
+      if (sample.gpsEnabled && sample.location != null) {
+        final currentLoc = sample.location!;
+        final compareLoc = _lastSampleLocation ?? _status.lastPingLocation;
+        distance = compareLoc != null
+            ? LocationService.calculateDistance(
+                compareLoc.latitude,
+                compareLoc.longitude,
+                currentLoc.latitude,
+                currentLoc.longitude,
+              )
+            : double.infinity;
 
-      if (isStayingSameLocation && lastLoc != null) {
-        // User is staying in the same location and we already captured/sent >= 1 coordinate for it.
-        developer.log(
-          '⏸️ User staying at same location (${distance.toStringAsFixed(1)}m from last). Holding duplicate DB capture.',
-          name: 'LocationTracking',
-        );
-        _updateStatus(
-          _status.copyWith(
-            isOnHold: true,
-            distanceFromLastPing: distance,
-            message: 'On Hold: Stationary at current location',
-          ),
-        );
-        return;
-      }
-
-      // Movement detected: clear hold
-      _updateStatus(
-        _status.copyWith(isOnHold: false, distanceFromLastPing: distance),
-      );
-
-      // Store movement fix in local SQLite DB
-      if (trackingRepo != null) {
-        try {
-          final rec = LocationRecord(
-            id: const Uuid().v4(),
-            employeeId: 'current_user',
-            sessionId: activityId ?? siteId ?? 'duty_tracking',
-            latitude: currentLoc.latitude,
-            longitude: currentLoc.longitude,
-            accuracy: currentLoc.accuracy,
-            battery: 100,
-            platform: 'app',
-            movementStatus: MovementStatus.moving,
-            recordedAt: now,
-            source: 'app_timer',
-            syncStatus: 'pending',
+        final isStayingSameLocation = distance < holdDistanceThresholdMeters;
+        if (isStayingSameLocation && compareLoc != null) {
+          developer.log(
+            '⏸️ User staying at same location (${distance.toStringAsFixed(1)}m). Holding duplicate DB sample.',
+            name: 'LocationTracking',
           );
-          await trackingRepo.insertLocationRecord(rec);
-        } catch (_) {}
+          _updateStatus(
+            _status.copyWith(
+              isOnHold: true,
+              distanceFromLastPing: distance,
+              message: 'On Hold: Stationary at current location',
+            ),
+          );
+          shouldEnqueue = false;
+        } else {
+          _updateStatus(
+            _status.copyWith(isOnHold: false, distanceFromLastPing: distance),
+          );
+        }
       }
 
-      // 3. Rate-limit check: respect min interval (default 180s).
-      final minInterval = minPingInterval;
-      final lastPingTime = _status.lastPingTime;
-      final bool canPingServer =
-          lastPingTime == null || now.difference(lastPingTime) >= minInterval;
+      // Respect minimum gap between queued points when movement stream fires rapidly
+      if (shouldEnqueue &&
+          _lastSampleTime != null &&
+          now.difference(_lastSampleTime!) < batchPointGap) {
+        shouldEnqueue = false;
+      }
 
-      if (!canPingServer) {
+      LocationRecord? latestSampled;
+      if (shouldEnqueue) {
+        final rec = _recordFromSample(
+          sample: sample,
+          sessionKey: activityId ?? siteId ?? sessionId ?? 'duty_tracking',
+          now: now,
+        );
+        latestSampled = rec;
+
+        _lastSampleTime = now;
+        if (sample.gpsEnabled && sample.location != null) {
+          _lastSampleLocation = sample.location;
+          try {
+            await HiveStorage.put(
+              StorageKeys.activeTrackingLastLat,
+              sample.location!.latitude,
+            );
+            await HiveStorage.put(
+              StorageKeys.activeTrackingLastLng,
+              sample.location!.longitude,
+            );
+          } catch (_) {}
+        }
+
+        if (trackingRepo != null) {
+          try {
+            await trackingRepo.insertLocationRecord(rec);
+          } catch (_) {}
+        }
+      }
+
+      // Check flush interval (~270s recommended, >= 180s minimum)
+      final lastPingTime = _status.lastPingTime;
+      final bool canFlushNow =
+          lastPingTime == null || now.difference(lastPingTime) >= pingInterval;
+
+      if (!canFlushNow) {
         final elapsedSec = now.difference(lastPingTime).inSeconds;
         developer.log(
-          '⏳ Ping interval: ${elapsedSec}s elapsed since last ping (< ${minInterval.inSeconds}s). Coordinates stored locally.',
+          '⏳ Flush interval: ${elapsedSec}s elapsed (< ${pingInterval.inSeconds}s). Sample buffered locally.',
           name: 'LocationTracking',
         );
         return;
       }
 
-      // 4. Interval reached: send ONE ping with the latest coordinate
       List<LocationRecord> pendingRecords = [];
       if (trackingRepo != null) {
         try {
-          pendingRecords = await trackingRepo.getPendingLocations(limit: 50);
+          pendingRecords =
+              await trackingRepo.getPendingLocations(limit: _maxBatchItems);
         } catch (_) {}
       }
 
-      await _sendAndMarkPending(
+      // Fallback when SQLite unavailable in a bare widget test & sample was not held
+      if (pendingRecords.isEmpty && latestSampled != null) {
+        pendingRecords = [latestSampled];
+      }
+
+      await _flushBatchRecords(
         trackingRepo,
         pendingRecords,
-        currentLoc: currentLoc,
         siteId: siteId,
       );
     } catch (e) {
@@ -709,77 +986,6 @@ class LocationTrackingService with WidgetsBindingObserver {
           message: 'Ping error: ${e.toString().replaceAll('Exception: ', '')}',
         ),
       );
-    }
-  }
-
-  /// Sends POST /api/attendance/pings (site-based; activity optional).
-  Future<bool> _sendPing(LocationResult loc, {String? siteId}) async {
-    final effectiveSiteId = siteId ??
-        _status.siteId ??
-        HiveStorage.getString(StorageKeys.activeTrackingSiteId);
-    final trackingKey = _status.activityId ??
-        HiveStorage.getString(StorageKeys.activeTrackingActivityId) ??
-        effectiveSiteId ??
-        'duty';
-
-    if (mockPingSender != null) {
-      final success = await mockPingSender!(trackingKey, loc);
-      if (success) _recordSuccessfulPing(loc);
-      return success;
-    }
-
-    const path = '/attendance/pings';
-    // New API: pings body is `{ geo }` only (active session resolved server-side).
-    final payload = {
-      'geo': {
-        'latitude': loc.latitude,
-        'longitude': loc.longitude,
-        'accuracy': loc.accuracy.round(),
-        'capturedAt': DateTime.now().toUtc().toIso8601String(),
-        if (loc.batteryPercent != null) 'batteryPercent': loc.batteryPercent,
-      },
-    };
-
-    try {
-      final response = await _dio.post(path, data: payload);
-      final statusCode = response.statusCode ?? 200;
-
-      if (statusCode == 200 || statusCode == 201) {
-        _recordSuccessfulPing(loc);
-        developer.log(
-          '📍 Location ping sent successfully for $trackingKey [${loc.latitude}, ${loc.longitude}]',
-          name: 'LocationTracking',
-        );
-        return true;
-      } else if (statusCode == 429) {
-        _backoffAfterRateLimit(trackingKey);
-        return false;
-      }
-      return false;
-    } on DioException catch (e) {
-      final statusCode = e.response?.statusCode;
-      final body = e.response?.data?.toString() ?? '';
-
-      if (statusCode == 429) {
-        _backoffAfterRateLimit(trackingKey);
-        return false;
-      }
-
-      if (statusCode == 422 && body.contains('stale')) {
-        developer.log(
-          '⚠️ Server rejected stale timestamp; marking synced so fresh fix can be captured.',
-          name: 'LocationTracking',
-        );
-        return true;
-      }
-      developer.log(
-        '❌ Location ping API error: ${e.message}',
-        name: 'LocationTracking',
-      );
-      return false;
-    } catch (e) {
-      developer.log('❌ Location ping error: $e', name: 'LocationTracking');
-      return false;
     }
   }
 
@@ -803,28 +1009,79 @@ class LocationTrackingService with WidgetsBindingObserver {
     _startTimer();
   }
 
-  void _recordSuccessfulPing(LocationResult loc) {
-    final newCount = _status.pingsSent + 1;
+  LocationRecord _recordFromSample({
+    required LocationSample sample,
+    required String sessionKey,
+    required DateTime now,
+  }) {
+    final loc = sample.location;
+    final hasSampleCoords =
+        loc != null && (loc.latitude != 0.0 || loc.longitude != 0.0);
+    final prevLoc = hasSampleCoords ? null : _resolveLastKnownLocation();
+    return LocationRecord(
+      id: const Uuid().v4(),
+      employeeId: 'current_user',
+      sessionId: sessionKey,
+      latitude: hasSampleCoords ? loc.latitude : (prevLoc?.latitude ?? 0.0),
+      longitude: hasSampleCoords ? loc.longitude : (prevLoc?.longitude ?? 0.0),
+      accuracy: loc?.accuracy ?? prevLoc?.accuracy ?? 0.0,
+      battery: sample.batteryPercent ?? loc?.batteryPercent ?? 100,
+      platform: 'app',
+      movementStatus:
+          sample.gpsEnabled ? MovementStatus.moving : MovementStatus.unknown,
+      recordedAt: now,
+      source: sample.gpsEnabled ? 'app_timer' : 'app_gps_off',
+      syncStatus: 'pending',
+      gpsEnabled: sample.gpsEnabled,
+      mockLocation: loc?.isMock ?? false,
+      locationPermission: sample.locationPermission,
+    );
+  }
+
+  void _recordSuccessfulBatch(
+    List<LocationRecord> records, {
+    int? serverTotalPingCount,
+  }) {
+    final newCount = serverTotalPingCount ?? (_status.pingsSent + records.length);
     final now = DateTime.now();
+
+    LocationResult? lastGpsLoc = _status.lastPingLocation;
+    for (var i = records.length - 1; i >= 0; i--) {
+      final r = records[i];
+      if (r.gpsEnabled) {
+        lastGpsLoc = LocationResult(
+          latitude: r.latitude,
+          longitude: r.longitude,
+          accuracy: r.accuracy,
+          capturedAt: r.recordedAt.toUtc().toIso8601String(),
+          batteryPercent: r.battery > 0 ? r.battery : null,
+          isMock: r.mockLocation,
+        );
+        break;
+      }
+    }
 
     _updateStatus(
       _status.copyWith(
         isOnHold: false,
-        lastPingLocation: loc,
+        lastPingLocation: lastGpsLoc,
         lastPingTime: now,
         pingsSent: newCount,
         message:
-            'Ping #$newCount sent at ${now.hour}:${now.minute.toString().padLeft(2, '0')}',
+            'Ping #$newCount (${records.length} queued) sent at ${now.hour}:${now.minute.toString().padLeft(2, '0')}',
       ),
     );
 
-    // Save state in Hive
-    HiveStorage.put(StorageKeys.activeTrackingLastLat, loc.latitude);
-    HiveStorage.put(StorageKeys.activeTrackingLastLng, loc.longitude);
-    HiveStorage.put(StorageKeys.activeTrackingLastPingTime, loc.capturedAt);
+    if (lastGpsLoc != null) {
+      HiveStorage.put(StorageKeys.activeTrackingLastLat, lastGpsLoc.latitude);
+      HiveStorage.put(StorageKeys.activeTrackingLastLng, lastGpsLoc.longitude);
+      HiveStorage.put(
+        StorageKeys.activeTrackingLastPingTime,
+        lastGpsLoc.capturedAt,
+      );
+    }
     HiveStorage.put(StorageKeys.activeTrackingPingCount, newCount);
 
-    // Sync timestamp to native so Kotlin / Swift background timers count from this exact ping
     NativeTrackingPlatform.syncNativeConfig(
       lastPingAtMs: now.millisecondsSinceEpoch,
       isAppInForeground: true,

@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../../../../core/services/device_info_service.dart';
 import '../../../../core/services/location_service.dart';
@@ -18,11 +17,11 @@ import '../../../../core/widgets/app_snack_bar.dart';
 import '../../../../injection_container.dart';
 import '../../../activities/data/services/activity_upload_service.dart';
 import '../../../attendance/data/datasources/attendance_remote_datasource.dart';
-import '../../core/utils/formatters.dart';
 import '../../core/utils/geo.dart';
 import '../../core/widgets/google_route_map.dart';
 import '../../data/models/place.dart';
 import '../../services/tracking_controller.dart';
+import '../widgets/gps_guard_dialog.dart';
 import 'field_tracking_page.dart';
 import 'odometer_capture_page.dart';
 
@@ -149,13 +148,6 @@ class _ClockInPageState extends State<ClockInPage> {
     return '${now.day} ${months[now.month - 1]}, ${now.year}';
   }
 
-  /// API / stored check-in time used for the on-duty elapsed timer.
-  DateTime? get _checkInAt {
-    final raw = HiveStorage.getString(StorageKeys.activeTrackingStartTime);
-    if (raw == null || raw.trim().isEmpty) return null;
-    return DateTime.tryParse(raw)?.toLocal();
-  }
-
   Future<void> _applyActiveSession(ActiveAttendanceResult active) async {
     final actId = active.activityId;
     final siteId = active.siteId ??
@@ -191,7 +183,10 @@ class _ClockInPageState extends State<ClockInPage> {
     );
 
     if (!LocationTrackingService.instance.isTracking) {
-      final loc = await LocationService.getCurrentLocation();
+      LocationResult? loc;
+      try {
+        loc = await LocationService.getCurrentLocation();
+      } catch (_) {}
       await LocationTrackingService.instance.startTracking(
         activityId: actId,
         siteId: siteId,
@@ -270,97 +265,23 @@ class _ClockInPageState extends State<ClockInPage> {
     }
   }
 
-  Future<bool> _ensureLocationPermissionsForDuty() async {
-    if (!_controller.isMobile) return true;
+  Future<bool> _ensureLocationPermissionsForDuty({
+    String actionLabel = 'check in',
+  }) {
+    return ensureGpsEnabledForDuty(
+      context,
+      actionLabel: actionLabel,
+      requireMobile: _controller.isMobile,
+      requestBackgroundPermission: actionLabel == 'check in',
+    );
+  }
 
-    final isGpsEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!isGpsEnabled) {
-      if (!mounted) return false;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text(
-            'GPS Location Required',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w700, fontSize: 16),
-          ),
-          content: Text(
-            'Please turn on GPS to start field duty tracking.',
-            style: GoogleFonts.outfit(
-              fontSize: 13.5,
-              color: const Color(0xFF475569),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                Geolocator.openLocationSettings();
-              },
-              child: const Text('Turn On GPS'),
-            ),
-          ],
-        ),
-      );
-      return false;
-    }
-
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      if (!mounted) return false;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text(
-            'Location Permission Needed',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w700, fontSize: 16),
-          ),
-          content: Text(
-            'Location access is required for attendance check-in.',
-            style: GoogleFonts.outfit(
-              fontSize: 13.5,
-              color: const Color(0xFF475569),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                openAppSettings();
-              },
-              child: const Text('Open Settings'),
-            ),
-          ],
-        ),
-      );
-      return false;
-    }
-
-    if (permission != LocationPermission.always) {
-      try {
-        final bgStatus = await Permission.locationAlways.request();
-        if (bgStatus.isGranted) return true;
-      } catch (_) {}
-      final rechecked = await Geolocator.checkPermission();
-      if (rechecked == LocationPermission.always) return true;
-    }
-
-    return true;
+  bool _isSessionAlreadyClosedError(Object error) {
+    final msg = error.toString().toLowerCase();
+    return msg.contains('no active') ||
+        msg.contains('not checked in') ||
+        msg.contains('already checked out') ||
+        msg.contains('no open session');
   }
 
   Future<void> _loadLinkableVisits({String? siteId}) async {
@@ -661,7 +582,9 @@ class _ClockInPageState extends State<ClockInPage> {
   Future<void> _handleCheckIn() async {
     if (_isBusy) return;
 
-    final hasPermission = await _ensureLocationPermissionsForDuty();
+    final hasPermission = await _ensureLocationPermissionsForDuty(
+      actionLabel: 'check in',
+    );
     if (!hasPermission) return;
 
     if (_controller.position == null && _controller.hasLocationPermission) {
@@ -675,6 +598,12 @@ class _ClockInPageState extends State<ClockInPage> {
 
     setState(() => _isBusy = true);
     try {
+      if (_controller.isMobile &&
+          !(await Geolocator.isLocationServiceEnabled())) {
+        throw Exception(
+          'Location services are disabled on your device. Please turn on GPS.',
+        );
+      }
       final loc = await LocationService.getCurrentLocation();
       final device = await DeviceInfoService.buildDevicePayload();
 
@@ -782,34 +711,11 @@ class _ClockInPageState extends State<ClockInPage> {
       }
     } catch (e) {
       if (mounted) {
-        final errorMsg = e.toString().replaceAll('Exception: ', '');
-        await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            title: Text(
-              'Check-In Failed',
-              style: GoogleFonts.outfit(
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-              ),
-            ),
-            content: Text(
-              errorMsg,
-              style: GoogleFonts.outfit(
-                fontSize: 13.5,
-                color: const Color(0xFF475569),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('OK'),
-              ),
-            ],
-          ),
+        await showDutyActionErrorDialog(
+          context,
+          title: 'Check-In Failed',
+          error: e,
+          actionLabel: 'check in',
         );
       }
     } finally {
@@ -858,15 +764,32 @@ class _ClockInPageState extends State<ClockInPage> {
       return;
     }
 
+    final hasGps = await _ensureLocationPermissionsForDuty(
+      actionLabel: 'check out',
+    );
+    if (!hasGps || !mounted) return;
+
     final odometer = await _collectOdometerExtras('Check Out');
     if (odometer == null) return;
     if (!mounted) return;
 
     setState(() => _isBusy = true);
     try {
-      await LocationTrackingService.instance.flushPendingPings();
+      if (_controller.isMobile &&
+          !(await Geolocator.isLocationServiceEnabled())) {
+        throw Exception(
+          'Location services are disabled on your device. Please turn on GPS.',
+        );
+      }
       final loc = await LocationService.getCurrentLocation();
       final device = await DeviceInfoService.buildDevicePayload();
+
+      try {
+        await LocationTrackingService.instance.flushPendingPings();
+      } catch (e) {
+        developer.log('Pre-checkout ping flush notice: $e', name: 'ClockInPage');
+      }
+
       try {
         await _attendanceDs.dutyCheckOut(
           latitude: loc.latitude,
@@ -878,17 +801,24 @@ class _ClockInPageState extends State<ClockInPage> {
           device: device,
           odometerUploadId: odometer.uploadId,
           odometerReading: odometer.readingKm,
-          mockLocation: false,
+          mockLocation: loc.isMock,
           locationPermission: 'granted',
         );
       } catch (e) {
-        developer.log('Check-out notice: $e', name: 'ClockInPage');
-        if (mounted) {
-          AppSnackBar.error(
-            context,
-            title: 'Check-out issue',
-            message: e.toString().replaceAll('Exception: ', ''),
-          );
+        developer.log('Check-out API error: $e', name: 'ClockInPage');
+        if (_isSessionAlreadyClosedError(e)) {
+          try {
+            final active = await _attendanceDs.getActiveAttendanceResult();
+            if (!active.active) {
+              // Server confirms session is already closed; clean up local state below.
+            } else {
+              rethrow;
+            }
+          } catch (_) {
+            rethrow;
+          }
+        } else {
+          rethrow;
         }
       }
 
@@ -915,6 +845,15 @@ class _ClockInPageState extends State<ClockInPage> {
           context,
           title: 'Checked Out',
           message: 'Duty finished. Location tracking stopped.',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        await showDutyActionErrorDialog(
+          context,
+          title: 'Check-Out Failed',
+          error: e,
+          actionLabel: 'check out',
         );
       }
     } finally {
@@ -973,7 +912,6 @@ class _ClockInPageState extends State<ClockInPage> {
             dateLabel: _formattedDate,
             controller: _controller,
             isCheckedIn: _isCheckedIn,
-            checkInAt: _checkInAt,
             isLoading: _isLoadingServerStatus || _isBusy,
             loadingActivities: _loadingActivities,
             selectedVisit: _selectedVisit,
@@ -1299,7 +1237,6 @@ class _TodayAttendanceTab extends StatelessWidget {
   final String dateLabel;
   final AppController controller;
   final bool isCheckedIn;
-  final DateTime? checkInAt;
   final bool isLoading;
   final bool loadingActivities;
   final LinkableVisit? selectedVisit;
@@ -1315,7 +1252,6 @@ class _TodayAttendanceTab extends StatelessWidget {
     required this.dateLabel,
     required this.controller,
     required this.isCheckedIn,
-    required this.checkInAt,
     required this.isLoading,
     required this.loadingActivities,
     required this.selectedVisit,
@@ -1392,121 +1328,117 @@ class _TodayAttendanceTab extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              _AttendanceLiveClock(
-                isCheckedIn: isCheckedIn,
-                checkInAt: checkInAt,
-              ),
-              // Linkable visit — after check-in, optional site visit link.
-              const SizedBox(height: 12),
-              _InfoContainer(
-                onTap: loadingActivities ? null : onPickActivity,
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        hasSelection
-                            ? Icons.link_rounded
-                            : Icons.apartment_rounded,
-                        size: 18,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            hasSelection
-                                ? 'LINKED SITE VISIT'
-                                : 'SITE VISIT (OPTIONAL)',
-                            style: GoogleFonts.outfit(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.4,
-                              color: AppColors.grey,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            loadingActivities
-                                ? 'Loading visits…'
-                                : hasSelection
-                                    ? [
-                                        if (selectedVisit!.siteName != null &&
-                                            selectedVisit!.siteName!.isNotEmpty)
-                                          selectedVisit!.siteName!,
-                                        selectedVisit!.title,
-                                      ].join(' — ')
-                                    : isCheckedIn
-                                        ? 'Tap to link a site visit'
-                                        : 'Available after check-in',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.outfit(
-                              fontSize: 13,
-                              fontWeight: hasSelection
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              color: hasSelection
-                                  ? AppColors.secondary
-                                  : AppColors.grey,
-                            ),
-                          ),
-                          Text(
-                            hasSelection
-                                ? [
-                                    if (selectedVisit!.role.isNotEmpty)
-                                      selectedVisit!.role,
-                                    selectedVisit!.statusBucket,
-                                  ].join(' · ')
-                                : 'Daily duty works without a visit',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.outfit(
-                              fontSize: 11,
-                              color: AppColors.grey,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (loadingActivities)
-                      const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    else if (hasSelection)
-                      IconButton(
-                        tooltip: 'Clear visit link',
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
+              // Linkable visit — only shown once checked in (clock-out state).
+              if (isCheckedIn) ...[
+                const SizedBox(height: 12),
+                _InfoContainer(
+                  onTap: loadingActivities ? null : onPickActivity,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        onPressed: onClearActivity,
-                        icon: const Icon(
-                          Icons.close_rounded,
+                        child: Icon(
+                          hasSelection
+                              ? Icons.link_rounded
+                              : Icons.apartment_rounded,
                           size: 18,
-                          color: Color(0xFF94A3B8),
+                          color: AppColors.primary,
                         ),
-                      )
-                    else
-                      const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: AppColors.grey,
                       ),
-                  ],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              hasSelection
+                                  ? 'LINKED SITE VISIT'
+                                  : 'SITE VISIT (OPTIONAL)',
+                              style: GoogleFonts.outfit(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.4,
+                                color: AppColors.grey,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              loadingActivities
+                                  ? 'Loading visits…'
+                                  : hasSelection
+                                      ? [
+                                          if (selectedVisit!.siteName != null &&
+                                              selectedVisit!
+                                                  .siteName!.isNotEmpty)
+                                            selectedVisit!.siteName!,
+                                          selectedVisit!.title,
+                                        ].join(' — ')
+                                      : 'Tap to link a site visit',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.outfit(
+                                fontSize: 13,
+                                fontWeight: hasSelection
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: hasSelection
+                                    ? AppColors.secondary
+                                    : AppColors.grey,
+                              ),
+                            ),
+                            Text(
+                              hasSelection
+                                  ? [
+                                      if (selectedVisit!.role.isNotEmpty)
+                                        selectedVisit!.role,
+                                      selectedVisit!.statusBucket,
+                                    ].join(' · ')
+                                  : 'Daily duty works without a visit',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.outfit(
+                                fontSize: 11,
+                                color: AppColors.grey,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (loadingActivities)
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else if (hasSelection)
+                        IconButton(
+                          tooltip: 'Clear visit link',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          onPressed: onClearActivity,
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: Color(0xFF94A3B8),
+                          ),
+                        )
+                      else
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: AppColors.grey,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -1575,152 +1507,6 @@ class _InfoContainer extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: content,
       ),
-    );
-  }
-}
-
-/// Local 1s ticker for duty elapsed / wall clock — keeps map off the rebuild path.
-class _AttendanceLiveClock extends StatefulWidget {
-  final bool isCheckedIn;
-  final DateTime? checkInAt;
-
-  const _AttendanceLiveClock({
-    required this.isCheckedIn,
-    required this.checkInAt,
-  });
-
-  @override
-  State<_AttendanceLiveClock> createState() => _AttendanceLiveClockState();
-}
-
-class _AttendanceLiveClockState extends State<_AttendanceLiveClock> {
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final showElapsed = widget.isCheckedIn && widget.checkInAt != null;
-    final elapsed =
-        showElapsed ? now.difference(widget.checkInAt!) : Duration.zero;
-    final elapsedLabel = Fmt.clock(elapsed);
-    final elapsedParts = elapsedLabel.split(':');
-    final elapsedH = elapsedParts.isNotEmpty ? elapsedParts[0] : '00';
-    final elapsedM = elapsedParts.length > 1 ? elapsedParts[1] : '00';
-    final elapsedS = elapsedParts.length > 2 ? elapsedParts[2] : '00';
-
-    final hour12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
-    final minute = now.minute.toString().padLeft(2, '0');
-    final second = now.second.toString().padLeft(2, '0');
-    final period = now.hour >= 12 ? 'PM' : 'AM';
-    final hourLabel = hour12.toString().padLeft(2, '0');
-
-    return Column(
-      children: [
-        Text(
-          showElapsed
-              ? 'On duty for'
-              : (widget.isCheckedIn ? 'Checked in' : 'Current time'),
-          textAlign: TextAlign.center,
-          style: GoogleFonts.outfit(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w500,
-            color: AppColors.grey,
-          ),
-        ),
-        const SizedBox(height: 4),
-        if (showElapsed)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                '$elapsedH:$elapsedM',
-                style: GoogleFonts.outfit(
-                  fontSize: 40,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1.5,
-                  color: AppColors.secondary,
-                  height: 1,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                ':$elapsedS',
-                style: GoogleFonts.outfit(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
-                  height: 1,
-                ),
-              ),
-            ],
-          )
-        else
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                '$hourLabel:$minute',
-                style: GoogleFonts.outfit(
-                  fontSize: 40,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1.5,
-                  color: AppColors.secondary,
-                  height: 1,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                ':$second',
-                style: GoogleFonts.outfit(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
-                  height: 1,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                period,
-                style: GoogleFonts.outfit(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.warning,
-                  height: 1,
-                ),
-              ),
-            ],
-          ),
-        if (showElapsed) ...[
-          const SizedBox(height: 6),
-          Text(
-            'Since ${Fmt.time(widget.checkInAt)}',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.outfit(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: const Color(0xFF94A3B8),
-            ),
-          ),
-        ],
-      ],
     );
   }
 }

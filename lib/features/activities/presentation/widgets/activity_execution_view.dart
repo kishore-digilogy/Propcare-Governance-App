@@ -7,7 +7,9 @@ import '../../data/services/activity_upload_service.dart';
 import '../bloc/activities_bloc.dart';
 import '../bloc/activities_event.dart';
 import '../../../../core/services/location_tracking_service.dart';
+import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
+import '../../../mom/presentation/widgets/multi_email_chip_input.dart';
 
 // ── Blue & White Brand Color System ──────────────────────────────────────────
 const Color _kLightBlue = Color(0xFFEDF4FF); // soft blue tint
@@ -75,8 +77,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   late final TextEditingController _meetingAttendeesController;
   late final TextEditingController _clientAttendeesController;
   late final TextEditingController _closingController;
-  late final TextEditingController _addToController;
-  late final TextEditingController _addCcController;
 
   late List<String> _toList;
   late List<String> _ccList;
@@ -89,7 +89,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
   // CC search filter
   String _ccSearchQuery = '';
-  bool _showAddToInput = false;
 
   @override
   void initState() {
@@ -104,7 +103,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     // Email-only activities (MMR / MIS & R&R) open directly in Send Email mode.
     _currentStep = (act.isEmailOnlyActivity || act.isCompleted) ? 1 : 0;
     _momSubTab = (!act.isEmailOnlyActivity && act.isMomSent) ? 1 : 0;
-    _showAddToInput = act.isEmailOnlyActivity;
     _emailFormError = null;
     _attachments = List.of(act.momAttachments);
     _visibleChecklistCount = _checklistPageSize;
@@ -224,9 +222,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         ? mom['closing'].toString()
         : 'Next governance visit will follow the scheduled frequency. Action points are tracked in PropCare with owners and TAT.';
     _closingController = TextEditingController(text: defaultClosing);
-
-    _addToController = TextEditingController();
-    _addCcController = TextEditingController();
   }
 
   @override
@@ -279,8 +274,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     _meetingAttendeesController.dispose();
     _clientAttendeesController.dispose();
     _closingController.dispose();
-    _addToController.dispose();
-    _addCcController.dispose();
     super.dispose();
   }
 
@@ -1034,14 +1027,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           // Step 2: MOM
           InkWell(
             onTap: () {
-              if (!act.isCompleted) {
-                AppSnackBar.warning(
-                  context,
-                  message:
-                      'Please submit visit details first before proceeding to MOM.',
-                );
-                return;
-              }
               setState(() => _currentStep = 1);
             },
             borderRadius: BorderRadius.circular(8),
@@ -2549,20 +2534,21 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   ) {
     return [
       // Field: To *
-      _buildRecipientSelector(
+      MultiEmailChipInput(
+        label: 'To *',
+        helperText:
+            'Defaults To Site Contact Person. Use Add For Additional To Recipients.',
+        emails: _toList,
         isReadonly: act.isMomSent,
-        currentList: _toList,
-        options: site.contactEmails.isNotEmpty
-            ? site.contactEmails
+        extraSuggestions: site.contactEmails.isNotEmpty
+            ? site.contactEmails.map((e) => e.value)
             : [
-                EmailRecipientModel(
-                  value: site.clientEmail ?? 'client@example.com',
-                  label:
-                      '${site.contactPersonName ?? site.clientName} · ${site.clientEmail}',
-                  name: site.contactPersonName ?? '',
-                  role: 'CLIENT',
-                ),
+                if (site.clientEmail != null && site.clientEmail!.isNotEmpty)
+                  site.clientEmail!,
               ],
+        chipBackgroundColor: _kLightBlueBg,
+        chipBorderColor: const Color(0xFFD0E1FD),
+        chipTextColor: _kPrimary,
         onAdd: (val) {
           if (!_toList.contains(val)) {
             setState(() {
@@ -2572,14 +2558,40 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           }
         },
         onRemove: (val) => setState(() => _toList.remove(val)),
-        customController: _addToController,
       ),
       const SizedBox(height: 16),
       const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
       const SizedBox(height: 16),
 
       // Field: Cc
-      _buildCcRecipientSelector(site, isReadonly: act.isMomSent),
+      MultiEmailChipInput(
+        label: 'Cc',
+        helperText:
+            'Defaults To Site Allocation + HR / EHS / Machine. Use Add For Extra Cc Emails.',
+        emails: _ccList,
+        isReadonly: act.isMomSent,
+        extraSuggestions: site.contactEmails.map((e) => e.value),
+        chipBackgroundColor: const Color(0xFFF1F5F9),
+        chipBorderColor: const Color(0xFFE2E8F0),
+        chipTextColor: _kTextPrimary,
+        headerAction: InkWell(
+          onTap: () => _showCcSelectionModal(site),
+          child: Text(
+            'Select CC',
+            style: GoogleFonts.outfit(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: _kPrimary,
+            ),
+          ),
+        ),
+        onAdd: (val) {
+          if (!_ccList.contains(val)) {
+            setState(() => _ccList.add(val));
+          }
+        },
+        onRemove: (val) => setState(() => _ccList.remove(val)),
+      ),
       const SizedBox(height: 16),
       const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
       const SizedBox(height: 16),
@@ -4287,261 +4299,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     );
   }
 
-  // ── Recipient Selector for TO ─────────────────────────────────────────────
-  Widget _buildRecipientSelector({
-    required bool isReadonly,
-    required List<String> currentList,
-    required List<EmailRecipientModel> options,
-    required ValueChanged<String> onAdd,
-    required ValueChanged<String> onRemove,
-    required TextEditingController customController,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'To *',
-              style: GoogleFonts.outfit(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: _kTextPrimary,
-              ),
-            ),
-            if (!isReadonly)
-              InkWell(
-                onTap: () => setState(() => _showAddToInput = !_showAddToInput),
-                child: Text(
-                  _showAddToInput ? 'Cancel' : '+ Add custom email',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: _kPrimary,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Defaults To Site Contact Person. Use Add Email For Additional To Recipients.',
-          style: GoogleFonts.outfit(fontSize: 11.5, color: _kTextSecondary),
-        ),
-        const SizedBox(height: 8),
-
-        // Display current chips
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: currentList.map((email) {
-            return Chip(
-              backgroundColor: _kLightBlueBg,
-              side: const BorderSide(color: Color(0xFFD0E1FD)),
-              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-              label: Text(
-                email,
-                style: GoogleFonts.outfit(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: _kPrimary,
-                ),
-              ),
-              deleteIcon: isReadonly
-                  ? null
-                  : const Icon(Icons.close_rounded, size: 14, color: _kPrimary),
-              onDeleted: isReadonly ? null : () => onRemove(email),
-            );
-          }).toList(),
-        ),
-
-        // Add custom email input field
-        if (_showAddToInput && !isReadonly) ...[
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: customController,
-                  style: GoogleFonts.outfit(fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: 'Add New To Email',
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(color: _kBorderColor),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: () {
-                  final text = customController.text.trim();
-                  if (text.isNotEmpty) {
-                    onAdd(text);
-                    customController.clear();
-                    setState(() => _showAddToInput = false);
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _kPrimary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  elevation: 0,
-                ),
-                child: Text(
-                  'Add Email',
-                  style: GoogleFonts.outfit(fontSize: 12),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-
-  // ── CC Recipient Selector ─────────────────────────────────────────────────
-  Widget _buildCcRecipientSelector(
-    ActivitySiteDetailModel site, {
-    required bool isReadonly,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Cc',
-              style: GoogleFonts.outfit(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: _kTextPrimary,
-              ),
-            ),
-            if (!isReadonly)
-              InkWell(
-                onTap: () => _showCcSelectionModal(site),
-                child: Text(
-                  'Select CC',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: _kPrimary,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Defaults To Site Allocation + HR / EHS / Machine. Use Add For Extra Cc Emails.',
-          style: GoogleFonts.outfit(fontSize: 11.5, color: _kTextSecondary),
-        ),
-        const SizedBox(height: 8),
-
-        // CC Chips
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: _ccList.map((email) {
-            return Chip(
-              backgroundColor: const Color(0xFFF1F5F9),
-              side: const BorderSide(color: Color(0xFFE2E8F0)),
-              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-              label: Text(
-                email,
-                style: GoogleFonts.outfit(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: _kTextPrimary,
-                ),
-              ),
-              deleteIcon: isReadonly
-                  ? null
-                  : const Icon(
-                      Icons.close_rounded,
-                      size: 14,
-                      color: _kTextSecondary,
-                    ),
-              onDeleted: isReadonly
-                  ? null
-                  : () {
-                      setState(() {
-                        _ccList.remove(email);
-                      });
-                    },
-            );
-          }).toList(),
-        ),
-
-        if (!isReadonly) ...[
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _addCcController,
-                  style: GoogleFonts.outfit(fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: 'Add New Cc Email',
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(color: _kBorderColor),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: () {
-                  final text = _addCcController.text.trim();
-                  if (text.isNotEmpty) {
-                    if (!_ccList.contains(text)) {
-                      setState(() => _ccList.add(text));
-                    }
-                    _addCcController.clear();
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _kPrimary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  elevation: 0,
-                ),
-                child: Text('Add', style: GoogleFonts.outfit(fontSize: 12)),
-              ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-
   void _showCcSelectionModal(ActivitySiteDetailModel site) {
     showModalBottomSheet<void>(
       context: context,
@@ -5348,6 +5105,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       return;
     }
     setState(() => _emailFormError = null);
+    HiveStorage.saveRecipientEmails([..._toList, ..._ccList]);
 
     widget.bloc.add(
       SendActivityMomEmail(
@@ -5368,19 +5126,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   void _sendMom() {
-    if (!widget.activityDetail.activity.isCompleted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Please submit visit details first before sending MOM.',
-          ),
-          backgroundColor: Color(0xFFEF4444),
-          duration: Duration(seconds: 3),
-        ),
-      );
-      setState(() => _currentStep = 0);
-      return;
-    }
+    HiveStorage.saveRecipientEmails([..._toList, ..._ccList]);
 
     final pointsPayload = _points.map((p) {
       final rawDept = p['department'] ?? 'Operations';

@@ -12,8 +12,12 @@ import 'package:propcare_governance/features/attendance/data/models/site_activit
 import 'package:propcare_governance/features/attendance/presentation/bloc/attendance_bloc.dart';
 import 'package:propcare_governance/features/attendance/presentation/bloc/attendance_event.dart';
 import 'package:propcare_governance/features/attendance/presentation/bloc/attendance_state.dart';
+import 'package:propcare_governance/features/tracking/core/config/tracking_config.dart';
 import 'package:propcare_governance/features/tracking/data/db/app_database.dart';
+import 'package:propcare_governance/features/tracking/data/models/tracking.dart';
 import 'package:propcare_governance/features/tracking/data/repositories/tracking_repository.dart';
+import 'package:propcare_governance/features/tracking/services/stationary_detector.dart';
+import 'package:propcare_governance/features/tracking/services/tracking/tracking_platform.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -38,10 +42,14 @@ void main() {
   tearDown(() async {
     await LocationTrackingService.instance.stopTracking();
     LocationTrackingService.mockPingSender = null;
+    LocationTrackingService.mockBatchPingSender = null;
     LocationTrackingService.testDatabase = null;
     LocationTrackingService.testPingInterval = null;
+    LocationTrackingService.testBatchPointGap = null;
+    LocationTrackingService.testDevicePayload = null;
     LocationTrackingService.disableTimerForTesting = false;
     LocationService.mockLocationProvider = null;
+    LocationService.mockSampleProvider = null;
     await testDb.close();
     await testBox.close();
     try {
@@ -477,6 +485,240 @@ void main() {
         expect(LocationTrackingService.instance.isTracking, isFalse);
 
         await bloc.close();
+      },
+    );
+
+    test(
+      'StationaryDetector triggers halt after 2 minutes in the same location',
+      () {
+        expect(AppConfig.stationaryThreshold, const Duration(minutes: 2));
+        const cfg = TrackingConfig(
+          sessionId: 'sess-halt',
+          employeeId: 'emp-1',
+          platform: 'android',
+        );
+        expect(cfg.stationarySeconds, 120);
+
+        final detector = StationaryDetector(
+          employeeId: 'emp-1',
+          sessionId: 'sess-halt',
+        );
+        final t0 = DateTime.utc(2026, 12, 4, 9, 0, 0);
+
+        LocationRecord makeFix(DateTime at) => LocationRecord(
+              id: 'loc-${at.millisecondsSinceEpoch}',
+              employeeId: 'emp-1',
+              sessionId: 'sess-halt',
+              latitude: 12.9716,
+              longitude: 77.5946,
+              accuracy: 8.0,
+              battery: 90,
+              platform: 'android',
+              movementStatus: MovementStatus.stationary,
+              recordedAt: at,
+            );
+
+        expect(detector.feed(makeFix(t0)).isEmpty, isTrue);
+        // At 1 min 59 sec: still below 2-minute halt threshold
+        expect(
+          detector.feed(makeFix(t0.add(const Duration(seconds: 119)))).started,
+          isNull,
+        );
+        // At 2 minutes: halt triggers
+        final started = detector
+            .feed(makeFix(t0.add(const Duration(minutes: 2))))
+            .started;
+        expect(started, isNotNull);
+        expect(started!.startAt, t0);
+      },
+    );
+
+    test(
+      'Batch ping payload includes device info and mixed gpsEnabled true/false items, then clears queue',
+      () async {
+        LocationTrackingService.testPingInterval = const Duration(minutes: 5);
+        LocationTrackingService.testBatchPointGap = Duration.zero;
+        LocationTrackingService.testDevicePayload = {
+          'model': 'SM-A546E',
+          'make': 'Samsung',
+          'platform': 'android',
+          'osVersion': '14',
+          'appVersion': '1.2.0',
+        };
+
+        final capturedPayloads = <Map<String, dynamic>>[];
+        LocationTrackingService.mockBatchPingSender = (payload) async {
+          capturedPayloads.add(payload);
+          return true;
+        };
+
+        final initialLoc = LocationResult(
+          latitude: 12.9716,
+          longitude: 80.2200,
+          accuracy: 12.0,
+          capturedAt: DateTime.now().toUtc().toIso8601String(),
+          batteryPercent: 84,
+        );
+
+        await LocationTrackingService.instance.startTracking(
+          activityId: 'act-batch-1',
+          siteName: 'Batch Site',
+          initialLocation: initialLoc,
+        );
+
+        // 1. Sample moved GPS-on point #1
+        LocationService.mockSampleProvider = () async => LocationSample(
+              gpsEnabled: true,
+              locationPermission: 'granted',
+              capturedAt: DateTime.now().toUtc().toIso8601String(),
+              batteryPercent: 82,
+              location: LocationResult(
+                latitude: 12.9720,
+                longitude: 80.2210,
+                accuracy: 18.0,
+                capturedAt: DateTime.now().toUtc().toIso8601String(),
+                batteryPercent: 82,
+                isMock: false,
+              ),
+            );
+        await LocationTrackingService.instance.checkAndSendPing();
+
+        // 2. Sample moved GPS-on point #2
+        LocationService.mockSampleProvider = () async => LocationSample(
+              gpsEnabled: true,
+              locationPermission: 'granted',
+              capturedAt: DateTime.now().toUtc().toIso8601String(),
+              batteryPercent: 81,
+              location: LocationResult(
+                latitude: 12.9724,
+                longitude: 80.2215,
+                accuracy: 16.0,
+                capturedAt: DateTime.now().toUtc().toIso8601String(),
+                batteryPercent: 81,
+                isMock: false,
+              ),
+            );
+        await LocationTrackingService.instance.checkAndSendPing();
+
+        // 3. Sample GPS-off heartbeat point #3
+        LocationService.mockSampleProvider = () async => LocationSample(
+              gpsEnabled: false,
+              locationPermission: 'denied',
+              capturedAt: DateTime.now().toUtc().toIso8601String(),
+              batteryPercent: 80,
+            );
+        await LocationTrackingService.instance.checkAndSendPing();
+
+        // Before flush interval, nothing sent yet — all 3 stored locally
+        expect(capturedPayloads, isEmpty);
+        final repo = TrackingRepository(testDb);
+        expect((await repo.getPendingLocations()).length, equals(3));
+
+        // Flush queue as one batch array
+        final ok = await LocationTrackingService.instance.flushPendingPings();
+        expect(ok, isTrue);
+        expect(capturedPayloads.length, equals(1));
+
+        final body = capturedPayloads.first;
+        expect(body['device'], equals(LocationTrackingService.testDevicePayload));
+        final items = List<Map<String, dynamic>>.from(body['items'] as List);
+        expect(items.length, equals(3));
+
+        // Item 0: GPS enabled
+        expect(items[0]['gpsEnabled'], isTrue);
+        final geo0 = Map<String, dynamic>.from(items[0]['geo'] as Map);
+        expect(geo0['latitude'], closeTo(12.9720, 0.0001));
+        expect(geo0['longitude'], closeTo(80.2210, 0.0001));
+        expect(geo0['mockLocation'], isFalse);
+        expect(geo0['locationPermission'], 'granted');
+        expect(geo0['batteryPercent'], 82);
+
+        // Item 2: GPS disabled heartbeat reuses previous valid lat/lng
+        expect(items[2]['gpsEnabled'], isFalse);
+        final geo2 = Map<String, dynamic>.from(items[2]['geo'] as Map);
+        expect(geo2['latitude'], closeTo(12.9724, 0.0001));
+        expect(geo2['longitude'], closeTo(80.2215, 0.0001));
+        expect(geo2['batteryPercent'], 80);
+        expect(geo2['locationPermission'], 'denied');
+
+        // Local pending queue cleared after flush
+        expect(await repo.getPendingLocations(), isEmpty);
+      },
+    );
+
+    test(
+      'Failed batch ping (e.g. 429/error) retains local SQLite queue until retry or clock-out succeeds',
+      () async {
+        LocationTrackingService.testPingInterval = const Duration(minutes: 5);
+        LocationTrackingService.testBatchPointGap = Duration.zero;
+
+        var shouldSucceed = false;
+        var attemptCount = 0;
+        final sentBatches = <List<Map<String, dynamic>>>[];
+        LocationTrackingService.mockBatchPingSender = (payload) async {
+          attemptCount++;
+          if (!shouldSucceed) return false;
+          sentBatches.add(
+            List<Map<String, dynamic>>.from(payload['items'] as List),
+          );
+          return true;
+        };
+
+        await LocationTrackingService.instance.startTracking(
+          activityId: 'act-retry-1',
+          siteName: 'Retry Site',
+          initialLocation: LocationResult(
+            latitude: 12.9710,
+            longitude: 80.2190,
+            accuracy: 10.0,
+            capturedAt: DateTime.now().toUtc().toIso8601String(),
+            batteryPercent: 90,
+          ),
+        );
+
+        Future<void> samplePoint(double lat, double lng, int battery) async {
+          LocationService.mockSampleProvider = () async => LocationSample(
+                gpsEnabled: true,
+                locationPermission: 'granted',
+                capturedAt: DateTime.now().toUtc().toIso8601String(),
+                batteryPercent: battery,
+                location: LocationResult(
+                  latitude: lat,
+                  longitude: lng,
+                  accuracy: 15.0,
+                  capturedAt: DateTime.now().toUtc().toIso8601String(),
+                  batteryPercent: battery,
+                  isMock: false,
+                ),
+              );
+          await LocationTrackingService.instance.checkAndSendPing();
+        }
+
+        await samplePoint(12.9715, 80.2195, 89);
+        await samplePoint(12.9720, 80.2200, 88);
+
+        final repo = TrackingRepository(testDb);
+        expect((await repo.getPendingLocations()).length, equals(2));
+
+        // 1. Flush fails (simulating HTTP 429 or server error): rows must stay intact
+        final firstTry = await LocationTrackingService.instance.flushPendingPings();
+        expect(firstTry, isFalse);
+        expect(attemptCount, equals(1));
+        expect(sentBatches, isEmpty);
+        expect((await repo.getPendingLocations()).length, equals(2));
+
+        // 2. Sample another point while still offline/rate-limited
+        await samplePoint(12.9725, 80.2205, 87);
+        expect((await repo.getPendingLocations()).length, equals(3));
+
+        // 3. Subsequent flush (next interval or clock-out) succeeds: all 3 sent & cleared
+        shouldSucceed = true;
+        final retryTry = await LocationTrackingService.instance.flushPendingPings();
+        expect(retryTry, isTrue);
+        expect(attemptCount, equals(2));
+        expect(sentBatches.length, equals(1));
+        expect(sentBatches.first.length, equals(3));
+        expect(await repo.getPendingLocations(), isEmpty);
       },
     );
   });

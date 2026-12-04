@@ -38,9 +38,9 @@ class AppConfig {
 
   /// Google Maps SDK key (native Android/iOS also read this from platform config).
   static String get googleMapsApiKey => _env(
-        'GOOGLE_MAPS_API_KEY',
-        fromDefine: const String.fromEnvironment('GOOGLE_MAPS_API_KEY'),
-      );
+    'GOOGLE_MAPS_API_KEY',
+    fromDefine: const String.fromEnvironment('GOOGLE_MAPS_API_KEY'),
+  );
 
   /// Stage / Testing root URL
   static const String stageUrl = 'https://stagegovernance.digilogy.dev';
