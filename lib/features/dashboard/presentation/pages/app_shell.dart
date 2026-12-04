@@ -60,6 +60,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
   bool _reportsExpanded = true;
   final NestedBackController _myGovBack = NestedBackController();
   final NestedBackController _teamGovBack = NestedBackController();
+  final NestedBackController _overallGovBack = NestedBackController();
 
   @override
   void initState() {
@@ -73,7 +74,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
   // 2: Renewal Sites
   // 3: Draft Sites (AllSitesPage(initialStatus: 'DRAFT'))
   // 4: Transition & Start-Up
-  // 5: Create Site
+  // 5: Overall Governance (ActivitiesPage(isOverall: true))
   // 6: My Governance (ActivitiesPage(isTeam: false))
   // 7: Team Governance (ActivitiesPage(isTeam: true))
   // 8: Attendance
@@ -186,13 +187,17 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
           NavItemData(
             label: 'Sites',
             icon: Icons.apartment_rounded,
-            isSelected: _activePageIndex >= 1 && _activePageIndex <= 5,
+            // Sites pages: 1 All, 2 Renewal, 3 Draft, 4 Transition
+            isSelected: _activePageIndex >= 1 && _activePageIndex <= 4,
             onTap: () => _onSelectMainItem(1),
           ),
           NavItemData(
             label: 'Governance',
             icon: Icons.verified_outlined,
-            isSelected: _activePageIndex == 6 || _activePageIndex == 7,
+            // Governance pages: 5 Overall, 6 My, 7 Team
+            isSelected: _activePageIndex == 5 ||
+                _activePageIndex == 6 ||
+                _activePageIndex == 7,
             onTap: () => _onSelectMainItem(2),
           ),
           NavItemData(
@@ -274,6 +279,12 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
             onTap: _onBackToMain,
           ),
           NavItemData(
+            label: 'Overall Governance',
+            icon: Icons.account_tree_outlined,
+            isSelected: _activePageIndex == 5,
+            onTap: () => setState(() => _activePageIndex = 5),
+          ),
+          NavItemData(
             label: 'My Governance',
             icon: Icons.person_outline_rounded,
             isSelected: _activePageIndex == 6,
@@ -301,11 +312,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
           const RenewalSitesPage(), // 2
           const AllSitesPage(initialStatus: 'DRAFT'), // 3
           const TransitionSitesPage(), // 4
-          const PlaceholderPageView( // 5
-            title: 'Create Site',
-            parentTitle: 'Sites',
-            icon: Icons.add_business_rounded,
-          ),
+          const ActivitiesPage(isTeam: false, isOverall: true), // 5 Overall Governance
           const ActivitiesPage(isTeam: false), // 6
           const ActivitiesPage(isTeam: true), // 7
           const LocationTrackingPage(), // 8 Attendance / Location Tracking
@@ -383,6 +390,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
     final pagesWidget = ShellBackScope(
       myGovBack: _myGovBack,
       teamGovBack: _teamGovBack,
+      overallGovBack: _overallGovBack,
       child: IndexedStack(
         index: safeIndex,
         children: pageChildren,
@@ -465,6 +473,10 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
       canPop: isAtDashboard,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || isAtDashboard) return;
+        if (safeIndex == 5 &&
+            (_overallGovBack.handleBack?.call() ?? false)) {
+          return;
+        }
         if (safeIndex == 6 && (_myGovBack.handleBack?.call() ?? false)) return;
         if (safeIndex == 7 && (_teamGovBack.handleBack?.call() ?? false)) {
           return;
@@ -500,37 +512,39 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
             ),
             child: _isSidebarCollapsed
                 ? Center(
-                    child: IconButton(
-                      icon: const Icon(
-                        Icons.keyboard_double_arrow_right_rounded,
-                        color: Color(0xFF94A3B8),
-                        size: 20,
-                      ),
-                      tooltip: 'Expand sidebar',
-                      onPressed: () {
+                    child: InkWell(
+                      onTap: () {
                         setState(() {
                           _isSidebarCollapsed = false;
                         });
                       },
+                      borderRadius: BorderRadius.circular(10),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.asset(
+                          'assets/icons/gov_icon_light.png',
+                          width: 44,
+                          height: 28,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const Icon(
+                            Icons.apartment_rounded,
+                            color: Color(0xFFC9A227),
+                            size: 22,
+                          ),
+                        ),
+                      ),
                     ),
                   )
                 : Row(
                     children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Image.asset(
-                          'assets/icons/gov_icon.png',
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => const Icon(
-                            Icons.apartment_rounded,
-                            color: Color(0xFF2563EB),
-                            size: 22,
-                          ),
+                      Image.asset(
+                        'assets/icons/gov_icon_light.png',
+                        height: 36,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const Icon(
+                          Icons.apartment_rounded,
+                          color: Color(0xFFC9A227),
+                          size: 22,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -682,6 +696,10 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
                     onToggle: () => setState(() => _governanceExpanded = !_governanceExpanded),
                     children: [
                       _buildSidebarChildTile(
+                        label: 'Overall Governance',
+                        pageIndex: 5,
+                      ),
+                      _buildSidebarChildTile(
                         label: 'My Governance',
                         pageIndex: 6,
                         badge: '10',
@@ -787,6 +805,10 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
                     isExpanded: _governanceExpanded,
                     onToggle: () => setState(() => _governanceExpanded = !_governanceExpanded),
                     children: [
+                      _buildSidebarChildTile(
+                        label: 'Overall Governance',
+                        pageIndex: 5,
+                      ),
                       _buildSidebarChildTile(
                         label: 'My Governance',
                         pageIndex: 6,

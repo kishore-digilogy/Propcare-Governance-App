@@ -118,16 +118,25 @@ class ApplyActivitiesFilters extends ActivitiesEvent {
   final String? zoneId;
   final String? clusterId;
   final String? status;
+  final String? role;
+  final String? clientType;
+  final String? dueFrom;
+  final String? dueTo;
 
   const ApplyActivitiesFilters({
     this.siteId,
     this.zoneId,
     this.clusterId,
     this.status,
+    this.role,
+    this.clientType,
+    this.dueFrom,
+    this.dueTo,
   });
 
   @override
-  List<Object?> get props => [siteId, zoneId, clusterId, status];
+  List<Object?> get props =>
+      [siteId, zoneId, clusterId, status, role, clientType, dueFrom, dueTo];
 }
 
 class SearchActivitiesQueryChanged extends ActivitiesEvent {

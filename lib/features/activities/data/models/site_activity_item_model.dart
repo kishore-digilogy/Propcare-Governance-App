@@ -11,6 +11,7 @@ class SiteActivityCountsModel extends Equatable {
   final int completed;
   final int summaryOverdue;
   final int summaryPending;
+  final int summaryTotal;
 
   const SiteActivityCountsModel({
     required this.today,
@@ -23,6 +24,7 @@ class SiteActivityCountsModel extends Equatable {
     required this.completed,
     required this.summaryOverdue,
     this.summaryPending = 0,
+    this.summaryTotal = 0,
   });
 
   factory SiteActivityCountsModel.fromJson(Map<String, dynamic>? json) {
@@ -38,23 +40,26 @@ class SiteActivityCountsModel extends Equatable {
         completed: 0,
         summaryOverdue: 0,
         summaryPending: 0,
+        summaryTotal: 0,
       );
     }
 
     final scheduled = (json['scheduled'] as num?)?.toInt() ?? 0;
     final assigned = (json['assigned'] as num?)?.toInt() ?? 0;
+    final all = (json['all'] as num?)?.toInt() ?? 0;
 
     return SiteActivityCountsModel(
       today: (json['today'] as num?)?.toInt() ?? 0,
       upcoming: (json['upcoming'] as num?)?.toInt() ?? 0,
       pending: (json['pending'] as num?)?.toInt() ?? 0,
       overdue: (json['overdue'] as num?)?.toInt() ?? 0,
-      all: (json['all'] as num?)?.toInt() ?? 0,
+      all: all,
       scheduled: scheduled,
       assigned: assigned,
       completed: (json['completed'] as num?)?.toInt() ?? 0,
       summaryOverdue: (json['summaryOverdue'] as num?)?.toInt() ?? 0,
       summaryPending: (json['summaryPending'] as num?)?.toInt() ?? (scheduled + assigned),
+      summaryTotal: (json['summaryTotal'] as num?)?.toInt() ?? all,
     );
   }
 
@@ -70,6 +75,7 @@ class SiteActivityCountsModel extends Equatable {
         completed,
         summaryOverdue,
         summaryPending,
+        summaryTotal,
       ];
 }
 

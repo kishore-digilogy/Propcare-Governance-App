@@ -31,11 +31,13 @@ class NestedBackController {
 class ShellBackScope extends InheritedWidget {
   final NestedBackController myGovBack;
   final NestedBackController teamGovBack;
+  final NestedBackController overallGovBack;
 
   const ShellBackScope({
     super.key,
     required this.myGovBack,
     required this.teamGovBack,
+    required this.overallGovBack,
     required super.child,
   });
 
@@ -43,10 +45,17 @@ class ShellBackScope extends InheritedWidget {
     return context.dependOnInheritedWidgetOfExactType<ShellBackScope>();
   }
 
-  NestedBackController controllerFor({required bool isTeam}) =>
-      isTeam ? teamGovBack : myGovBack;
+  NestedBackController controllerFor({
+    required bool isTeam,
+    bool isOverall = false,
+  }) {
+    if (isOverall) return overallGovBack;
+    return isTeam ? teamGovBack : myGovBack;
+  }
 
   @override
   bool updateShouldNotify(covariant ShellBackScope oldWidget) =>
-      myGovBack != oldWidget.myGovBack || teamGovBack != oldWidget.teamGovBack;
+      myGovBack != oldWidget.myGovBack ||
+      teamGovBack != oldWidget.teamGovBack ||
+      overallGovBack != oldWidget.overallGovBack;
 }

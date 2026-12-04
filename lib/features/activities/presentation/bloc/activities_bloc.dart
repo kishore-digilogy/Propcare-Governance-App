@@ -35,6 +35,43 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     on<UpdateMomPointStatus>(_onUpdateMomPointStatus);
   }
 
+  Future<SiteActivitiesResponseModel> _fetchActivities(
+    ActivitiesLoaded state, {
+    String? siteId,
+    String? status,
+    String? role,
+    String? zoneId,
+    String? clusterId,
+    String? clientType,
+    String? dueFrom,
+    String? dueTo,
+    int offset = 0,
+    int limit = 10,
+    bool clearSite = false,
+    bool clearStatus = false,
+    bool clearRole = false,
+    bool clearZone = false,
+    bool clearCluster = false,
+    bool clearClientType = false,
+    bool clearDueFrom = false,
+    bool clearDueTo = false,
+  }) {
+    return remoteDataSource.getActivities(
+      view: state.view,
+      kind: state.kind,
+      siteId: clearSite ? null : (siteId ?? state.selectedSiteId),
+      status: clearStatus ? null : (status ?? state.selectedStatus),
+      role: clearRole ? null : (role ?? state.selectedRole),
+      zoneId: clearZone ? null : (zoneId ?? state.selectedZoneId),
+      clusterId: clearCluster ? null : (clusterId ?? state.selectedClusterId),
+      clientType: clearClientType ? null : (clientType ?? state.selectedClientType),
+      dueFrom: clearDueFrom ? null : (dueFrom ?? state.dueFrom),
+      dueTo: clearDueTo ? null : (dueTo ?? state.dueTo),
+      offset: offset,
+      limit: limit,
+    );
+  }
+
   Future<void> _onLoadActivities(
     LoadActivities event,
     Emitter<ActivitiesState> emit,
@@ -163,14 +200,10 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       ));
 
       try {
-        final res = await remoteDataSource.getActivities(
-          view: currentState.view,
-          kind: currentState.kind,
+        final res = await _fetchActivities(
+          currentState,
           siteId: event.siteId,
-          status: currentState.selectedStatus,
-          role: currentState.selectedRole,
-          offset: 0,
-          limit: 10,
+          clearSite: event.siteId == null,
         );
 
         final latest = state;
@@ -202,12 +235,8 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       emit(currentState.copyWith(isLoadingActivities: true));
 
       try {
-        final res = await remoteDataSource.getActivities(
-          view: currentState.view,
-          kind: currentState.kind,
-          siteId: currentState.selectedSiteId,
-          status: currentState.selectedStatus,
-          role: currentState.selectedRole,
+        final res = await _fetchActivities(
+          currentState,
           offset: event.offset,
           limit: event.limit,
         );
@@ -265,14 +294,10 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       ));
 
       try {
-        final res = await remoteDataSource.getActivities(
-          view: currentState.view,
-          kind: currentState.kind,
-          siteId: currentState.selectedSiteId,
+        final res = await _fetchActivities(
+          currentState,
           status: event.status,
-          role: currentState.selectedRole,
-          offset: 0,
-          limit: 10,
+          clearStatus: event.status == null,
         );
 
         final latest = state;
@@ -305,6 +330,9 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       selectedClusterId: () => null,
       selectedStatus: () => null,
       selectedRole: () => null,
+      selectedClientType: () => null,
+      dueFrom: () => null,
+      dueTo: () => null,
       searchQuery: '',
       isLoadingActivities: true,
     ));
@@ -326,6 +354,9 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           selectedClusterId: () => null,
           selectedStatus: () => null,
           selectedRole: () => null,
+          selectedClientType: () => null,
+          dueFrom: () => null,
+          dueTo: () => null,
           searchQuery: '',
           isLoadingActivities: false,
         ));
@@ -350,6 +381,10 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       selectedZoneId: () => event.zoneId,
       selectedClusterId: () => event.clusterId,
       selectedStatus: () => event.status,
+      selectedRole: () => event.role,
+      selectedClientType: () => event.clientType,
+      dueFrom: () => event.dueFrom,
+      dueTo: () => event.dueTo,
       isLoadingActivities: true,
     ));
 
@@ -359,9 +394,12 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         kind: currentState.kind,
         siteId: event.siteId,
         status: event.status,
-        role: currentState.selectedRole,
+        role: event.role,
         zoneId: event.zoneId,
         clusterId: event.clusterId,
+        clientType: event.clientType,
+        dueFrom: event.dueFrom,
+        dueTo: event.dueTo,
         offset: 0,
         limit: 10,
       );
@@ -374,6 +412,10 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           selectedZoneId: () => event.zoneId,
           selectedClusterId: () => event.clusterId,
           selectedStatus: () => event.status,
+          selectedRole: () => event.role,
+          selectedClientType: () => event.clientType,
+          dueFrom: () => event.dueFrom,
+          dueTo: () => event.dueTo,
           isLoadingActivities: false,
         ));
       }
@@ -398,14 +440,10 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       ));
 
       try {
-        final res = await remoteDataSource.getActivities(
-          view: currentState.view,
-          kind: currentState.kind,
-          siteId: currentState.selectedSiteId,
-          status: currentState.selectedStatus,
+        final res = await _fetchActivities(
+          currentState,
           role: event.role,
-          offset: 0,
-          limit: 10,
+          clearRole: event.role == null || event.role == 'ALL',
         );
 
         final latest = state;

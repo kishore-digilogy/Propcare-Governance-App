@@ -29,6 +29,9 @@ class ActivitiesLoaded extends ActivitiesState {
   final String? selectedClusterId;
   final String? selectedStatus;
   final String? selectedRole;
+  final String? selectedClientType;
+  final String? dueFrom;
+  final String? dueTo;
   final String searchQuery;
   final List<ActivitySiteOptionModel> knownSites;
   final bool isLoadingActivities;
@@ -79,6 +82,9 @@ class ActivitiesLoaded extends ActivitiesState {
     this.selectedClusterId,
     this.selectedStatus,
     this.selectedRole,
+    this.selectedClientType,
+    this.dueFrom,
+    this.dueTo,
     this.searchQuery = '',
     this.knownSites = const [],
     this.isLoadingActivities = false,
@@ -103,6 +109,9 @@ class ActivitiesLoaded extends ActivitiesState {
     String? Function()? selectedClusterId,
     String? Function()? selectedStatus,
     String? Function()? selectedRole,
+    String? Function()? selectedClientType,
+    String? Function()? dueFrom,
+    String? Function()? dueTo,
     String? searchQuery,
     List<ActivitySiteOptionModel>? knownSites,
     bool? isLoadingActivities,
@@ -126,6 +135,10 @@ class ActivitiesLoaded extends ActivitiesState {
       selectedClusterId: selectedClusterId != null ? selectedClusterId() : this.selectedClusterId,
       selectedStatus: selectedStatus != null ? selectedStatus() : this.selectedStatus,
       selectedRole: selectedRole != null ? selectedRole() : this.selectedRole,
+      selectedClientType:
+          selectedClientType != null ? selectedClientType() : this.selectedClientType,
+      dueFrom: dueFrom != null ? dueFrom() : this.dueFrom,
+      dueTo: dueTo != null ? dueTo() : this.dueTo,
       searchQuery: searchQuery ?? this.searchQuery,
       knownSites: knownSites ?? this.knownSites,
       isLoadingActivities: isLoadingActivities ?? this.isLoadingActivities,
@@ -159,26 +172,17 @@ class ActivitiesLoaded extends ActivitiesState {
 
     if (selectedStatus != null && selectedStatus!.isNotEmpty && selectedStatus != 'ALL') {
       final s = selectedStatus!.toLowerCase();
-      list = list.where((a) {
-        if (s == 'pending') {
-          return a.status.toLowerCase() == 'pending' ||
-              a.status.toLowerCase() == 'open' ||
-              a.statusLabel.toLowerCase() == 'pending' ||
-              a.statusLabel.toLowerCase() == 'assigned';
-        } else if (s == 'completed') {
-          return a.status.toLowerCase() == 'completed' ||
-              a.status.toLowerCase() == 'closed' ||
-              a.statusLabel.toLowerCase() == 'completed';
-        } else if (s == 'due') {
-          final isPastDue = a.dueDate != null &&
-              DateTime.tryParse(a.dueDate!)?.isBefore(DateTime.now()) == true &&
-              a.status.toUpperCase() != 'COMPLETED' &&
-              a.status.toUpperCase() != 'CLOSED';
-          return isPastDue || a.status.toLowerCase() == 'due' || a.statusLabel.toLowerCase() == 'due';
-        }
-        return a.status.toLowerCase() == s ||
-            a.statusLabel.toLowerCase() == s;
-      }).toList();
+      // statusBucket values are already applied server-side — skip local re-filter
+      final isStatusBucket = s == 'pending' ||
+          s == 'upcoming' ||
+          s == 'completed' ||
+          s == 'due' ||
+          s == 'overdue';
+      if (!isStatusBucket) {
+        list = list.where((a) {
+          return a.status.toLowerCase() == s || a.statusLabel.toLowerCase() == s;
+        }).toList();
+      }
     }
 
     if (selectedSiteId != null && selectedSiteId!.isNotEmpty && selectedSiteId != 'ALL') {
@@ -228,6 +232,9 @@ class ActivitiesLoaded extends ActivitiesState {
         selectedClusterId,
         selectedStatus,
         selectedRole,
+        selectedClientType,
+        dueFrom,
+        dueTo,
         searchQuery,
         knownSites,
         isLoadingActivities,

@@ -6,9 +6,9 @@ import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/constants/app_assets.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../core/storage/hive_storage.dart';
-import '../../../../core/theme/app_theme.dart';
 
 /// Animated splash screen.
 /// Navigates to: dashboard (if token) → onboarding (first time) → login.
@@ -60,59 +60,58 @@ class _SplashPageState extends State<SplashPage> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Subtle soft decorative accents
+          // Soft gold glow accents (brand color)
           Positioned(
-            top: -100,
-            right: -100,
+            top: -120,
+            right: -80,
             child: Container(
-              width: 300,
-              height: 300,
+              width: 280,
+              height: 280,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: AppColors.primary.withValues(alpha: 0.05),
+                color: const Color(0xFFC9A227).withValues(alpha: 0.07),
               ),
             ),
           ),
           Positioned(
-            bottom: -80,
-            left: -80,
+            bottom: -100,
+            left: -60,
             child: Container(
-              width: 320,
-              height: 320,
+              width: 260,
+              height: 260,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: AppColors.primary.withValues(alpha: 0.04),
+                color: const Color(0xFFC9A227).withValues(alpha: 0.05),
               ),
             ),
           ),
 
-          // Center full logo (properly scaled, no cropping)
+          // Center full logo (white-bg asset)
           Center(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 40),
+              padding: const EdgeInsets.symmetric(horizontal: 36),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: math.min(size.width * 0.72, 380.0),
-                      maxHeight: size.height * 0.28,
+                      maxWidth: math.min(size.width * 0.62, 280.0),
+                      maxHeight: size.height * 0.18,
                     ),
                     child: Image.asset(
-                      'assets/icons/gov_icon.png',
+                      AppAssets.appIconLight,
                       fit: BoxFit.contain,
                     ),
                   )
                       .animate()
                       .fadeIn(duration: 700.ms)
                       .scale(
-                        begin: const Offset(0.85, 0.85),
+                        begin: const Offset(0.88, 0.88),
                         duration: 800.ms,
                         curve: Curves.easeOutBack,
                       ),
-                  const SizedBox(height: 48),
+                  const SizedBox(height: 40),
 
-                  // Elegant progress bar
                   SizedBox(
                     width: 140,
                     child: ClipRRect(
@@ -120,7 +119,7 @@ class _SplashPageState extends State<SplashPage> {
                       child: const LinearProgressIndicator(
                         backgroundColor: Color(0xFFF1F5F9),
                         valueColor:
-                            AlwaysStoppedAnimation<Color>(AppColors.primary),
+                            AlwaysStoppedAnimation<Color>(Color(0xFFC9A227)),
                         minHeight: 3.5,
                       ),
                     ),
@@ -132,7 +131,6 @@ class _SplashPageState extends State<SplashPage> {
             ),
           ),
 
-          // Bottom version tag
           Positioned(
             bottom: 40,
             left: 0,

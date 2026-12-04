@@ -22,13 +22,16 @@ import '../widgets/site_activities_detail_view.dart';
 
 class ActivitiesPage extends StatefulWidget {
   final bool isTeam;
+  /// When true, loads `view=overall` (Overall Governance tab).
+  final bool isOverall;
   final ActivitiesBloc? bloc;
-  /// Optional status bucket: pending | completed | due (null = all)
+  /// Optional status bucket: pending | upcoming | completed | due (null = all)
   final String? initialStatus;
 
   const ActivitiesPage({
     super.key,
     required this.isTeam,
+    this.isOverall = false,
     this.bloc,
     this.initialStatus,
   });
@@ -46,6 +49,11 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   late bool _fromDashboardStatus;
   NestedBackController? _shellBackController;
 
+  String get _view {
+    if (widget.isOverall) return 'overall';
+    return widget.isTeam ? 'below' : 'mine';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -61,7 +69,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     _fromDashboardStatus = status != null;
 
     _bloc.add(LoadActivities(
-      view: widget.isTeam ? 'below' : 'mine',
+      view: _view,
       status: status,
     ));
   }
@@ -79,7 +87,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     super.didChangeDependencies();
     final nextController = ShellBackScope.maybeOf(
       context,
-    )?.controllerFor(isTeam: widget.isTeam);
+    )?.controllerFor(isTeam: widget.isTeam, isOverall: widget.isOverall);
     if (_shellBackController != nextController) {
       if (_shellBackController?.handleBack == _handleNestedBack) {
         _shellBackController?.handleBack = null;
@@ -106,17 +114,15 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   @override
   void didUpdateWidget(covariant ActivitiesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.isTeam != widget.isTeam) {
+    if (oldWidget.isTeam != widget.isTeam || oldWidget.isOverall != widget.isOverall) {
       if (_shellBackController?.handleBack == _handleNestedBack) {
         _shellBackController?.handleBack = null;
       }
       _shellBackController = ShellBackScope.maybeOf(
         context,
-      )?.controllerFor(isTeam: widget.isTeam);
+      )?.controllerFor(isTeam: widget.isTeam, isOverall: widget.isOverall);
       _shellBackController?.handleBack = _handleNestedBack;
-      _bloc.add(LoadActivities(
-        view: widget.isTeam ? 'below' : 'mine',
-      ));
+      _bloc.add(LoadActivities(view: _view));
     }
   }
 
@@ -167,8 +173,8 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                 error: state.message,
                 customTitle: 'Failed to Load Activities',
                 onRetry: () {
-                  _bloc.add(LoadActivitiesBySite(
-                    view: widget.isTeam ? 'below' : 'mine',
+                  _bloc.add(LoadActivities(
+                    view: _view,
                     isRefresh: true,
                   ));
                 },
@@ -217,12 +223,15 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
                   return RefreshIndicator(
                     onRefresh: () async {
-                      _bloc.add(LoadActivities(
-                        view: widget.isTeam ? 'below' : 'mine',
+                      _bloc.add(ApplyActivitiesFilters(
                         siteId: state.selectedSiteId,
+                        zoneId: state.selectedZoneId,
+                        clusterId: state.selectedClusterId,
                         status: state.selectedStatus,
                         role: state.selectedRole,
-                        isRefresh: true,
+                        clientType: state.selectedClientType,
+                        dueFrom: state.dueFrom,
+                        dueTo: state.dueTo,
                       ));
                     },
                     child: SingleChildScrollView(
@@ -312,13 +321,17 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   }
 
   Widget _buildHeader(ActivitiesLoaded state) {
-    final title = widget.isTeam ? 'Team Governance' : 'My Governance';
+    final title = widget.isOverall
+        ? 'Overall Governance'
+        : (widget.isTeam ? 'Team Governance' : 'My Governance');
     final roleLabel = state.activitiesResponse.myRoleLabel.isNotEmpty
         ? state.activitiesResponse.myRoleLabel
         : (state.response.myRoleLabel.isNotEmpty
             ? state.response.myRoleLabel
             : 'CRRM / Super Admin');
-    final subtitle = '$roleLabel · Governance Activities';
+    final subtitle = widget.isOverall
+        ? 'Site Visits: My + Team In Your Allocation'
+        : '$roleLabel · Governance Activities';
     final canPop = SafeNav.canPopRoute(context);
 
     return Column(
@@ -386,12 +399,14 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   String _statusLabel(String? status) {
     switch ((status ?? '').toLowerCase()) {
       case 'pending':
-        return 'Pending';
+        return widget.isOverall ? 'Upcoming' : 'Pending';
+      case 'upcoming':
+        return 'Upcoming';
       case 'completed':
         return 'Completed';
       case 'due':
       case 'overdue':
-        return 'Due';
+        return widget.isOverall ? 'Overdue' : 'Due';
       default:
         return status?.isNotEmpty == true ? status! : 'All';
     }
@@ -400,6 +415,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   Color _statusAccent(String? status) {
     switch ((status ?? '').toLowerCase()) {
       case 'pending':
+      case 'upcoming':
         return const Color(0xFFD97706);
       case 'completed':
         return const Color(0xFF16A34A);
@@ -409,6 +425,14 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
       default:
         return AppColors.primary;
     }
+  }
+
+  String? _normalizeStatusBucket(String? status) {
+    if (status == null || status.isEmpty) return null;
+    final s = status.toLowerCase();
+    if (s == 'overdue') return 'due';
+    if (widget.isOverall && s == 'pending') return 'upcoming';
+    return s;
   }
 
   Widget _buildSelectedStatusBanner(ActivitiesLoaded state) {
@@ -457,7 +481,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
   Widget _buildTopStatCards(ActivitiesLoaded state) {
     final counts = state.activitiesResponse.counts;
-    final total = state.activitiesResponse.total;
+    final total = widget.isOverall && counts.summaryTotal > 0
+        ? counts.summaryTotal
+        : state.activitiesResponse.total;
     final completed = counts.completed;
     final pending = counts.summaryPending > 0
         ? counts.summaryPending
@@ -465,18 +491,20 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     final due = counts.summaryOverdue > 0
         ? counts.summaryOverdue
         : counts.overdue;
+    final upcomingBucket = widget.isOverall ? 'upcoming' : 'pending';
+    final overdueBucket = 'due';
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final isNarrow = constraints.maxWidth < 640;
 
         final cardTotal = _buildCountCard(
-          title: 'Total',
+          title: widget.isOverall ? 'Total Site Visiting' : 'Total',
           count: total,
-          subtitle: 'All activities',
+          subtitle: widget.isOverall ? 'In your allocation' : 'All activities',
           icon: Icons.apartment_outlined,
-          iconColor: const Color(0xFF475569),
-          iconBgColor: const Color(0xFFF1F5F9),
+          iconColor: const Color(0xFF2563EB),
+          iconBgColor: const Color(0xFFDBEAFE),
           bgTint: Colors.white,
           borderColor: const Color(0xFFE2E8F0),
           isCompact: isNarrow,
@@ -503,25 +531,29 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         );
 
         final cardPending = _buildCountCard(
-          title: 'Pending',
+          title: widget.isOverall ? 'Upcoming' : 'Pending',
           count: pending,
-          subtitle: 'Need visit / MOM',
+          subtitle: widget.isOverall ? 'Scheduled ahead' : 'Need visit / MOM',
           icon: Icons.access_time_rounded,
           iconColor: const Color(0xFFD97706),
           iconBgColor: const Color(0xFFFEF3C7),
           bgTint: const Color(0xFFFFFDF5),
           borderColor: const Color(0xFFFDE68A),
           isCompact: isNarrow,
-          isSelected: _isStatusSelected(state.selectedStatus, 'pending'),
+          isSelected: _isStatusSelected(state.selectedStatus, upcomingBucket) ||
+              (widget.isOverall &&
+                  _isStatusSelected(state.selectedStatus, 'pending')),
           onTap: () => _applyStatusFilter(
-            _isStatusSelected(state.selectedStatus, 'pending')
+            _isStatusSelected(state.selectedStatus, upcomingBucket) ||
+                    (widget.isOverall &&
+                        _isStatusSelected(state.selectedStatus, 'pending'))
                 ? null
-                : 'pending',
+                : upcomingBucket,
           ),
         );
 
         final cardDue = _buildCountCard(
-          title: 'Due',
+          title: widget.isOverall ? 'Overdue' : 'Due',
           count: due,
           subtitle: 'Past due date',
           icon: Icons.error_outline_rounded,
@@ -531,9 +563,13 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
           borderColor: due > 0 ? const Color(0xFFFECACA) : const Color(0xFFE2E8F0),
           isAlert: due > 0,
           isCompact: isNarrow,
-          isSelected: _isStatusSelected(state.selectedStatus, 'due'),
+          isSelected: _isStatusSelected(state.selectedStatus, overdueBucket) ||
+              _isStatusSelected(state.selectedStatus, 'overdue'),
           onTap: () => _applyStatusFilter(
-            _isStatusSelected(state.selectedStatus, 'due') ? null : 'due',
+            _isStatusSelected(state.selectedStatus, overdueBucket) ||
+                    _isStatusSelected(state.selectedStatus, 'overdue')
+                ? null
+                : overdueBucket,
           ),
         );
 
@@ -675,8 +711,55 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     if (state.selectedZoneId != null) count++;
     if (state.selectedClusterId != null) count++;
     if (state.selectedStatus != null) count++;
-    if (state.selectedRole != null) count++;
+    if (state.selectedRole != null &&
+        state.selectedRole!.isNotEmpty &&
+        state.selectedRole != 'ALL') {
+      count++;
+    }
+    if (state.selectedClientType != null) count++;
+    if (state.dueFrom != null) count++;
+    if (state.dueTo != null) count++;
     return count;
+  }
+
+  String _formatDueLabel(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    final d = DateTime.tryParse(iso);
+    if (d == null) return iso;
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${d.day} ${months[d.month - 1]} ${d.year}';
+  }
+
+  String _toApiDate(DateTime d) {
+    final y = d.year.toString().padLeft(4, '0');
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '$y-$m-$day';
+  }
+
+  void _reapplyFilters(ActivitiesLoaded state, {
+    String? Function()? siteId,
+    String? Function()? zoneId,
+    String? Function()? clusterId,
+    String? Function()? status,
+    String? Function()? role,
+    String? Function()? clientType,
+    String? Function()? dueFrom,
+    String? Function()? dueTo,
+  }) {
+    _bloc.add(ApplyActivitiesFilters(
+      siteId: siteId != null ? siteId() : state.selectedSiteId,
+      zoneId: zoneId != null ? zoneId() : state.selectedZoneId,
+      clusterId: clusterId != null ? clusterId() : state.selectedClusterId,
+      status: status != null ? status() : state.selectedStatus,
+      role: role != null ? role() : state.selectedRole,
+      clientType: clientType != null ? clientType() : state.selectedClientType,
+      dueFrom: dueFrom != null ? dueFrom() : state.dueFrom,
+      dueTo: dueTo != null ? dueTo() : state.dueTo,
+    ));
   }
 
   Widget _buildFiltersBar(BuildContext context, ActivitiesLoaded state) {
@@ -699,7 +782,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         decoration: InputDecoration(
           isDense: true,
           filled: false,
-          hintText: 'Search activity, code, site, role...',
+          hintText: widget.isOverall ? 'Site, SF...' : 'Search activity, code, site, role...',
           hintStyle: GoogleFonts.outfit(fontSize: 13, color: const Color(0xFF94A3B8)),
           prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF94A3B8)),
           suffixIcon: _searchController.text.isNotEmpty
@@ -805,9 +888,22 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
           'Site';
       chips.add(_buildFilterChip(
         label: 'Site: $siteName',
-        onClear: () {
-          _bloc.add(const ChangeActivitiesSiteFilter(null));
-        },
+        onClear: () => _reapplyFilters(state, siteId: () => null),
+      ));
+    }
+
+    if (state.selectedRole != null &&
+        state.selectedRole!.isNotEmpty &&
+        state.selectedRole != 'ALL') {
+      final roleLabel = state.activitiesResponse.belowRoles
+              .where((r) => r.role.toUpperCase() == state.selectedRole!.toUpperCase())
+              .firstOrNull
+              ?.label ??
+          meta.roles[state.selectedRole!] ??
+          state.selectedRole!;
+      chips.add(_buildFilterChip(
+        label: 'Role: $roleLabel',
+        onClear: () => _reapplyFilters(state, role: () => null),
       ));
     }
 
@@ -819,9 +915,11 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
           'Zone';
       chips.add(_buildFilterChip(
         label: zoneName,
-        onClear: () {
-          _bloc.add(const ChangeActivitiesZoneFilter(null));
-        },
+        onClear: () => _reapplyFilters(
+          state,
+          zoneId: () => null,
+          clusterId: () => null,
+        ),
       ));
     }
 
@@ -833,21 +931,40 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
           'Cluster';
       chips.add(_buildFilterChip(
         label: clusterName,
-        onClear: () {
-          _bloc.add(const ChangeActivitiesClusterFilter(null));
-        },
+        onClear: () => _reapplyFilters(state, clusterId: () => null),
+      ));
+    }
+
+    if (state.selectedClientType != null) {
+      chips.add(_buildFilterChip(
+        label: 'Class: ${state.selectedClientType}',
+        onClear: () => _reapplyFilters(state, clientType: () => null),
       ));
     }
 
     if (state.selectedStatus != null) {
       chips.add(_buildFilterChip(
-        label: 'Status: ${state.selectedStatus}',
+        label: 'Status: ${_statusLabel(state.selectedStatus)}',
         onClear: () {
-          _bloc.add(const ChangeActivitiesStatusFilter(null));
           if (_fromDashboardStatus) {
             setState(() => _fromDashboardStatus = false);
           }
+          _reapplyFilters(state, status: () => null);
         },
+      ));
+    }
+
+    if (state.dueFrom != null) {
+      chips.add(_buildFilterChip(
+        label: 'From: ${_formatDueLabel(state.dueFrom)}',
+        onClear: () => _reapplyFilters(state, dueFrom: () => null),
+      ));
+    }
+
+    if (state.dueTo != null) {
+      chips.add(_buildFilterChip(
+        label: 'To: ${_formatDueLabel(state.dueTo)}',
+        onClear: () => _reapplyFilters(state, dueTo: () => null),
       ));
     }
 
@@ -915,6 +1032,74 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     );
   }
 
+  Widget _filterFieldLabel(String label) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        label,
+        style: GoogleFonts.outfit(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          color: const Color(0xFF475569),
+        ),
+      ),
+    );
+  }
+
+  Widget _dateFilterTile({
+    required BuildContext context,
+    required String label,
+    required String? value,
+    required VoidCallback onTap,
+    required VoidCallback onClear,
+  }) {
+    final hasValue = value != null && value.isNotEmpty;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: hasValue ? const Color(0xFFEFF6FF) : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: hasValue ? AppColors.primary.withValues(alpha: 0.45) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.calendar_today_rounded,
+              size: 16,
+              color: hasValue ? AppColors.primary : const Color(0xFF94A3B8),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                hasValue ? _formatDueLabel(value) : label,
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: hasValue ? FontWeight.w600 : FontWeight.w500,
+                  color: hasValue ? const Color(0xFF0F172A) : const Color(0xFF94A3B8),
+                ),
+              ),
+            ),
+            if (hasValue)
+              InkWell(
+                onTap: onClear,
+                borderRadius: BorderRadius.circular(10),
+                child: const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(Icons.close_rounded, size: 14, color: Color(0xFF64748B)),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openFilterBottomSheet(
     BuildContext context,
     ActivitiesLoaded state,
@@ -923,7 +1108,11 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     String? draftSiteId = state.selectedSiteId;
     String? draftZoneId = state.selectedZoneId;
     String? draftClusterId = state.selectedClusterId;
-    String? draftStatus = state.selectedStatus;
+    String? draftStatus = _normalizeStatusBucket(state.selectedStatus);
+    String? draftRole = state.selectedRole == 'ALL' ? null : state.selectedRole;
+    String? draftClientType = state.selectedClientType;
+    String? draftDueFrom = state.dueFrom;
+    String? draftDueTo = state.dueTo;
 
     showModalBottomSheet<void>(
       context: context,
@@ -937,6 +1126,10 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             if (draftZoneId != null) draftActiveCount++;
             if (draftClusterId != null) draftActiveCount++;
             if (draftStatus != null) draftActiveCount++;
+            if (draftRole != null) draftActiveCount++;
+            if (draftClientType != null) draftActiveCount++;
+            if (draftDueFrom != null) draftActiveCount++;
+            if (draftDueTo != null) draftActiveCount++;
 
             final zoneOptions = <DropdownItemOption<String?>>[
               const DropdownItemOption(value: null, label: 'All Zones'),
@@ -947,6 +1140,11 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
               );
             } else {
               final distinctZones = <String, String>{};
+              for (final a in state.activitiesResponse.items) {
+                if (a.zoneName.isNotEmpty) {
+                  distinctZones[a.zoneName] = a.zoneName;
+                }
+              }
               for (final s in state.response.items) {
                 if (s.zoneId != null && s.zoneName.isNotEmpty) {
                   distinctZones[s.zoneId!] = s.zoneName;
@@ -988,18 +1186,93 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                   .map((s) => DropdownItemOption(value: s.siteId, label: s.siteName)),
             ];
 
-            const statusOptions = <DropdownItemOption<String?>>[
-              DropdownItemOption(value: null, label: 'All Statuses'),
-              DropdownItemOption(value: 'pending', label: 'Pending'),
-              DropdownItemOption(value: 'completed', label: 'Completed'),
-              DropdownItemOption(value: 'due', label: 'Due'),
-              DropdownItemOption(value: 'SCHEDULED', label: 'Scheduled'),
-              DropdownItemOption(value: 'ASSIGNED', label: 'Assigned'),
+            final roleOptions = <DropdownItemOption<String?>>[
+              const DropdownItemOption(value: null, label: 'All Roles'),
             ];
+            if (state.activitiesResponse.belowRoles.isNotEmpty) {
+              roleOptions.addAll(
+                state.activitiesResponse.belowRoles.map(
+                  (r) => DropdownItemOption(value: r.role, label: r.label),
+                ),
+              );
+            } else if (meta.roles.isNotEmpty) {
+              final entries = meta.roles.entries.toList()
+                ..sort((a, b) => a.value.compareTo(b.value));
+              roleOptions.addAll(
+                entries.map((e) => DropdownItemOption(value: e.key, label: e.value)),
+              );
+            }
+
+            final clientTypes = <String>{};
+            for (final a in state.activitiesResponse.items) {
+              if (a.clientType.trim().isNotEmpty) {
+                clientTypes.add(a.clientType.trim());
+              }
+            }
+            // Keep common classifications available even on first empty filter result
+            for (final t in const ['A+', 'A', 'B', 'C']) {
+              clientTypes.add(t);
+            }
+            final sortedTypes = clientTypes.toList()
+              ..sort((a, b) => a.compareTo(b));
+            final classificationOptions = <DropdownItemOption<String?>>[
+              const DropdownItemOption(value: null, label: 'All Classifications'),
+              ...sortedTypes.map((t) => DropdownItemOption(value: t, label: t)),
+            ];
+
+            final statusOptions = widget.isOverall
+                ? const <DropdownItemOption<String?>>[
+                    DropdownItemOption(value: null, label: 'All Statuses'),
+                    DropdownItemOption(value: 'upcoming', label: 'Upcoming'),
+                    DropdownItemOption(value: 'completed', label: 'Completed'),
+                    DropdownItemOption(value: 'due', label: 'Overdue'),
+                  ]
+                : const <DropdownItemOption<String?>>[
+                    DropdownItemOption(value: null, label: 'All Statuses'),
+                    DropdownItemOption(value: 'pending', label: 'Pending'),
+                    DropdownItemOption(value: 'completed', label: 'Completed'),
+                    DropdownItemOption(value: 'due', label: 'Due'),
+                    DropdownItemOption(value: 'SCHEDULED', label: 'Scheduled'),
+                    DropdownItemOption(value: 'ASSIGNED', label: 'Assigned'),
+                  ];
+
+            Future<void> pickDueDate({required bool isFrom}) async {
+              final initial = DateTime.tryParse(
+                    isFrom ? (draftDueFrom ?? '') : (draftDueTo ?? ''),
+                  ) ??
+                  DateTime.now();
+              final picked = await showDatePicker(
+                context: ctx,
+                initialDate: initial,
+                firstDate: DateTime(2020),
+                lastDate: DateTime(2035),
+                builder: (context, child) {
+                  return Theme(
+                    data: Theme.of(context).copyWith(
+                      colorScheme: const ColorScheme.light(
+                        primary: AppColors.primary,
+                        onPrimary: Colors.white,
+                        surface: Colors.white,
+                        onSurface: Color(0xFF0F172A),
+                      ),
+                    ),
+                    child: child!,
+                  );
+                },
+              );
+              if (picked == null) return;
+              setSheetState(() {
+                if (isFrom) {
+                  draftDueFrom = _toApiDate(picked);
+                } else {
+                  draftDueTo = _toApiDate(picked);
+                }
+              });
+            }
 
             return Container(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
               ),
               decoration: const BoxDecoration(
                 color: Colors.white,
@@ -1009,7 +1282,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                 20,
                 12,
                 20,
-                MediaQuery.viewInsetsOf(ctx).bottom + 20,
+                MediaQuery.viewInsetsOf(ctx).bottom + 16,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1025,23 +1298,44 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.tune_rounded, size: 20, color: Color(0xFF0F172A)),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Filter Activities',
-                            style: GoogleFonts.outfit(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF0F172A),
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.tune_rounded,
+                          size: 18,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.isOverall ? 'Filter Overall Governance' : 'Filter Activities',
+                              style: GoogleFonts.outfit(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0F172A),
+                              ),
                             ),
-                          ),
-                        ],
+                            Text(
+                              'Choose filters, then Apply',
+                              style: GoogleFonts.outfit(
+                                fontSize: 12,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       if (draftActiveCount > 0)
                         TextButton(
@@ -1051,6 +1345,10 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                               draftZoneId = null;
                               draftClusterId = null;
                               draftStatus = null;
+                              draftRole = null;
+                              draftClientType = null;
+                              draftDueFrom = null;
+                              draftDueTo = null;
                             });
                             Navigator.of(ctx).pop();
                             _resetToNormalUi();
@@ -1071,131 +1369,228 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Site',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF475569),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (widget.isOverall) ...[
+                            _filterFieldLabel('Role'),
+                            CustomDropdownButton2<String?>(
+                              selectedValue: draftRole,
+                              options: roleOptions,
+                              placeholder: 'All Roles',
+                              buttonHeight: 42,
+                              maxHeight: 260,
+                              enableSearch: true,
+                              searchHint: 'Search role...',
+                              onSelect: (val) {
+                                setSheetState(() => draftRole = val);
+                              },
+                            ),
+                            const SizedBox(height: 14),
+                          ] else ...[
+                            _filterFieldLabel('Site'),
+                            CustomDropdownButton2<String?>(
+                              selectedValue: draftSiteId,
+                              options: siteOptions,
+                              placeholder: 'All Sites',
+                              buttonHeight: 42,
+                              maxHeight: 260,
+                              enableSearch: true,
+                              searchHint: 'Search site...',
+                              onSelect: (val) {
+                                setSheetState(() => draftSiteId = val);
+                              },
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+                          _filterFieldLabel('Zone'),
+                          CustomDropdownButton2<String?>(
+                            selectedValue: draftZoneId,
+                            options: zoneOptions,
+                            placeholder: 'All Zones',
+                            buttonHeight: 42,
+                            maxHeight: 260,
+                            enableSearch: true,
+                            searchHint: 'Search zone...',
+                            onSelect: (val) {
+                              setSheetState(() {
+                                draftZoneId = val;
+                                draftClusterId = null;
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          _filterFieldLabel('Cluster'),
+                          CustomDropdownButton2<String?>(
+                            selectedValue: draftClusterId,
+                            options: clusterOptions,
+                            placeholder: 'All Clusters',
+                            buttonHeight: 42,
+                            maxHeight: 260,
+                            enableSearch: true,
+                            searchHint: 'Search cluster...',
+                            onSelect: (val) {
+                              setSheetState(() => draftClusterId = val);
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          if (widget.isOverall) ...[
+                            _filterFieldLabel('Classification'),
+                            CustomDropdownButton2<String?>(
+                              selectedValue: draftClientType,
+                              options: classificationOptions,
+                              placeholder: 'All Classifications',
+                              buttonHeight: 42,
+                              maxHeight: 220,
+                              enableSearch: false,
+                              onSelect: (val) {
+                                setSheetState(() => draftClientType = val);
+                              },
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+                          _filterFieldLabel('Status'),
+                          CustomDropdownButton2<String?>(
+                            selectedValue: draftStatus,
+                            options: statusOptions,
+                            placeholder: 'All Statuses',
+                            buttonHeight: 42,
+                            maxHeight: 260,
+                            enableSearch: false,
+                            onSelect: (val) {
+                              setSheetState(() => draftStatus = val);
+                            },
+                          ),
+                          if (widget.isOverall) ...[
+                            const SizedBox(height: 14),
+                            _filterFieldLabel('Due Date Range'),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _dateFilterTile(
+                                    context: ctx,
+                                    label: 'Due From',
+                                    value: draftDueFrom,
+                                    onTap: () => pickDueDate(isFrom: true),
+                                    onClear: () {
+                                      setSheetState(() => draftDueFrom = null);
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: _dateFilterTile(
+                                    context: ctx,
+                                    label: 'Due To',
+                                    value: draftDueTo,
+                                    onTap: () => pickDueDate(isFrom: false),
+                                    onClear: () {
+                                      setSheetState(() => draftDueTo = null);
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  CustomDropdownButton2<String?>(
-                    selectedValue: draftSiteId,
-                    options: siteOptions,
-                    placeholder: 'All Sites',
-                    buttonHeight: 42,
-                    maxHeight: 260,
-                    enableSearch: true,
-                    searchHint: 'Search site...',
-                    onSelect: (val) {
-                      setSheetState(() => draftSiteId = val);
-                    },
                   ),
                   const SizedBox(height: 14),
-                  Text(
-                    'Zone',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF475569),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  CustomDropdownButton2<String?>(
-                    selectedValue: draftZoneId,
-                    options: zoneOptions,
-                    buttonHeight: 42,
-                    maxHeight: 260,
-                    enableSearch: true,
-                    onSelect: (val) {
-                      setSheetState(() {
-                        draftZoneId = val;
-                        draftClusterId = null;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Cluster',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF475569),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  CustomDropdownButton2<String?>(
-                    selectedValue: draftClusterId,
-                    options: clusterOptions,
-                    buttonHeight: 42,
-                    maxHeight: 260,
-                    enableSearch: true,
-                    onSelect: (val) {
-                      setSheetState(() => draftClusterId = val);
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Status',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF475569),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  CustomDropdownButton2<String?>(
-                    selectedValue: draftStatus,
-                    options: statusOptions,
-                    buttonHeight: 42,
-                    maxHeight: 260,
-                    enableSearch: false,
-                    onSelect: (val) {
-                      setSheetState(() => draftStatus = val);
-                    },
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 44,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        if (draftStatus == null &&
-                            draftSiteId == null &&
-                            draftZoneId == null &&
-                            draftClusterId == null &&
-                            _fromDashboardStatus) {
-                          _resetToNormalUi();
-                          return;
-                        }
-                        if (_fromDashboardStatus && draftStatus == null) {
-                          setState(() => _fromDashboardStatus = false);
-                        }
-                        _bloc.add(ApplyActivitiesFilters(
-                          siteId: draftSiteId,
-                          zoneId: draftZoneId,
-                          clusterId: draftClusterId,
-                          status: draftStatus,
-                        ));
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 46,
+                          child: OutlinedButton(
+                            onPressed: () {
+                              setSheetState(() {
+                                draftSiteId = null;
+                                draftZoneId = null;
+                                draftClusterId = null;
+                                draftStatus = null;
+                                draftRole = null;
+                                draftClientType = null;
+                                draftDueFrom = null;
+                                draftDueTo = null;
+                              });
+                            },
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: Color(0xFFE2E8F0)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: Text(
+                              'Reset',
+                              style: GoogleFonts.outfit(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF334155),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                      child: Text(
-                        'Apply Filters',
-                        style: GoogleFonts.outfit(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: SizedBox(
+                          height: 46,
+                          child: ElevatedButton(
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              final noFilters = draftStatus == null &&
+                                  draftSiteId == null &&
+                                  draftZoneId == null &&
+                                  draftClusterId == null &&
+                                  draftRole == null &&
+                                  draftClientType == null &&
+                                  draftDueFrom == null &&
+                                  draftDueTo == null;
+                              if (noFilters && _fromDashboardStatus) {
+                                _resetToNormalUi();
+                                return;
+                              }
+                              if (_fromDashboardStatus && draftStatus == null) {
+                                setState(() => _fromDashboardStatus = false);
+                              }
+                              _bloc.add(ApplyActivitiesFilters(
+                                siteId: widget.isOverall ? null : draftSiteId,
+                                zoneId: draftZoneId,
+                                clusterId: draftClusterId,
+                                status: draftStatus,
+                                role: draftRole,
+                                clientType: draftClientType,
+                                dueFrom: draftDueFrom,
+                                dueTo: draftDueTo,
+                              ));
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: Text(
+                              draftActiveCount > 0
+                                  ? 'Apply Filters ($draftActiveCount)'
+                                  : 'Apply Filters',
+                              style: GoogleFonts.outfit(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),

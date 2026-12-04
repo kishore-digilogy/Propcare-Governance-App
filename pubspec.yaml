@@ -110,16 +110,24 @@ dev_dependencies:
 # ─── flutter_native_splash config ────────────────────────────────────────────
 flutter_native_splash:
   color: '#FFFFFF'
-  image: assets/icons/gov_icon.png
+  # Padded square so logo renders smaller and fits the screen
+  image: assets/icons/splash_logo.png
   android: true
   ios: true
-  ios_content_mode: center
+  ios_content_mode: scaleAspectFit
+  web: false
+  android_12:
+    color: '#FFFFFF'
+    image: assets/icons/splash_logo_android12.png
+    icon_background_color: '#FFFFFF'
 
 # ─── flutter_launcher_icons config ───────────────────────────────────────────
 flutter_launcher_icons:
   android: true
   ios: true
   image_path: 'assets/icons/app_icon.png'
+  adaptive_icon_background: '#FFFFFF'
+  adaptive_icon_foreground: 'assets/icons/app_icon.png'
   min_sdk_android: 21
 
 # For information on the generic Dart part of this file, see the

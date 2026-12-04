@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../constants/app_assets.dart';
 import '../router/app_router.dart';
 import '../storage/hive_storage.dart';
 import '../theme/app_theme.dart';
@@ -42,7 +43,7 @@ class AppTopHeader extends StatelessWidget {
       child: Row(
         children: [
           Image.asset(
-            'assets/icons/gov_icon.png',
+            AppAssets.appIconLight,
             height: 38,
             fit: BoxFit.contain,
           ),

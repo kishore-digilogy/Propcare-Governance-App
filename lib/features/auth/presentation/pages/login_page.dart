@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/constants/app_assets.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -134,21 +135,20 @@ class _LoginPageState extends State<LoginPage> {
                           children: [
                             if (!isTablet) const Spacer(flex: 3),
 
-                            // Brand logo (centered)
+                            // Brand logo (centered — white-bg asset for light screens)
                             Center(
-                              child:
-                                  Image.asset(
-                                        'assets/icons/gov_icon.png',
-                                        width: isTablet ? 200 : 180,
-                                        fit: BoxFit.contain,
-                                      )
-                                      .animate()
-                                      .fadeIn(duration: 600.ms)
-                                      .scale(
-                                        begin: const Offset(0.9, 0.9),
-                                        duration: 700.ms,
-                                        curve: Curves.easeOut,
-                                      ),
+                              child: Image.asset(
+                                    AppAssets.appIconLight,
+                                    width: isTablet ? 220 : 200,
+                                    fit: BoxFit.contain,
+                                  )
+                                  .animate()
+                                  .fadeIn(duration: 600.ms)
+                                  .scale(
+                                    begin: const Offset(0.9, 0.9),
+                                    duration: 700.ms,
+                                    curve: Curves.easeOut,
+                                  ),
                             ),
 
                         const SizedBox(height: 32),

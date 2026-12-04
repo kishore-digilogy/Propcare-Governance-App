@@ -10,7 +10,7 @@ import '../models/site_activity_item_model.dart';
 
 abstract class ActivitiesRemoteDataSource {
   Future<SiteActivitiesResponseModel> getActivities({
-    String? view, // 'mine' or 'below'
+    String? view, // 'mine' | 'below' | 'overall'
     String? siteId,
     int offset = 0,
     int limit = 10,
@@ -19,6 +19,9 @@ abstract class ActivitiesRemoteDataSource {
     String? role,
     String? zoneId,
     String? clusterId,
+    String? clientType,
+    String? dueFrom,
+    String? dueTo,
     String? kind,
   });
 
@@ -168,6 +171,9 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     String? role,
     String? zoneId,
     String? clusterId,
+    String? clientType,
+    String? dueFrom,
+    String? dueTo,
     String? kind,
   }) async {
     const path = '/activities';
@@ -190,6 +196,7 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     } else if (status != null && status.isNotEmpty && status != 'ALL') {
       final s = status.toLowerCase();
       final isBucket = s == 'pending' ||
+          s == 'upcoming' ||
           s == 'completed' ||
           s == 'due' ||
           s == 'overdue' ||
@@ -198,7 +205,14 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
                   kind.contains('MMR') ||
                   kind.contains('RR')));
       if (isBucket) {
-        queryParams['statusBucket'] = s == 'overdue' ? 'due' : s;
+        // Web overall uses upcoming | completed | due
+        if (s == 'overdue') {
+          queryParams['statusBucket'] = 'due';
+        } else if (s == 'pending') {
+          queryParams['statusBucket'] = view == 'overall' ? 'upcoming' : 'pending';
+        } else {
+          queryParams['statusBucket'] = s;
+        }
       } else {
         queryParams['status'] = status;
       }
@@ -211,6 +225,15 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     }
     if (clusterId != null && clusterId.isNotEmpty && clusterId != 'ALL') {
       queryParams['clusterId'] = clusterId;
+    }
+    if (clientType != null && clientType.isNotEmpty && clientType != 'ALL') {
+      queryParams['clientType'] = clientType;
+    }
+    if (dueFrom != null && dueFrom.isNotEmpty) {
+      queryParams['dueFrom'] = dueFrom;
+    }
+    if (dueTo != null && dueTo.isNotEmpty) {
+      queryParams['dueTo'] = dueTo;
     }
 
     final response = await _dio.get(

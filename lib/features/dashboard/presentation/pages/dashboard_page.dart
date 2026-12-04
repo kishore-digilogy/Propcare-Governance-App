@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/constants/app_assets.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/storage/hive_storage.dart';
@@ -161,7 +162,7 @@ class _CustomHeader extends StatelessWidget {
         children: [
           // Logo strictly aligned at left
           Image.asset(
-            'assets/icons/gov_icon.png',
+            AppAssets.appIconLight,
             height: 38,
             fit: BoxFit.contain,
           ),
