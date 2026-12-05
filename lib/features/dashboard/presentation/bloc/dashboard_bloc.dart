@@ -50,6 +50,8 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
       selectedZoneId: event.zoneId,
       selectedClusterId: event.clusterId,
       selectedRole: roleParam,
+      selectedDueFrom: event.dueFrom,
+      selectedDueTo: event.dueTo,
       isFiltering: isFiltering,
     ));
     // Pre-cache global metadata (zones, clusters, sites, users) in the background
@@ -59,6 +61,8 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
         zoneId: event.zoneId,
         clusterId: event.clusterId,
         role: roleParam,
+        dueFrom: event.dueFrom,
+        dueTo: event.dueTo,
       );
       emit(DashboardLoaded(
         data,
@@ -68,6 +72,8 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
             (data.overview.selectedRole.isNotEmpty
                 ? data.overview.selectedRole
                 : null),
+        selectedDueFrom: event.dueFrom,
+        selectedDueTo: event.dueTo,
       ));
     } catch (e) {
       final errorStr = e.toString().toLowerCase();
@@ -85,6 +91,8 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
         selectedZoneId: event.zoneId,
         selectedClusterId: event.clusterId,
         selectedRole: roleParam,
+        selectedDueFrom: event.dueFrom,
+        selectedDueTo: event.dueTo,
         categoryError: e.toString(),
         isOverviewRestricted: is403,
       ));

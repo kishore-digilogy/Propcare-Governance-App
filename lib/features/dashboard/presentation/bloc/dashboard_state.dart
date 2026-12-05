@@ -17,6 +17,8 @@ class DashboardLoading extends DashboardState {
   final String? selectedZoneId;
   final String? selectedClusterId;
   final String? selectedRole;
+  final String? selectedDueFrom;
+  final String? selectedDueTo;
   final bool isFiltering;
 
   const DashboardLoading({
@@ -24,6 +26,8 @@ class DashboardLoading extends DashboardState {
     this.selectedZoneId,
     this.selectedClusterId,
     this.selectedRole,
+    this.selectedDueFrom,
+    this.selectedDueTo,
     this.isFiltering = false,
   });
 
@@ -33,6 +37,8 @@ class DashboardLoading extends DashboardState {
         selectedZoneId,
         selectedClusterId,
         selectedRole,
+        selectedDueFrom,
+        selectedDueTo,
         isFiltering,
       ];
 }
@@ -42,6 +48,8 @@ class DashboardLoaded extends DashboardState {
   final String? selectedZoneId;
   final String? selectedClusterId;
   final String? selectedRole;
+  final String? selectedDueFrom;
+  final String? selectedDueTo;
   final String? categoryError;
   final bool isOverviewRestricted;
 
@@ -50,6 +58,8 @@ class DashboardLoaded extends DashboardState {
     this.selectedZoneId,
     this.selectedClusterId,
     this.selectedRole,
+    this.selectedDueFrom,
+    this.selectedDueTo,
     this.categoryError,
     this.isOverviewRestricted = false,
   });
@@ -60,6 +70,8 @@ class DashboardLoaded extends DashboardState {
         selectedZoneId,
         selectedClusterId,
         selectedRole,
+        selectedDueFrom,
+        selectedDueTo,
         categoryError,
         isOverviewRestricted,
       ];

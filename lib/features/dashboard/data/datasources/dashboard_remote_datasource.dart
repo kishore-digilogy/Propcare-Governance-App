@@ -10,6 +10,8 @@ abstract class DashboardRemoteDataSource {
     String? zoneId,
     String? clusterId,
     String? role,
+    String? dueFrom,
+    String? dueTo,
   });
 }
 
@@ -22,6 +24,8 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
     String? zoneId,
     String? clusterId,
     String? role,
+    String? dueFrom,
+    String? dueTo,
   }) async {
     const path = '/dashboard';
     final queryParameters = <String, dynamic>{};
@@ -41,6 +45,12 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
     putMulti('zoneId', zoneId);
     putMulti('clusterId', clusterId);
     putMulti('role', role);
+    if (dueFrom != null && dueFrom.trim().isNotEmpty) {
+      queryParameters['dueFrom'] = dueFrom.trim();
+    }
+    if (dueTo != null && dueTo.trim().isNotEmpty) {
+      queryParameters['dueTo'] = dueTo.trim();
+    }
 
     final fullUrl = '${_dio.options.baseUrl}$path';
 

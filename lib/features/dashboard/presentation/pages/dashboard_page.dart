@@ -93,6 +93,8 @@ class _DashboardView extends StatelessWidget {
                         selectedZoneId: state.selectedZoneId,
                         selectedClusterId: state.selectedClusterId,
                         selectedRole: state.selectedRole,
+                        selectedDueFrom: state.selectedDueFrom,
+                        selectedDueTo: state.selectedDueTo,
                         isFiltering: true,
                       );
                     }
@@ -117,6 +119,8 @@ class _DashboardView extends StatelessWidget {
                       selectedZoneId: state.selectedZoneId,
                       selectedClusterId: state.selectedClusterId,
                       selectedRole: state.selectedRole,
+                      selectedDueFrom: state.selectedDueFrom,
+                      selectedDueTo: state.selectedDueTo,
                       categoryError: state.categoryError,
                       isOverviewRestricted: state.isOverviewRestricted,
                       isFiltering: false,
@@ -723,6 +727,8 @@ class _Body extends StatefulWidget {
   final String? selectedZoneId;
   final String? selectedClusterId;
   final String? selectedRole;
+  final String? selectedDueFrom;
+  final String? selectedDueTo;
   final bool isFiltering;
   final String? categoryError;
   final bool isOverviewRestricted;
@@ -732,6 +738,8 @@ class _Body extends StatefulWidget {
     this.selectedZoneId,
     this.selectedClusterId,
     this.selectedRole,
+    this.selectedDueFrom,
+    this.selectedDueTo,
     this.isFiltering = false,
     this.categoryError,
     this.isOverviewRestricted = false,
@@ -901,24 +909,30 @@ class _BodyState extends State<_Body> {
                     zoneId: widget.selectedZoneId,
                     clusterId: widget.selectedClusterId,
                     role: widget.selectedRole,
+                    dueFrom: widget.selectedDueFrom,
+                    dueTo: widget.selectedDueTo,
                   )),
           child: ListView(
             controller: _scrollController,
             key: const PageStorageKey('governance_overview_page'),
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             children: [
-              // ── Interactive Filters Bar (Zone, Cluster, Role)
+              // ── Interactive Filters Bar (Zone, Cluster, Role, Period)
               _DashboardFilterBar(
                 data: data,
                 selectedZoneId: widget.selectedZoneId,
                 selectedClusterId: widget.selectedClusterId,
                 selectedRole: widget.selectedRole,
-                onFilterChanged: (zoneId, clusterId, role) {
+                selectedDueFrom: widget.selectedDueFrom,
+                selectedDueTo: widget.selectedDueTo,
+                onFilterChanged: (zoneId, clusterId, role, [dueFrom, dueTo]) {
                   _scrollToTop();
                   context.read<DashboardBloc>().add(LoadDashboard(
                         zoneId: zoneId,
                         clusterId: clusterId,
                         role: role,
+                        dueFrom: dueFrom,
+                        dueTo: dueTo,
                       ));
                 },
               ),
@@ -1197,6 +1211,8 @@ class _BodyState extends State<_Body> {
                         zoneId: widget.selectedZoneId,
                         clusterId: widget.selectedClusterId,
                         role: widget.selectedRole,
+                        dueFrom: widget.selectedDueFrom,
+                        dueTo: widget.selectedDueTo,
                       ));
                 },
                 icon: const Icon(Icons.refresh_rounded, size: 16),
@@ -3186,13 +3202,23 @@ class _DashboardFilterBar extends StatefulWidget {
   final String? selectedZoneId;
   final String? selectedClusterId;
   final String? selectedRole;
-  final void Function(String? zoneId, String? clusterId, String? role) onFilterChanged;
+  final String? selectedDueFrom;
+  final String? selectedDueTo;
+  final void Function(
+    String? zoneId,
+    String? clusterId,
+    String? role, [
+    String? dueFrom,
+    String? dueTo,
+  ]) onFilterChanged;
 
   const _DashboardFilterBar({
     required this.data,
     required this.selectedZoneId,
     required this.selectedClusterId,
     required this.selectedRole,
+    this.selectedDueFrom,
+    this.selectedDueTo,
     required this.onFilterChanged,
   });
 
@@ -3847,6 +3873,58 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
     );
   }
 
+  String _periodChipLabel() {
+    final from = widget.selectedDueFrom;
+    final to = widget.selectedDueTo;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    String api(DateTime d) {
+      final y = d.year.toString().padLeft(4, '0');
+      final m = d.month.toString().padLeft(2, '0');
+      final day = d.day.toString().padLeft(2, '0');
+      return '$y-$m-$day';
+    }
+
+    String short(String? iso) {
+      if (iso == null || iso.isEmpty) return '';
+      final d = DateTime.tryParse(iso);
+      if (d == null) return iso;
+      const months = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      ];
+      return '${d.day} ${months[d.month - 1]}';
+    }
+
+    // Default matches filter sheet: This Month when no dates
+    if ((from == null || from.isEmpty) && (to == null || to.isEmpty)) {
+      return 'This Month';
+    }
+
+    final thisWeekFrom = today.subtract(Duration(days: today.weekday - 1));
+    final thisWeekTo = thisWeekFrom.add(const Duration(days: 6));
+    final last7From = today.subtract(const Duration(days: 6));
+    final monthFrom = DateTime(today.year, today.month, 1);
+    final monthTo = DateTime(today.year, today.month + 1, 0);
+    final lastMonthFrom = DateTime(today.year, today.month - 1, 1);
+    final lastMonthTo = DateTime(today.year, today.month, 0);
+
+    if (from == api(thisWeekFrom) && to == api(thisWeekTo)) return 'This Week';
+    if (from == api(last7From) && to == api(today)) return 'Last 7 Days';
+    if (from == api(monthFrom) && to == api(monthTo)) return 'This Month';
+    if (from == api(lastMonthFrom) && to == api(lastMonthTo)) {
+      return 'Last Month';
+    }
+
+    final a = short(from);
+    final b = short(to);
+    if (a.isNotEmpty && b.isNotEmpty) return '$a – $b';
+    if (a.isNotEmpty) return 'From $a';
+    if (b.isNotEmpty) return 'Until $b';
+    return 'This Month';
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedZoneIds = _splitCsv(widget.selectedZoneId);
@@ -3860,9 +3938,14 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
         !HiveStorage.isClusterExecutive && roles.isNotEmpty;
 
     // Current/default role stays applied for data, but does not count as an active filter.
+    final hasDateFilter = (widget.selectedDueFrom?.isNotEmpty ?? false) ||
+        (widget.selectedDueTo?.isNotEmpty ?? false);
     final activeFilterCount = (selectedZoneIds.isNotEmpty ? 1 : 0) +
         (selectedClusterIds.isNotEmpty ? 1 : 0) +
-        (hasRoleFilter && _isRoleFilterActive ? 1 : 0);
+        (hasRoleFilter && _isRoleFilterActive ? 1 : 0) +
+        (hasDateFilter ? 1 : 0);
+    final periodLabel = _periodChipLabel();
+    final filterActive = activeFilterCount > 0;
 
     return Row(
       children: [
@@ -3880,8 +3963,8 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
               ),
               Text(
                 hasRoleFilter
-                    ? 'Zone, cluster & role scope'
-                    : 'Zone & cluster scope',
+                    ? 'Zone, cluster, role & period'
+                    : 'Zone, cluster & period',
                 style: GoogleFonts.outfit(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w500,
@@ -3900,45 +3983,82 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
               activeFilterCount: activeFilterCount,
               roles: roles,
             ),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             child: Ink(
-              width: 42,
-              height: 42,
+              padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
               decoration: BoxDecoration(
-                color: activeFilterCount > 0
+                color: filterActive
                     ? const Color(0xFFEFF6FF)
                     : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: activeFilterCount > 0
+                  color: filterActive
                       ? const Color(0xFFBFDBFE)
                       : const Color(0xFFE2E8F0),
                 ),
               ),
-              child: Stack(
-                alignment: Alignment.center,
-                clipBehavior: Clip.none,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.tune_rounded,
-                    size: 20,
-                    color: activeFilterCount > 0
-                        ? const Color(0xFF1A73E8)
-                        : const Color(0xFF64748B),
-                  ),
-                  if (activeFilterCount > 0)
-                    Positioned(
-                      top: 6,
-                      right: 6,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFDC2626),
-                          shape: BoxShape.circle,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Period',
+                        style: GoogleFonts.outfit(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                          color: const Color(0xFF94A3B8),
                         ),
                       ),
-                    ),
+                      Text(
+                        periodLabel,
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: filterActive
+                              ? const Color(0xFF1A73E8)
+                              : const Color(0xFF0F172A),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 1,
+                    height: 22,
+                    color: filterActive
+                        ? const Color(0xFFBFDBFE)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                  const SizedBox(width: 8),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(
+                        Icons.tune_rounded,
+                        size: 20,
+                        color: filterActive
+                            ? const Color(0xFF1A73E8)
+                            : const Color(0xFF64748B),
+                      ),
+                      if (filterActive)
+                        Positioned(
+                          top: -2,
+                          right: -2,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFDC2626),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -3966,13 +4086,17 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
           initialZoneIds: _splitCsv(widget.selectedZoneId),
           initialClusterIds: _splitCsv(widget.selectedClusterId),
           initialRoleCodes: _splitCsv(widget.selectedRole),
+          initialDueFrom: widget.selectedDueFrom,
+          initialDueTo: widget.selectedDueTo,
           baselineRole: _baselineRole,
-          onApply: (zoneIds, clusterIds, roleCodes) {
+          onApply: (zoneIds, clusterIds, roleCodes, dueFrom, dueTo) {
             Navigator.of(sheetCtx).pop();
             widget.onFilterChanged(
               _joinCsv(zoneIds),
               _joinCsv(clusterIds),
               roleCodes.isEmpty ? _baselineRole : _joinCsv(roleCodes),
+              dueFrom,
+              dueTo,
             );
           },
         );
@@ -3989,11 +4113,15 @@ class _DashboardFiltersSheet extends StatefulWidget {
   final List<String> initialZoneIds;
   final List<String> initialClusterIds;
   final List<String> initialRoleCodes;
+  final String? initialDueFrom;
+  final String? initialDueTo;
   final String? baselineRole;
   final void Function(
     Set<String> zoneIds,
     Set<String> clusterIds,
     Set<String> roleCodes,
+    String? dueFrom,
+    String? dueTo,
   ) onApply;
 
   const _DashboardFiltersSheet({
@@ -4003,6 +4131,8 @@ class _DashboardFiltersSheet extends StatefulWidget {
     required this.initialZoneIds,
     required this.initialClusterIds,
     required this.initialRoleCodes,
+    this.initialDueFrom,
+    this.initialDueTo,
     required this.baselineRole,
     required this.onApply,
   });
@@ -4018,9 +4148,108 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
   late final TextEditingController _zoneSearchCtrl;
   late final TextEditingController _clusterSearchCtrl;
   late final TextEditingController _roleSearchCtrl;
+  String? _draftDueFrom;
+  String? _draftDueTo;
+  String _periodKey = 'custom';
   bool _expandZone = true;
   bool _expandCluster = false;
   bool _expandRole = false;
+
+  String _toApiDate(DateTime d) {
+    final y = d.year.toString().padLeft(4, '0');
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '$y-$m-$day';
+  }
+
+  String _formatDisplayDate(String? iso) {
+    if (iso == null || iso.isEmpty) return 'Select';
+    final d = DateTime.tryParse(iso);
+    if (d == null) return iso;
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${d.day} ${months[d.month - 1]} ${d.year}';
+  }
+
+  void _applyPeriodPreset(String key) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    late DateTime from;
+    late DateTime to;
+    switch (key) {
+      case 'this_week':
+        final weekday = today.weekday; // Mon=1
+        from = today.subtract(Duration(days: weekday - 1));
+        to = from.add(const Duration(days: 6));
+        break;
+      case 'last_7':
+        to = today;
+        from = today.subtract(const Duration(days: 6));
+        break;
+      case 'this_month':
+        from = DateTime(today.year, today.month, 1);
+        to = DateTime(today.year, today.month + 1, 0);
+        break;
+      case 'last_month':
+        from = DateTime(today.year, today.month - 1, 1);
+        to = DateTime(today.year, today.month, 0);
+        break;
+      default:
+        return;
+    }
+    setState(() {
+      _periodKey = key;
+      _draftDueFrom = _toApiDate(from);
+      _draftDueTo = _toApiDate(to);
+    });
+  }
+
+  String _detectPeriodKey(String? from, String? to) {
+    if (from == null || to == null) return 'custom';
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final monthFrom = _toApiDate(DateTime(today.year, today.month, 1));
+    final monthTo = _toApiDate(DateTime(today.year, today.month + 1, 0));
+    if (from == monthFrom && to == monthTo) return 'this_month';
+    return 'custom';
+  }
+
+  Future<void> _pickDate({required bool isFrom}) async {
+    final initial = DateTime.tryParse(
+          isFrom ? (_draftDueFrom ?? '') : (_draftDueTo ?? ''),
+        ) ??
+        DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: Color(0xFFEA580C),
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: Color(0xFF0F172A),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null) return;
+    setState(() {
+      _periodKey = 'custom';
+      if (isFrom) {
+        _draftDueFrom = _toApiDate(picked);
+      } else {
+        _draftDueTo = _toApiDate(picked);
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -4030,6 +4259,18 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
     _draftRoles = widget.initialRoleCodes.toSet();
     if (_draftRoles.isEmpty && widget.baselineRole != null) {
       _draftRoles.add(widget.baselineRole!);
+    }
+    _draftDueFrom = widget.initialDueFrom;
+    _draftDueTo = widget.initialDueTo;
+    _periodKey = _detectPeriodKey(_draftDueFrom, _draftDueTo);
+    // Default to This Month when no dates yet (matches web dashboard)
+    if (_draftDueFrom == null && _draftDueTo == null) {
+      final now = DateTime.now();
+      final from = DateTime(now.year, now.month, 1);
+      final to = DateTime(now.year, now.month + 1, 0);
+      _periodKey = 'this_month';
+      _draftDueFrom = _toApiDate(from);
+      _draftDueTo = _toApiDate(to);
     }
     _zoneSearchCtrl = TextEditingController();
     _clusterSearchCtrl = TextEditingController();
@@ -4313,19 +4554,25 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
             ),
             Row(
               children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF1A73E8), Color(0xFF1557B0)],
-                    ),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => Navigator.of(context).pop(),
                     borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.tune_rounded,
-                    color: Colors.white,
-                    size: 18,
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: Color(0xFF334155),
+                        size: 18,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -4342,7 +4589,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                         ),
                       ),
                       Text(
-                        'Multi-select, then Apply',
+                        'Choose filters, then Apply',
                         style: GoogleFonts.outfit(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
@@ -4352,28 +4599,36 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                     ],
                   ),
                 ),
-                TextButton(
+                TextButton.icon(
                   onPressed: () {
                     setState(() {
                       _draftZones.clear();
                       _draftClusters.clear();
-                      _draftRoles
-                        ..clear()
-                        ..addAll(
-                          widget.baselineRole != null
-                              ? [widget.baselineRole!]
-                              : const <String>[],
-                        );
+                      _draftRoles.clear();
+                      if (widget.baselineRole != null) {
+                        _draftRoles.add(widget.baselineRole!);
+                      }
+                      final now = DateTime.now();
+                      final from = DateTime(now.year, now.month, 1);
+                      final to = DateTime(now.year, now.month + 1, 0);
+                      _periodKey = 'this_month';
+                      _draftDueFrom = _toApiDate(from);
+                      _draftDueTo = _toApiDate(to);
                       _zoneSearchCtrl.clear();
                       _clusterSearchCtrl.clear();
                       _roleSearchCtrl.clear();
                     });
                   },
-                  child: Text(
+                  icon: const Icon(
+                    Icons.refresh_rounded,
+                    size: 16,
+                    color: Color(0xFFEA580C),
+                  ),
+                  label: Text(
                     'Reset',
                     style: GoogleFonts.outfit(
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFFDC2626),
+                      color: const Color(0xFFEA580C),
                     ),
                   ),
                 ),
@@ -4508,17 +4763,172 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                               title: r.label,
                               checked: _draftRoles.contains(r.role),
                               onTap: () => setState(() {
-                                if (_draftRoles.contains(r.role)) {
-                                  _draftRoles.remove(r.role);
-                                } else {
-                                  _draftRoles.add(r.role);
-                                }
+                                // Single-select role (matches web OVERALL dropdown)
+                                _draftRoles
+                                  ..clear()
+                                  ..add(r.role);
                               }),
                             ),
                           ),
                         ],
                       ),
                     ],
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.calendar_month_rounded,
+                                size: 16,
+                                color: Color(0xFFEA580C),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Period',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF334155),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final entry in const [
+                                ('this_month', 'This Month'),
+                                ('this_week', 'This Week'),
+                                ('last_7', 'Last 7 Days'),
+                                ('last_month', 'Last Month'),
+                              ])
+                                ChoiceChip(
+                                  label: Text(
+                                    entry.$2,
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  selected: _periodKey == entry.$1,
+                                  onSelected: (_) =>
+                                      _applyPeriodPreset(entry.$1),
+                                  selectedColor: const Color(0xFFFFEDD5),
+                                  backgroundColor: Colors.white,
+                                  side: BorderSide(
+                                    color: _periodKey == entry.$1
+                                        ? const Color(0xFFFDBA74)
+                                        : const Color(0xFFE2E8F0),
+                                  ),
+                                  labelStyle: TextStyle(
+                                    color: _periodKey == entry.$1
+                                        ? const Color(0xFFC2410C)
+                                        : const Color(0xFF475569),
+                                  ),
+                                  showCheckmark: false,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => _pickDate(isFrom: true),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    height: 42,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: const Color(0xFFE2E8F0),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.calendar_today_rounded,
+                                          size: 14,
+                                          color: Color(0xFFEA580C),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            _formatDisplayDate(_draftDueFrom),
+                                            style: GoogleFonts.outfit(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: const Color(0xFF0F172A),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => _pickDate(isFrom: false),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    height: 42,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: const Color(0xFFE2E8F0),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.calendar_today_rounded,
+                                          size: 14,
+                                          color: Color(0xFFEA580C),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            _formatDisplayDate(_draftDueTo),
+                                            style: GoogleFonts.outfit(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: const Color(0xFF0F172A),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -4527,25 +4937,28 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
             SizedBox(
               width: double.infinity,
               height: 48,
-              child: ElevatedButton(
+              child: ElevatedButton.icon(
                 onPressed: () => widget.onApply(
                   _draftZones,
                   _draftClusters,
                   _draftRoles,
+                  _draftDueFrom,
+                  _draftDueTo,
                 ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF1A73E8),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: Text(
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: Text(
                   'Apply',
                   style: GoogleFonts.outfit(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFEA580C),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
               ),
@@ -5077,20 +5490,63 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
   final List<GovernanceParamModel> params;
   const _WebGovernanceParamsGrid({required this.params});
 
+  static bool _isBottomParam(GovernanceParamModel p) {
+    final key = p.key.toLowerCase();
+    final label = p.label.toLowerCase();
+    return key == 'mismmr' ||
+        key == 'mis' ||
+        key == 'mmr' ||
+        key == 'rr' ||
+        label.contains('mmr') ||
+        label.contains('mis') ||
+        label == 'r&r' ||
+        label.contains('r & r');
+  }
+
   @override
   Widget build(BuildContext context) {
     if (params.isEmpty) return const SizedBox.shrink();
+
+    final mainParams = params.where((p) => !_isBottomParam(p)).toList();
+    final bottomParams = params.where(_isBottomParam).toList();
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final isTablet = constraints.maxWidth >= 600;
         final crossAxisCount = isTablet ? 3 : 2;
 
+        Widget wrapCards(
+          List<GovernanceParamModel> list, {
+          required bool compact,
+        }) {
+          return LayoutBuilder(
+            builder: (context, gridConstraints) {
+              const gap = 10.0;
+              final cardWidth =
+                  (gridConstraints.maxWidth - gap * (crossAxisCount - 1)) /
+                      crossAxisCount;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final param in list)
+                    SizedBox(
+                      width: cardWidth,
+                      child: compact
+                          ? _GovernanceCompactParamCard(param: param)
+                          : _GovernanceParamCard(param: param),
+                    ),
+                ],
+              );
+            },
+          );
+        }
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'GOVERNANCE PARAMETERS',
+              'DEPARTMENT PERFORMANCE',
               style: GoogleFonts.outfit(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
@@ -5098,26 +5554,51 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
                 color: const Color(0xFF64748B),
               ),
             ),
-            const SizedBox(height: 10),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: params.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-                mainAxisExtent: 156,
+            const SizedBox(height: 4),
+            Text(
+              'Planned · Completed · Pending · MOM Done · MOM Pend',
+              style: GoogleFonts.outfit(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF94A3B8),
               ),
-              itemBuilder: (context, index) {
-                return _GovernanceParamCard(param: params[index]);
-              },
             ),
+            if (mainParams.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              wrapCards(mainParams, compact: false),
+            ],
+            if (bottomParams.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                'MMR / MIS · R&R',
+                style: GoogleFonts.outfit(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF94A3B8),
+                ),
+              ),
+              const SizedBox(height: 8),
+              wrapCards(bottomParams, compact: true),
+            ],
           ],
         );
       },
     );
   }
+}
+
+IconData _governanceParamIcon(String key) {
+  return switch (key) {
+    'siteVisits' => Icons.location_on_outlined,
+    'misMmr' => Icons.description_outlined,
+    'crrm' => Icons.verified_user_outlined,
+    'ehs' => Icons.health_and_safety_outlined,
+    'hr' => Icons.groups_outlined,
+    'ld' => Icons.school_outlined,
+    'machine' => Icons.precision_manufacturing_outlined,
+    'rr' => Icons.card_giftcard_outlined,
+    _ => Icons.assignment_outlined,
+  };
 }
 
 class _GovernanceParamCard extends StatelessWidget {
@@ -5126,407 +5607,287 @@ class _GovernanceParamCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, iconColor, iconBg) = switch (param.key) {
-      'siteVisits' => (Icons.location_on_outlined, const Color(0xFF2563EB), const Color(0xFFEFF6FF)),
-      'misMmr' => (Icons.description_outlined, const Color(0xFFD97706), const Color(0xFFFFFBEB)),
-      'ehs' => (Icons.shield_outlined, const Color(0xFF0284C7), const Color(0xFFF0F9FF)),
-      'hr' => (Icons.people_alt_outlined, const Color(0xFF059669), const Color(0xFFECFDF5)),
-      'rr' => (Icons.card_giftcard_rounded, const Color(0xFFE11D48), const Color(0xFFFFF1F2)),
-      _ => (Icons.assignment_outlined, const Color(0xFF2563EB), const Color(0xFFEFF6FF)),
-    };
+    const orange = Color(0xFFEA580C);
+    const ink = Color(0xFF0F172A);
+    const muted = Color(0xFF94A3B8);
+    final icon = _governanceParamIcon(param.key);
 
-    final total = param.completed + param.pending;
-    final ratio = total > 0 ? (param.completed / total).clamp(0.0, 1.0) : 0.0;
-    final pct = (ratio * 100).round();
+    // Web mapping: Planned = target, Completed = completed, Pending = due
+    final planned = param.target;
+    final completed = param.completed;
+    final pending = param.due;
+    final momDone = param.momCompleted;
+    final momPend = param.momPending;
 
-    return InkWell(
-      onTap: () => _showUnderDiscussionDialog(
-        context,
-        label: param.label,
-        icon: icon,
-        iconColor: iconColor,
-        iconBg: iconBg,
-      ),
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.02),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    Widget metricRow({
+      required IconData leading,
+      required String label,
+      required int value,
+      required Color color,
+      bool circled = false,
+      bool isLast = false,
+    }) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: isLast ? 0 : 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: iconBg,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, size: 15, color: iconColor),
+            if (circled)
+              Container(
+                width: 15,
+                height: 15,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white,
+                  border: Border.all(color: muted, width: 1.2),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    param.label,
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF0F172A),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                child: Icon(leading, size: 9, color: muted),
+              )
+            else
+              Icon(leading, size: 15, color: muted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: ink,
                 ),
-                const Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 10,
-                  color: Color(0xFF94A3B8),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            // Completed row
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              decoration: BoxDecoration(
-                color: const Color(0xFFECFDF5),
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(
-                  color: const Color(0xFFA7F3D0).withValues(alpha: 0.5),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.check_circle_rounded,
-                    size: 12,
-                    color: Color(0xFF059669),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    'Completed',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF047857),
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${param.completed}',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF047857),
-                    ),
-                  ),
-                ],
               ),
             ),
-            const SizedBox(height: 6),
-            // Pending row
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(
-                  color: const Color(0xFFFDE68A).withValues(alpha: 0.5),
-                ),
+            Text(
+              '$value',
+              style: GoogleFonts.outfit(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w400,
+                color: color,
               ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.hourglass_top_rounded,
-                    size: 12,
-                    color: Color(0xFFD97706),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    'Pending',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFFB45309),
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${param.pending}',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFFB45309),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            // Progress Bar & Percentage
-            Row(
-              children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: ratio,
-                      minHeight: 4,
-                      backgroundColor: const Color(0xFFF1F5F9),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        Color(0xFF10B981),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 7),
-                Text(
-                  '$pct%',
-                  style: GoogleFonts.outfit(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: ratio >= 1.0
-                        ? const Color(0xFF059669)
-                        : const Color(0xFF64748B),
-                  ),
-                ),
-              ],
             ),
           ],
         ),
+      );
+    }
+
+    // Flush grey header (no top/left/right padding on card)
+    return Container(
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFEEF2F7)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
-    );
-  }
-
-  /// Displays a temporary notice when tapping a Governance Parameter card.
-  void _showUnderDiscussionDialog(
-    BuildContext context, {
-    required String label,
-    required IconData icon,
-    required Color iconColor,
-    required Color iconBg,
-  }) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            color: const Color(0xFFF1F5F9),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top illustration showcase
-                Stack(
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      color: Colors.white,
-                      padding: const EdgeInsets.fromLTRB(18, 22, 18, 8),
-                      child: Image.asset(
-                        'assets/icons/dashboard/under_discussion.png',
-                        height: 165,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => Container(
-                          width: 72,
-                          height: 72,
-                          decoration: BoxDecoration(
-                            color: iconBg,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(icon, size: 34, color: iconColor),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: 10,
-                      right: 10,
-                      child: Material(
-                        color: const Color(0xFFF1F5F9),
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          onTap: () => Navigator.of(ctx).pop(),
-                          customBorder: const CircleBorder(),
-                          child: const Padding(
-                            padding: EdgeInsets.all(6),
-                            child: Icon(
-                              Icons.close_rounded,
-                              size: 16,
-                              color: Color(0xFF64748B),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                // Content section
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(22, 14, 22, 22),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF8FAFC),
-                    border: Border(
-                      top: BorderSide(color: Color(0xFFF1F5F9)),
-                    ),
+                Text(
+                  param.label,
+                  style: GoogleFonts.outfit(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: ink,
+                    height: 1.15,
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Category + Status badge row
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(icon, size: 22, color: muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: iconBg,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: iconColor.withValues(alpha: 0.25),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(icon, size: 13, color: iconColor),
-                                const SizedBox(width: 5),
-                                Text(
-                                  label,
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: iconColor,
-                                  ),
-                                ),
-                              ],
+                          Text(
+                            'Planned',
+                            style: GoogleFonts.outfit(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w400,
+                              color: muted,
                             ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFF7ED),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: const Color(0xFFFED7AA),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.forum_outlined,
-                                  size: 13,
-                                  color: Color(0xFFEA580C),
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  'Under Discussion',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFFC2410C),
-                                  ),
-                                ),
-                              ],
+                          Text(
+                            '$planned',
+                            style: GoogleFonts.outfit(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w600,
+                              color: orange,
+                              height: 1.05,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'Better Insights Coming Soon',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.outfit(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF0F172A),
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'We are refining $label to bring you clearer metrics and detailed results soon. Stay tuned!',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.outfit(
-                          fontSize: 13,
-                          color: const Color(0xFF64748B),
-                          height: 1.45,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      SizedBox(
-                        width: double.infinity,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF2563EB)
-                                    .withValues(alpha: 0.28),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: ElevatedButton(
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.transparent,
-                              shadowColor: Colors.transparent,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: Text(
-                              'Got it',
-                              style: GoogleFonts.outfit(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            child: Column(
+              children: [
+                metricRow(
+                  leading: Icons.check_rounded,
+                  label: 'Completed',
+                  value: completed,
+                  color: ink,
+                  circled: true,
+                ),
+                metricRow(
+                  leading: Icons.hourglass_empty_rounded,
+                  label: 'Pending',
+                  value: pending,
+                  color: ink,
+                ),
+                metricRow(
+                  leading: Icons.mail_outline_rounded,
+                  label: 'MOM Done',
+                  value: momDone,
+                  color: ink,
+                ),
+                metricRow(
+                  leading: Icons.mark_email_unread_outlined,
+                  label: 'MOM Pend',
+                  value: momPend,
+                  color: ink,
+                  isLast: true,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact bottom cards for MMR / MIS and R&R — Planned / Completed / Pending only.
+class _GovernanceCompactParamCard extends StatelessWidget {
+  final GovernanceParamModel param;
+  const _GovernanceCompactParamCard({required this.param});
+
+  @override
+  Widget build(BuildContext context) {
+    const orange = Color(0xFFEA580C);
+    const green = Color(0xFF16A34A);
+    const ink = Color(0xFF0F172A);
+    const muted = Color(0xFF94A3B8);
+    final icon = _governanceParamIcon(param.key);
+
+    final planned = param.target;
+    final completed = param.completed;
+    final pending = param.due;
+
+    Widget col({
+      required String label,
+      required int value,
+      required Color color,
+    }) {
+      return Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: GoogleFonts.outfit(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w400,
+                color: muted,
+              ),
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$value',
+              style: GoogleFonts.outfit(
+                fontSize: 18,
+                fontWeight: FontWeight.w500,
+                color: color,
+                height: 1.1,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFEEF2F7)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            color: const Color(0xFFF1F5F9),
+            child: Row(
+              children: [
+                Icon(icon, size: 22, color: muted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    param.label,
+                    style: GoogleFonts.outfit(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
             ),
           ),
-        ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            child: Row(
+              children: [
+                col(label: 'Planned', value: planned, color: orange),
+                col(label: 'Completed', value: completed, color: ink),
+                const SizedBox(width: 5),
+                col(label: 'Pending', value: pending, color: ink),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -6627,10 +6988,10 @@ typedef _RingCategoryLayout = ({
 });
 
 class _GovernanceCardState extends State<GovernanceCard> {
-  // Glassy light rainbow palette
-  static const _pendingColor = Color(0xFF4F7CFF);
+  // Glassy light rainbow palette (Planned / Completed / Pending)
+  static const _plannedColor = Color(0xFFFF8F70);
   static const _completedColor = Color(0xFF7BDB8A);
-  static const _dueColor = Color(0xFFFF8F70);
+  static const _pendingColor = Color(0xFF4F7CFF);
 
   String? _highlightedStatus;
 
@@ -6646,16 +7007,17 @@ class _GovernanceCardState extends State<GovernanceCard> {
   }
 
   static List<_RingCategoryLayout> _computeCategories(
-    int pending,
+    int planned,
     int completed,
-    int due,
+    int pending,
     int total,
   ) {
     if (total <= 0) return const [];
     const ringSpan = math.pi * 2;
     const ringStart = -math.pi / 2;
     const categoryGap = 0.04;
-    final maxCount = math.max(pending, math.max(completed, due)).clamp(1, 1 << 30);
+    final maxCount =
+        math.max(planned, math.max(completed, pending)).clamp(1, 1 << 30);
 
     final raw = <({
       String status,
@@ -6665,11 +7027,11 @@ class _GovernanceCardState extends State<GovernanceCard> {
       Color accentColor,
     })>[
       (
-        status: 'pending',
-        label: 'Pending',
-        count: pending,
-        color: _pendingColor,
-        accentColor: const Color(0xFF2563EB),
+        status: 'planned',
+        label: 'Planned',
+        count: planned,
+        color: _plannedColor,
+        accentColor: const Color(0xFFEA580C),
       ),
       (
         status: 'completed',
@@ -6680,10 +7042,10 @@ class _GovernanceCardState extends State<GovernanceCard> {
       ),
       (
         status: 'due',
-        label: 'Due',
-        count: due,
-        color: _dueColor,
-        accentColor: const Color(0xFFEA580C),
+        label: 'Pending',
+        count: pending,
+        color: _pendingColor,
+        accentColor: const Color(0xFF2563EB),
       ),
     ].where((c) => c.count > 0).toList();
 
@@ -6765,11 +7127,15 @@ class _GovernanceCardState extends State<GovernanceCard> {
 
   @override
   Widget build(BuildContext context) {
-    final pending = widget.overview.governancePending;
     final completed = widget.overview.governanceCompleted;
-    final due = widget.overview.governanceDue;
-    final total = pending + completed + due;
-    final categories = _computeCategories(pending, completed, due, total);
+    // Web mapping: Pending = due, Planned = open + completed
+    final pendingDue = widget.overview.governanceDue;
+    final planned =
+        widget.overview.governanceOpen + widget.overview.governanceCompleted;
+    final total = planned + completed + pendingDue;
+    final categories =
+        _computeCategories(planned, completed, pendingDue, total);
+    final compliancePct = widget.overview.compliancePct;
 
     _RingCategoryLayout? highlightedCat;
     if (_highlightedStatus != null) {
@@ -6831,7 +7197,7 @@ class _GovernanceCardState extends State<GovernanceCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Governance Overview',
+                        'Governance Compliance',
                         style: GoogleFonts.outfit(
                           fontWeight: FontWeight.w700,
                           fontSize: 16.5,
@@ -6841,7 +7207,7 @@ class _GovernanceCardState extends State<GovernanceCard> {
                       ),
                       const SizedBox(height: 1),
                       Text(
-                        'Activity status breakdown',
+                        'Planned · Completed · Pending',
                         style: GoogleFonts.outfit(
                           fontWeight: FontWeight.w500,
                           fontSize: 11.5,
@@ -6851,50 +7217,68 @@ class _GovernanceCardState extends State<GovernanceCard> {
                     ],
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFFF0F5FF), Color(0xFFE0ECFF)],
+                if (compliancePct > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
                     ),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Total',
-                        style: GoogleFonts.outfit(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 11.5,
-                          color: const Color(0xFF3B82F6),
-                        ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFA7F3D0)),
+                    ),
+                    child: Text(
+                      '${compliancePct.round()}% on track',
+                      style: GoogleFonts.outfit(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11.5,
+                        color: const Color(0xFF059669),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '$total',
-                        style: GoogleFonts.outfit(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                          color: const Color(0xFF1E3A8A),
-                        ),
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFFF0F5FF), Color(0xFFE0ECFF)],
                       ),
-                    ],
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Total',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 11.5,
+                            color: const Color(0xFF3B82F6),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '$planned',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: const Color(0xFF1E3A8A),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
               ],
             ),
             const SizedBox(height: 14),
-            Container(
-              height: 1,
-              color: const Color(0xFFF1F5F9),
-            ),
+            Container(height: 1, color: const Color(0xFFF1F5F9)),
             const SizedBox(height: 16),
             if (total == 0)
               Padding(
@@ -6919,16 +7303,15 @@ class _GovernanceCardState extends State<GovernanceCard> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _GovStatusTile(
-                          color: _pendingColor,
-                          bgColor: const Color(0xFFF0F4FF),
-                          borderColor: const Color(0xFFD6E2FF),
-                          accentColor: const Color(0xFF2563EB),
-                          icon: Icons.hourglass_top_rounded,
-                          count: pending,
-                          label: 'Pending',
-                          isHighlighted: _highlightedStatus == 'pending',
-                          onTap: () =>
-                              _openActivities(context, status: 'pending'),
+                          color: _plannedColor,
+                          bgColor: const Color(0xFFFFF4F0),
+                          borderColor: const Color(0xFFFED7CA),
+                          accentColor: const Color(0xFFEA580C),
+                          icon: Icons.flag_rounded,
+                          count: planned,
+                          label: 'Planned',
+                          isHighlighted: _highlightedStatus == 'planned',
+                          onTap: () => _openActivities(context),
                         ),
                         const SizedBox(height: 9),
                         _GovStatusTile(
@@ -6945,13 +7328,13 @@ class _GovernanceCardState extends State<GovernanceCard> {
                         ),
                         const SizedBox(height: 9),
                         _GovStatusTile(
-                          color: _dueColor,
-                          bgColor: const Color(0xFFFFF4F0),
-                          borderColor: const Color(0xFFFED7CA),
-                          accentColor: const Color(0xFFEA580C),
-                          icon: Icons.warning_amber_rounded,
-                          count: due,
-                          label: 'Due',
+                          color: _pendingColor,
+                          bgColor: const Color(0xFFF0F4FF),
+                          borderColor: const Color(0xFFD6E2FF),
+                          accentColor: const Color(0xFF2563EB),
+                          icon: Icons.hourglass_top_rounded,
+                          count: pendingDue,
+                          label: 'Pending',
                           isHighlighted: _highlightedStatus == 'due',
                           onTap: () =>
                               _openActivities(context, status: 'due'),
@@ -7036,7 +7419,7 @@ class _GovernanceCardState extends State<GovernanceCard> {
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
-                                            '(${((highlightedCat.count / total) * 100).round()}%)',
+                                            '(${total > 0 ? ((highlightedCat.count / total) * 100).round() : 0}%)',
                                             style: GoogleFonts.outfit(
                                               fontSize: 10.5,
                                               fontWeight: FontWeight.w500,
