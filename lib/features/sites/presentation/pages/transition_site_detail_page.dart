@@ -73,6 +73,10 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
   TextEditingController? _manpowerDeployedController;
   int? _lastSyncedManpowerDeployed;
 
+  /// L&D checklist list filter: all | open | completed
+  String _ldChecklistFilter = 'all';
+  final ScrollController _pageScrollController = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -84,6 +88,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
 
   @override
   void dispose() {
+    _pageScrollController.dispose();
     _manpowerDeployedController?.dispose();
     for (final c in _issueControllers.values) {
       c.dispose();
@@ -173,83 +178,202 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
 
   Widget _buildLoadedContent(BuildContext context, TransitionDetailLoaded state) {
     final site = state.response.site;
+    final isLdStep = state.selectedStep == 3;
+    final isVerified = state.response.ldPreview.review.status.toUpperCase() ==
+            'VERIFIED' ||
+        state.response.site.ldTransitionComplete;
+    final showStickyLdActions = isLdStep && !isVerified;
 
-    return RefreshIndicator(
-      color: _kBlue,
-      onRefresh: () async {
-        context
-            .read<TransitionDetailBloc>()
-            .add(LoadTransitionDetail(siteId: widget.siteId, isRefresh: true));
-      },
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isDesktop = constraints.maxWidth >= 900;
-          final hPadding = isDesktop ? 28.0 : 16.0;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth >= 900;
+        final hPadding = isDesktop ? 28.0 : 16.0;
 
-          return ListView(
-            padding: EdgeInsets.symmetric(horizontal: hPadding, vertical: 16),
-            children: [
-              // ── Top Navigation Bar: ← Sites List ───────────────────────────
-              _buildTopBackNav(context),
-              const SizedBox(height: 16),
-
-              // ── Site Header Card with 3 Contract Date Boxes ─────────────────
-              _buildSiteHeaderCard(context, site, isDesktop),
-              const SizedBox(height: 16),
-
-              // ── 3-Stage Stepper Bar ─────────────────────────────────────────
-              _buildStepperCard(context, state, isDesktop),
-              const SizedBox(height: 16),
-
-              // ── Active Step Body ───────────────────────────────────────────
-              if (state.isSaving) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: LinearProgressIndicator(color: _kBlue),
+        return Column(
+          children: [
+            Expanded(
+              child: RefreshIndicator(
+                color: _kBlue,
+                onRefresh: () async {
+                  context.read<TransitionDetailBloc>().add(
+                        LoadTransitionDetail(
+                          siteId: widget.siteId,
+                          isRefresh: true,
+                        ),
+                      );
+                },
+                child: ListView(
+                  controller: _pageScrollController,
+                  padding: EdgeInsets.fromLTRB(
+                    hPadding,
+                    16,
+                    hPadding,
+                    showStickyLdActions ? 24 : 32,
+                  ),
+                  children: [
+                    _buildSiteHeaderCard(context, site, isDesktop),
+                    const SizedBox(height: 16),
+                    _buildStepperCard(context, state, isDesktop),
+                    const SizedBox(height: 16),
+                    if (state.isSaving) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: LinearProgressIndicator(color: _kBlue),
+                      ),
+                    ],
+                    _buildStepContent(context, state, isDesktop),
+                  ],
                 ),
-              ],
-              _buildStepContent(context, state, isDesktop),
-              const SizedBox(height: 32),
-            ],
-          );
-        },
-      ),
+              ),
+            ),
+            if (showStickyLdActions) _buildLdChecklistStickyBar(context, state),
+          ],
+        );
+      },
     );
   }
 
-  // ── Top Navigation: ← Sites List ───────────────────────────────────────────
-  Widget _buildTopBackNav(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => SafeNav.popIfCurrent(context),
+  Widget _buildLdChecklistStickyBar(
+    BuildContext context,
+    TransitionDetailLoaded state,
+  ) {
+    final items = state.response.ldPreview.ldTransition;
+    final completed =
+        items.where((i) => i.displayStatus == 'Completed').length;
+    final total = items.length;
+    final progress = total == 0 ? 0.0 : completed / total;
+
+    return Material(
+      elevation: 12,
+      shadowColor: Colors.black.withValues(alpha: 0.12),
+      color: Colors.white,
+      child: SafeArea(
+        top: false,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: _kBorder),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x04000000),
-                blurRadius: 3,
-                offset: Offset(0, 1),
-              ),
-            ],
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: _kBorder)),
           ),
-          child: Row(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.arrow_back_rounded, size: 16, color: _kBlue),
-              const SizedBox(width: 6),
-              Text(
-                'All LIVE Sites',
-                style: GoogleFonts.outfit(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: _kBlue,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$completed of $total completed',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _kDark,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 5,
+                            backgroundColor: const Color(0xFFF1F5F9),
+                            valueColor: const AlwaysStoppedAnimation<Color>(
+                              _kBlue,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  TextButton.icon(
+                    onPressed: () {
+                      _pageScrollController.animateTo(
+                        0,
+                        duration: const Duration(milliseconds: 350),
+                        curve: Curves.easeOutCubic,
+                      );
+                    },
+                    icon: const Icon(Icons.arrow_upward_rounded, size: 16),
+                    label: Text(
+                      'Top',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: _kSlate,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _kBlue,
+                        side: const BorderSide(color: Color(0xFFBFDBFE)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () {
+                        context.read<TransitionDetailBloc>().add(
+                              SaveTransitionActionEvent(
+                                siteId: widget.siteId,
+                                action: 'save',
+                              ),
+                            );
+                      },
+                      child: Text(
+                        'Save Progress',
+                        style: GoogleFonts.outfit(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _kBlue,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () {
+                        context.read<TransitionDetailBloc>().add(
+                              SaveTransitionActionEvent(
+                                siteId: widget.siteId,
+                                action: 'save',
+                              ),
+                            );
+                      },
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                      iconAlignment: IconAlignment.end,
+                      label: Text(
+                        'Continue',
+                        style: GoogleFonts.outfit(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -258,135 +382,156 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
     );
   }
 
-  // ── Site Header Card ───────────────────────────────────────────────────────
+  // ── Site Header Card (compact) ─────────────────────────────────────────────
   Widget _buildSiteHeaderCard(
     BuildContext context,
     TransitionSiteInfoModel site,
     bool isDesktop,
   ) {
+    final isLive = site.status.toUpperCase() == 'LIVE';
+
     return Container(
-      padding: EdgeInsets.all(isDesktop ? 20 : 16),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _kBorder),
-      ),
-      child: isDesktop
-          ? Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _buildSiteTitleAndCode(site),
-                Row(
-                  children: [
-                    _buildContractDateBox('Contract Award Date', site.formattedAwardDate),
-                    const SizedBox(width: 12),
-                    _buildContractDateBox('Contract Start Date', site.formattedStartDate),
-                    const SizedBox(width: 12),
-                    _buildContractDateBox('Contract End Date', site.formattedEndDate),
-                  ],
-                ),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildSiteTitleAndCode(site),
-                const SizedBox(height: 14),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _buildContractDateBox('Contract Award Date', site.formattedAwardDate),
-                      const SizedBox(width: 10),
-                      _buildContractDateBox('Contract Start Date', site.formattedStartDate),
-                      const SizedBox(width: 10),
-                      _buildContractDateBox('Contract End Date', site.formattedEndDate),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-    );
-  }
-
-  Widget _buildSiteTitleAndCode(TransitionSiteInfoModel site) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 10,
-          runSpacing: 4,
-          children: [
-            Text(
-              site.name,
-              style: GoogleFonts.outfit(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: _kDark,
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE8F0FE),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                'L&D Transition',
-                style: GoogleFonts.outfit(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF1967D2),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '${site.code} · ${site.status} · Open',
-          style: GoogleFonts.outfit(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w500,
-            color: _kSlate,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildContractDateBox(String label, String value) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFC),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: _kBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.calendar_today_outlined, size: 14, color: _kBlue),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: GoogleFonts.outfit(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: _kSlate,
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => SafeNav.popIfCurrent(context),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Ink(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: const Icon(
+                      Icons.arrow_back_rounded,
+                      size: 17,
+                      color: _kBlue,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      site.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: _kDark,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${site.code} · ${site.status}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: _kSlate,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isLive
+                      ? const Color(0xFFF0FDF4)
+                      : const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isLive
+                        ? const Color(0xFFBBF7D0)
+                        : const Color(0xFFBFDBFE),
+                  ),
+                ),
+                child: Text(
+                  isLive ? 'LIVE' : site.status,
+                  style: GoogleFonts.outfit(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: isLive
+                        ? const Color(0xFF15803D)
+                        : const Color(0xFF1D4ED8),
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: _kBorder),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _buildCompactDate('Award', site.formattedAwardDate),
+                ),
+                Container(width: 1, height: 22, color: _kBorder),
+                Expanded(
+                  child: _buildCompactDate('Start', site.formattedStartDate),
+                ),
+                Container(width: 1, height: 22, color: _kBorder),
+                Expanded(
+                  child: _buildCompactDate('End', site.formattedEndDate),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompactDate(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: GoogleFonts.outfit(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w600,
+              color: _kSlate,
+            ),
+          ),
           Text(
             value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: GoogleFonts.outfit(
-              fontSize: 13.5,
+              fontSize: 11.5,
               fontWeight: FontWeight.w700,
               color: _kDark,
             ),
@@ -396,7 +541,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
     );
   }
 
-  // ── 4-Stage Stepper Card (Matching Web Images 7, 8) ─────────────────────────
+  // ── Interactive 4-Stage Stepper ────────────────────────────────────────────
   Widget _buildStepperCard(
     BuildContext context,
     TransitionDetailLoaded state,
@@ -405,39 +550,45 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
     final preview = state.response.ldPreview;
     final selectedStep = state.selectedStep;
 
-    final isKickoffDone = !preview.kickoff.isWithClientYes || preview.kickoff.date.trim().isNotEmpty;
+    final isKickoffDone = !preview.kickoff.isWithClientYes ||
+        preview.kickoff.date.trim().isNotEmpty;
     final isInternalDone = isKickoffDone &&
         (preview.internal.isEmpty ||
-            preview.internal.every((i) => i.done || i.status.toUpperCase() == 'COMPLETED'));
+            preview.internal.every(
+              (i) => i.done || i.status.toUpperCase() == 'COMPLETED',
+            ));
     final isLdDone = preview.ldTransition.isEmpty ||
-        preview.ldTransition.every((i) => i.done || i.status.toUpperCase() == 'COMPLETED');
-    final isVerified = preview.review.status.toUpperCase() == 'VERIFIED' || state.response.site.ldTransitionComplete;
+        preview.ldTransition.every(
+          (i) => i.done || i.status.toUpperCase() == 'COMPLETED',
+        );
+    final isVerified = preview.review.status.toUpperCase() == 'VERIFIED' ||
+        state.response.site.ldTransitionComplete;
 
     final steps = [
       _StepConfig(
         stepIndex: 1,
         title: 'Site Creation',
-        subtitle: 'Completed',
+        subtitle: 'Setup',
         isCompleted: true,
         isSelected: selectedStep == 1,
       ),
       _StepConfig(
         stepIndex: 2,
-        title: 'Internal Checklist',
+        title: 'Internal',
         subtitle: 'L&D Team',
         isCompleted: isInternalDone,
         isSelected: selectedStep == 2,
       ),
       _StepConfig(
         stepIndex: 3,
-        title: 'L&D Transition Checklist',
+        title: 'L&D Checklist',
         subtitle: 'L&D Team',
         isCompleted: isLdDone,
         isSelected: selectedStep == 3,
       ),
       _StepConfig(
         stepIndex: 4,
-        title: 'Stability Verify',
+        title: 'Stability',
         subtitle: 'L&D Head',
         isCompleted: isVerified,
         isSelected: selectedStep == 4,
@@ -445,154 +596,237 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
       ),
     ];
 
+    final completedCount = steps.where((s) => s.isCompleted).length;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: _kBorder),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
-      child: isDesktop
-          ? Row(
-              children: [
-                Expanded(child: _buildStepItem(context, steps[0], true)),
-                _buildStepArrow(),
-                Expanded(child: _buildStepItem(context, steps[1], true)),
-                _buildStepArrow(),
-                Expanded(child: _buildStepItem(context, steps[2], true)),
-                _buildStepArrow(),
-                Expanded(child: _buildStepItem(context, steps[3], true)),
-              ],
-            )
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _buildStepItem(context, steps[0], false),
-                  _buildStepArrow(),
-                  _buildStepItem(context, steps[1], false),
-                  _buildStepArrow(),
-                  _buildStepItem(context, steps[2], false),
-                  _buildStepArrow(),
-                  _buildStepItem(context, steps[3], false),
-                ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Transition steps',
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: _kDark,
+                ),
               ),
+              const Spacer(),
+              Text(
+                '$completedCount of ${steps.length} done',
+                style: GoogleFonts.outfit(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: _kSlate,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // Fixed-size nodes + centered connectors (aligned)
+          SizedBox(
+            height: 32,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                for (int i = 0; i < steps.length; i++) ...[
+                  if (i > 0)
+                    Expanded(
+                      child: Container(
+                        height: 2,
+                        color: steps[i - 1].isCompleted || steps[i].isSelected
+                            ? _kBlue
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                  _buildStepNode(context, steps[i]),
+                ],
+              ],
             ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: isDesktop ? null : 84,
+            child: isDesktop
+                ? Row(
+                    children: [
+                      for (final step in steps) ...[
+                        Expanded(child: _buildStepCard(context, step)),
+                        if (step.stepIndex != 4) const SizedBox(width: 8),
+                      ],
+                    ],
+                  )
+                : ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: steps.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (context, index) => SizedBox(
+                      width: 148,
+                      child: _buildStepCard(context, steps[index]),
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildStepItem(BuildContext context, _StepConfig cfg, bool isDesktop) {
-    Color pillBg;
-    Color pillFg;
-    String pillText = cfg.subtitle;
-
-    if (cfg.isCompleted) {
-      pillBg = const Color(0xFFE8F5E9);
-      pillFg = const Color(0xFF16A34A);
-      pillText = 'Completed';
-    } else if (cfg.stepIndex == 2 || cfg.stepIndex == 3) {
-      pillBg = const Color(0xFFEFF6FF);
-      pillFg = const Color(0xFF2563EB);
-    } else {
-      pillBg = const Color(0xFFF5F3FF);
-      pillFg = const Color(0xFF7C3AED);
-    }
-
-    final titleColumn = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          cfg.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.outfit(
-            fontSize: 13,
-            fontWeight: cfg.isSelected ? FontWeight.w700 : FontWeight.w600,
-            color: _kDark,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: pillBg,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Text(
-            pillText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.outfit(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              color: pillFg,
-            ),
-          ),
-        ),
-      ],
-    );
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
+  Widget _buildStepNode(BuildContext context, _StepConfig cfg) {
+    return GestureDetector(
       onTap: () {
-        context.read<TransitionDetailBloc>().add(SelectTransitionStep(cfg.stepIndex));
+        context
+            .read<TransitionDetailBloc>()
+            .add(SelectTransitionStep(cfg.stepIndex));
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        width: 32,
+        height: 32,
         decoration: BoxDecoration(
-          color: cfg.isSelected ? const Color(0xFFF0F7FF) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          shape: BoxShape.circle,
+          color: cfg.isCompleted
+              ? _kGreen
+              : cfg.isSelected
+                  ? _kBlue
+                  : Colors.white,
           border: Border.all(
-            color: cfg.isSelected ? _kBlue : Colors.transparent,
-            width: 1.5,
+            color: cfg.isCompleted
+                ? _kGreen
+                : cfg.isSelected
+                    ? _kBlue
+                    : const Color(0xFFCBD5E1),
+            width: 2,
           ),
+          boxShadow: cfg.isSelected
+              ? [
+                  BoxShadow(
+                    color: _kBlue.withValues(alpha: 0.25),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Badge / Number Circle
-            if (cfg.isCompleted)
-              Container(
-                width: 26,
-                height: 26,
-                decoration: const BoxDecoration(
-                  color: _kGreen,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.check, size: 16, color: Colors.white),
-              )
-            else
-              Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: cfg.isSelected ? _kBlue : const Color(0xFFF1F5F9),
-                  shape: BoxShape.circle,
-                  border: cfg.isSelected ? null : Border.all(color: const Color(0xFFCBD5E1)),
-                ),
-                alignment: Alignment.center,
+        child: cfg.isCompleted
+            ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+            : Center(
                 child: Text(
                   '${cfg.stepIndex}',
                   style: GoogleFonts.outfit(
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                     color: cfg.isSelected ? Colors.white : _kSlate,
                   ),
                 ),
               ),
-            const SizedBox(width: 10),
-            if (isDesktop) Expanded(child: titleColumn) else titleColumn,
-          ],
-        ),
       ),
     );
   }
 
-  Widget _buildStepArrow() {
-    return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 6),
-      child: Icon(Icons.arrow_forward_rounded, size: 16, color: Color(0xFFCBD5E1)),
+  Widget _buildStepCard(BuildContext context, _StepConfig cfg) {
+    final bg = cfg.isSelected
+        ? const Color(0xFFEFF6FF)
+        : cfg.isCompleted
+            ? const Color(0xFFF0FDF4)
+            : const Color(0xFFF8FAFC);
+    final border = cfg.isSelected
+        ? const Color(0xFF93C5FD)
+        : cfg.isCompleted
+            ? const Color(0xFFBBF7D0)
+            : _kBorder;
+    final titleColor = cfg.isSelected
+        ? const Color(0xFF1D4ED8)
+        : cfg.isCompleted
+            ? const Color(0xFF15803D)
+            : _kDark;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () {
+          context
+              .read<TransitionDetailBloc>()
+              .add(SelectTransitionStep(cfg.stepIndex));
+        },
+        child: Ink(
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: border, width: 1.4),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    cfg.isCompleted
+                        ? Icons.check_circle_rounded
+                        : cfg.isSelected
+                            ? Icons.play_circle_fill_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                    size: 15,
+                    color: titleColor,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      cfg.isCompleted
+                          ? 'Done'
+                          : cfg.isSelected
+                              ? 'Active'
+                              : 'Tap',
+                      style: GoogleFonts.outfit(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: titleColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                cfg.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: _kDark,
+                ),
+              ),
+              Text(
+                cfg.subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w500,
+                  color: _kSlate,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1226,7 +1460,14 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                   ),
                 )
               else
-                ...items.map((item) => _buildChecklistItemRow(context, item, zoneUsers)),
+                ...List.generate(items.length, (index) {
+                  return _buildChecklistItemRow(
+                    context,
+                    items[index],
+                    zoneUsers,
+                    index: index + 1,
+                  );
+                }),
             ],
           ),
         ),
@@ -1567,151 +1808,209 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
     );
   }
 
-  // ── Step 3: L&D Transition Checklist (Matching Web Image 8) ────────────────
+  // ── Step 3: L&D Transition Checklist ───────────────────────────────────────
   Widget _buildStep3LdTransitionChecklist(
     BuildContext context,
     TransitionDetailLoaded state,
   ) {
-    final preview = state.response.ldPreview;
-    final items = preview.ldTransition;
-    final openCount = items.where((i) => i.displayStatus != 'Completed').length;
+    final items = state.response.ldPreview.ldTransition;
     final zoneUsers = state.response.zoneUsers;
-    final isVerified = state.response.ldPreview.review.status.toUpperCase() == 'VERIFIED' ||
-        state.response.site.ldTransitionComplete;
+    final openCount =
+        items.where((i) => i.displayStatus != 'Completed').length;
+    final completedCount = items.length - openCount;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: _kBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final filtered = items.where((item) {
+      final done = item.displayStatus == 'Completed';
+      if (_ldChecklistFilter == 'open') return !done;
+      if (_ldChecklistFilter == 'completed') return done;
+      return true;
+    }).toList();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Flexible(
-                    child: Text(
-                      'L&D Transition Checklist',
-                      style: GoogleFonts.outfit(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: _kDark,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: items.isEmpty ? const Color(0xFFE8F5E9) : _kAmberBg,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      items.isEmpty ? 'No Items' : '${items.length} items · $openCount open',
-                      style: GoogleFonts.outfit(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: items.isEmpty ? _kGreen : _kAmber,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              if (items.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  child: Center(
-                    child: Text(
-                      'No Checklist Items With Start And Target Dates From Create Site.',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.outfit(
-                        fontSize: 13,
-                        color: _kSlate,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                )
-              else
-                ...items.map((item) => _buildChecklistItemRow(context, item, zoneUsers)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-
-        // ── Action Buttons: [Work in Progress] & [Continue To Stability Verify →] ──
-        if (!isVerified) ...[
-          const SizedBox(height: 20),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _kBlue,
-                    side: const BorderSide(color: Color(0xFFBFDBFE)),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onPressed: () {
-                    context.read<TransitionDetailBloc>().add(
-                          SaveTransitionActionEvent(
-                            siteId: widget.siteId,
-                            action: 'save',
-                          ),
-                        );
-                  },
-                  child: Text(
-                    'Work in Progress',
-                    style: GoogleFonts.outfit(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+              Expanded(
+                child: Text(
+                  'L&D Transition Checklist',
+                  style: GoogleFonts.outfit(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: _kDark,
                   ),
                 ),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _kBlue,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: items.isEmpty
+                      ? const Color(0xFFE8F5E9)
+                      : const Color(0xFFFFF7ED),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: items.isEmpty
+                        ? const Color(0xFFBBF7D0)
+                        : const Color(0xFFFED7AA),
                   ),
-                  onPressed: () {
-                    context.read<TransitionDetailBloc>().add(
-                          SaveTransitionActionEvent(
-                            siteId: widget.siteId,
-                            action: 'save',
-                          ),
-                        );
-                  },
-                  icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                  iconAlignment: IconAlignment.end,
-                  label: Text(
-                    'Continue To Stability Verify',
-                    style: GoogleFonts.outfit(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                    ),
+                ),
+                child: Text(
+                  items.isEmpty
+                      ? 'No Items'
+                      : '$completedCount/${items.length} done',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: items.isEmpty ? _kGreen : const Color(0xFFC2410C),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            // Quick filters — avoid scrolling 100+ completed items
+            Row(
+              children: [
+                Expanded(
+                  child: _buildLdFilterChip(
+                    label: 'All',
+                    count: items.length,
+                    selected: _ldChecklistFilter == 'all',
+                    onTap: () => setState(() => _ldChecklistFilter = 'all'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _buildLdFilterChip(
+                    label: 'Done',
+                    count: completedCount,
+                    selected: _ldChecklistFilter == 'completed',
+                    onTap: () =>
+                        setState(() => _ldChecklistFilter = 'completed'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _buildLdFilterChip(
+                    label: 'Open',
+                    count: openCount,
+                    selected: _ldChecklistFilter == 'open',
+                    onTap: () => setState(() => _ldChecklistFilter = 'open'),
                   ),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 8),
+            Text(
+              'Showing ${filtered.length} of ${items.length} · use sticky bar below to save anytime',
+              style: GoogleFonts.outfit(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: _kSlate,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          if (items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: Text(
+                  'No Checklist Items With Start And Target Dates From Create Site.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    color: _kSlate,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            )
+          else if (filtered.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Center(
+                child: Text(
+                  _ldChecklistFilter == 'open'
+                      ? 'All items completed. Switch to Done or All.'
+                      : 'No items in this filter.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    color: _kSlate,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            )
+          else
+            ...List.generate(filtered.length, (index) {
+              final item = filtered[index];
+              final originalIndex = items.indexOf(item) + 1;
+              return _buildChecklistItemRow(
+                context,
+                item,
+                zoneUsers,
+                index: originalIndex,
+              );
+            }),
         ],
-      ],
+      ),
+    );
+  }
+
+  Widget _buildLdFilterChip({
+    required String label,
+    required int count,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFFEFF6FF) : const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? const Color(0xFFBFDBFE) : _kBorder,
+            ),
+          ),
+          child: Column(
+            children: [
+              Text(
+                '$count',
+                style: GoogleFonts.outfit(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? _kBlue : _kDark,
+                ),
+              ),
+              Text(
+                label,
+                style: GoogleFonts.outfit(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? _kBlue : _kSlate,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1909,84 +2208,125 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
   Widget _buildChecklistItemRow(
     BuildContext context,
     TransitionChecklistItemModel item,
-    List<ZoneUserModel> zoneUsers,
-  ) {
+    List<ZoneUserModel> zoneUsers, {
+    required int index,
+  }) {
     final isPendingFormOpen = _openPendingForms[item.key] == true;
+    final status = item.displayStatus.toLowerCase();
+    final isDone = status == 'completed';
+    final accent = isDone
+        ? const Color(0xFF16A34A)
+        : status == 'pending'
+            ? const Color(0xFFD97706)
+            : status == 'in progress'
+                ? const Color(0xFF2563EB)
+                : _kSlate;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(12),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFC),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _kBorder),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDone ? const Color(0xFFBBF7D0) : _kBorder,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Row: Title + Status Toggle Buttons
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                item.title,
-                style: GoogleFonts.outfit(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: _kDark,
+              Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: accent.withValues(alpha: 0.35)),
+                ),
+                child: Text(
+                  '$index',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                  ),
                 ),
               ),
-              _buildStatusButtons(context: context, item: item),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  item.title,
+                  style: GoogleFonts.outfit(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: _kDark,
+                    height: 1.25,
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 10),
-
-          // Date Row: Start Date & Target Date
-          Wrap(
-            spacing: 16,
-            runSpacing: 8,
+          SizedBox(
+            width: double.infinity,
+            child: _buildStatusButtons(context: context, item: item),
+          ),
+          const SizedBox(height: 10),
+          Row(
             children: [
-              _buildChecklistDateField(
-                context: context,
-                label: 'Start Date',
-                dateStr: item.startDate,
-                onSelected: (date) {
-                  context.read<TransitionDetailBloc>().add(
-                        UpdateChecklistItemEvent(
-                          phase: item.phase,
-                          key: item.key,
-                          status: item.status,
-                          done: item.done,
-                          startDate: date,
-                          endDate: item.endDate,
-                        ),
-                      );
-                },
+              Expanded(
+                child: _buildChecklistDateField(
+                  context: context,
+                  label: 'Start',
+                  dateStr: item.startDate,
+                  onSelected: (date) {
+                    context.read<TransitionDetailBloc>().add(
+                          UpdateChecklistItemEvent(
+                            phase: item.phase,
+                            key: item.key,
+                            status: item.status,
+                            done: item.done,
+                            startDate: date,
+                            endDate: item.endDate,
+                          ),
+                        );
+                  },
+                ),
               ),
-              _buildChecklistDateField(
-                context: context,
-                label: 'Target Date',
-                dateStr: item.targetDate ?? item.endDate,
-                onSelected: (date) {
-                  context.read<TransitionDetailBloc>().add(
-                        UpdateChecklistItemEvent(
-                          phase: item.phase,
-                          key: item.key,
-                          status: item.status,
-                          done: item.done,
-                          startDate: item.startDate,
-                          endDate: date,
-                        ),
-                      );
-                },
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildChecklistDateField(
+                  context: context,
+                  label: 'Target',
+                  dateStr: item.targetDate ?? item.endDate,
+                  onSelected: (date) {
+                    context.read<TransitionDetailBloc>().add(
+                          UpdateChecklistItemEvent(
+                            phase: item.phase,
+                            key: item.key,
+                            status: item.status,
+                            done: item.done,
+                            startDate: item.startDate,
+                            endDate: date,
+                          ),
+                        );
+                  },
+                ),
               ),
             ],
           ),
-
-          // Pending Issue Form (Image 4)
           if (isPendingFormOpen && item.canRaiseTicket) ...[
             _buildPendingIssueBox(
               context: context,
@@ -2006,73 +2346,77 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
   }) {
     final current = item.displayStatus.toLowerCase();
 
-    return Wrap(
-      spacing: 4,
-      runSpacing: 4,
+    return Row(
       children: [
-        _buildSingleStatusBtn(
-          label: 'Completed',
-          isActive: current == 'completed',
-          activeColor: const Color(0xFF16A34A),
-          activeBg: const Color(0xFFF0FDF4),
-          activeBorder: const Color(0xFFBBF7D0),
-          onTap: () {
-            context.read<TransitionDetailBloc>().add(
-                  UpdateChecklistItemEvent(
-                    phase: item.phase,
-                    key: item.key,
-                    status: 'COMPLETED',
-                    done: true,
-                  ),
-                );
-            setState(() {
-              _openPendingForms[item.key] = false;
-            });
-          },
-        ),
-        const SizedBox(width: 4),
-        _buildSingleStatusBtn(
-          label: 'Pending',
-          isActive: current == 'pending',
-          activeColor: const Color(0xFFD97706),
-          activeBg: const Color(0xFFFFFBEB),
-          activeBorder: const Color(0xFFFDE68A),
-          onTap: () {
-            context.read<TransitionDetailBloc>().add(
-                  UpdateChecklistItemEvent(
-                    phase: item.phase,
-                    key: item.key,
-                    status: 'PENDING',
-                    done: false,
-                  ),
-                );
-            if (item.canRaiseTicket) {
+        Expanded(
+          child: _buildSingleStatusBtn(
+            label: 'Done',
+            isActive: current == 'completed',
+            activeColor: const Color(0xFF16A34A),
+            activeBg: const Color(0xFFF0FDF4),
+            activeBorder: const Color(0xFFBBF7D0),
+            onTap: () {
+              context.read<TransitionDetailBloc>().add(
+                    UpdateChecklistItemEvent(
+                      phase: item.phase,
+                      key: item.key,
+                      status: 'COMPLETED',
+                      done: true,
+                    ),
+                  );
               setState(() {
-                _openPendingForms[item.key] = true;
+                _openPendingForms[item.key] = false;
               });
-            }
-          },
+            },
+          ),
         ),
-        const SizedBox(width: 4),
-        _buildSingleStatusBtn(
-          label: 'In progress',
-          isActive: current == 'in progress',
-          activeColor: const Color(0xFF2563EB),
-          activeBg: const Color(0xFFEFF6FF),
-          activeBorder: const Color(0xFFBFDBFE),
-          onTap: () {
-            context.read<TransitionDetailBloc>().add(
-                  UpdateChecklistItemEvent(
-                    phase: item.phase,
-                    key: item.key,
-                    status: 'IN_PROGRESS',
-                    done: false,
-                  ),
-                );
-            setState(() {
-              _openPendingForms[item.key] = false;
-            });
-          },
+        const SizedBox(width: 6),
+        Expanded(
+          child: _buildSingleStatusBtn(
+            label: 'Pending',
+            isActive: current == 'pending',
+            activeColor: const Color(0xFFD97706),
+            activeBg: const Color(0xFFFFFBEB),
+            activeBorder: const Color(0xFFFDE68A),
+            onTap: () {
+              context.read<TransitionDetailBloc>().add(
+                    UpdateChecklistItemEvent(
+                      phase: item.phase,
+                      key: item.key,
+                      status: 'PENDING',
+                      done: false,
+                    ),
+                  );
+              if (item.canRaiseTicket) {
+                setState(() {
+                  _openPendingForms[item.key] = true;
+                });
+              }
+            },
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: _buildSingleStatusBtn(
+            label: 'In progress',
+            isActive: current == 'in progress',
+            activeColor: const Color(0xFF2563EB),
+            activeBg: const Color(0xFFEFF6FF),
+            activeBorder: const Color(0xFFBFDBFE),
+            onTap: () {
+              context.read<TransitionDetailBloc>().add(
+                    UpdateChecklistItemEvent(
+                      phase: item.phase,
+                      key: item.key,
+                      status: 'IN_PROGRESS',
+                      done: false,
+                    ),
+                  );
+              setState(() {
+                _openPendingForms[item.key] = false;
+              });
+            },
+          ),
         ),
       ],
     );
@@ -2086,24 +2430,29 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
     required Color activeBorder,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: isActive ? activeBg : Colors.white,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: isActive ? activeBorder : const Color(0xFFCBD5E1),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Ink(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: isActive ? activeBg : const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: isActive ? activeBorder : _kBorder,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.outfit(
-            fontSize: 11,
-            fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-            color: isActive ? activeColor : const Color(0xFF64748B),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.outfit(
+              fontSize: 11,
+              fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+              color: isActive ? activeColor : const Color(0xFF64748B),
+            ),
           ),
         ),
       ),
@@ -2117,7 +2466,8 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
     required ValueChanged<String> onSelected,
   }) {
     final hasDate = dateStr != null && dateStr.trim().isNotEmpty;
-    final display = hasDate ? TransitionDateHelper.formatDate(dateStr) : 'Select date';
+    final display =
+        hasDate ? TransitionDateHelper.formatDate(dateStr) : 'Select date';
 
     return InkWell(
       onTap: () async {
@@ -2134,25 +2484,42 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
           onSelected(ymd);
         }
       },
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: _kBorder),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.calendar_today_outlined, size: 13, color: _kBlue),
             const SizedBox(width: 6),
-            Text(
-              display,
-              style: GoogleFonts.outfit(
-                fontSize: 11.5,
-                fontWeight: hasDate ? FontWeight.w600 : FontWeight.w400,
-                color: hasDate ? _kDark : const Color(0xFF94A3B8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: GoogleFonts.outfit(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                      color: _kSlate,
+                    ),
+                  ),
+                  Text(
+                    display,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                      fontSize: 11.5,
+                      fontWeight: hasDate ? FontWeight.w600 : FontWeight.w400,
+                      color: hasDate ? _kDark : const Color(0xFF94A3B8),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

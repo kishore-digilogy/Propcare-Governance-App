@@ -111,19 +111,20 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
                         Text(
                           'Transition & Start-Up',
                           style: GoogleFonts.outfit(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
                             color: const Color(0xFF0F172A),
                             letterSpacing: -0.3,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
                         Text(
-                          'Lifecycle: Site Creation → Site Live → Transition Complete (after L&D Head Stability Verify).',
+                          'Move sites from creation to live, then close transition after Stability Verify.',
                           style: GoogleFonts.outfit(
-                            fontSize: isDesktop ? 13 : 11.5,
+                            fontSize: isDesktop ? 13 : 12,
                             color: _kSlate,
-                            fontWeight: FontWeight.w400,
+                            fontWeight: FontWeight.w500,
+                            height: 1.3,
                           ),
                         ),
                       ],
@@ -449,177 +450,191 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
     );
   }
 
-  // ── Card View (Mobile / Responsive) ─────────────────────────────────────────
+  // ── Card View (cleaner, compact) ───────────────────────────────────────────
   Widget _buildCardView(BuildContext context, List<SiteItemModel> sites) {
     return Column(
       children: sites.map((site) {
-        return InkWell(
-          onTap: () => _handleWorkflowAction(context, site),
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
+        final lead = site.leadName.isNotEmpty
+            ? site.leadName
+            : (site.lead.isNotEmpty ? site.lead : '—');
+        final geo =
+            '${site.zoneName.isNotEmpty ? site.zoneName : '—'} · ${site.clusterName.isNotEmpty ? site.clusterName : '—'}';
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _handleWorkflowAction(context, site),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: _kBorder),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x04000000),
-                  blurRadius: 6,
-                  offset: Offset(0, 2),
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Top Row: Site Name, Code & Client, and Stage Badge
-                Row(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
+                    // Header + subtitle (text, not chips)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                site.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: _kDark,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                site.code,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: _kSlate,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _buildStageBadge(site),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Clear meta container (labels + values, Tier as chip only)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(color: _kBorder),
+                      ),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            site.name,
-                            style: GoogleFonts.outfit(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF0F172A),
-                            ),
+                          _buildMetaLine(
+                            'Geography',
+                            geo,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${site.code} · ${site.clientName.isNotEmpty ? site.clientName : site.name}',
-                            style: GoogleFonts.outfit(
-                              fontSize: 12,
-                              color: _kSlate,
-                              fontWeight: FontWeight.w500,
-                            ),
+                          const SizedBox(height: 7),
+                          _buildMetaLine(
+                            'Billing PM',
+                            site.formattedBillingPm,
+                            valueBold: true,
                           ),
+                          const SizedBox(height: 7),
+                          Row(
+                            children: [
+                              Text(
+                                'Tier',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: _kSlate,
+                                ),
+                              ),
+                              const Spacer(),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEFF6FF),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: const Color(0xFFBFDBFE),
+                                  ),
+                                ),
+                                child: Text(
+                                  site.clientType.isNotEmpty
+                                      ? site.clientType
+                                      : '—',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF1D4ED8),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          _buildMetaLine('SPOC / Lead', lead),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    _buildStageBadge(site),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                const SizedBox(height: 12),
+                    const SizedBox(height: 8),
 
-                // Metadata Grid: 2 columns
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: _buildCardMetaItem(
-                        icon: Icons.location_on_outlined,
-                        label: 'Geography',
-                        value: '${site.zoneName.isNotEmpty ? site.zoneName : '—'} · ${site.clusterName.isNotEmpty ? site.clusterName : '—'}',
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _buildCardMetaItem(
-                        icon: Icons.currency_rupee_rounded,
-                        label: 'Billing PM',
-                        value: site.formattedBillingPm,
-                        isHighlighted: true,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: _buildCardMetaItem(
-                        icon: Icons.badge_outlined,
-                        label: 'Client Type',
-                        value: site.clientType,
-                        isBadge: true,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _buildCardMetaItem(
-                        icon: Icons.person_outline_rounded,
-                        label: 'SPOC / Lead',
-                        value: site.leadName.isNotEmpty ? site.leadName : (site.lead.isNotEmpty ? site.lead : '—'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-
-                // Action required info banner
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  decoration: BoxDecoration(
-                    color: _getActionBgColor(site),
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: _getActionColor(site).withValues(alpha: 0.25),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.info_outline_rounded,
-                        size: 16,
-                        color: _getActionColor(site),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          site.transitionActionRequired,
-                          style: GoogleFonts.outfit(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: _getActionColor(site),
+                    // Status note + different CTA (not repeating stage name)
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 14,
+                          color: _getActionColor(site),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            site.transitionActionRequired,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: _getActionColor(site),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Workflow Action Button
-                SizedBox(
-                  width: double.infinity,
-                  height: 38,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _kBlue,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                    ),
-                    onPressed: () => _handleWorkflowAction(context, site),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          site.transitionWorkflowButtonLabel,
-                          style: GoogleFonts.outfit(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFBFDBFE)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                site.transitionWorkflowButtonLabel,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _kBlue,
+                                ),
+                              ),
+                              const SizedBox(width: 3),
+                              const Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 13,
+                                color: _kBlue,
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         );
@@ -627,60 +642,33 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
     );
   }
 
-  Widget _buildCardMetaItem({
-    required IconData icon,
-    required String label,
-    required String value,
-    bool isHighlighted = false,
-    bool isBadge = false,
+  Widget _buildMetaLine(
+    String label,
+    String value, {
+    bool valueBold = false,
   }) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Icon(icon, size: 14, color: _kSlate),
-        const SizedBox(width: 6),
+        Text(
+          label,
+          style: GoogleFonts.outfit(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            color: _kSlate,
+          ),
+        ),
+        const SizedBox(width: 10),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: GoogleFonts.outfit(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w500,
-                  color: _kSlate,
-                ),
-              ),
-              const SizedBox(height: 1),
-              if (isBadge)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
-                  ),
-                  child: Text(
-                    value,
-                    style: GoogleFonts.outfit(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF1D4ED8),
-                    ),
-                  ),
-                )
-              else
-                Text(
-                  value,
-                  style: GoogleFonts.outfit(
-                    fontSize: 12,
-                    fontWeight: isHighlighted ? FontWeight.w700 : FontWeight.w600,
-                    color: isHighlighted ? const Color(0xFF0F172A) : const Color(0xFF334155),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-            ],
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.outfit(
+              fontSize: 12,
+              fontWeight: valueBold ? FontWeight.w800 : FontWeight.w600,
+              color: _kDark,
+            ),
           ),
         ),
       ],

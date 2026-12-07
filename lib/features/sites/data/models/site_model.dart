@@ -253,9 +253,9 @@ class SiteItemModel extends Equatable {
 
   /// Human-readable transition stage
   String get transitionStageLabel {
-    if (isSiteCreation) return '1. Site Creation';
-    if (isSiteLive) return '2. Site Live';
-    return 'Live · Transition Closed';
+    if (isSiteCreation) return 'Site Creation';
+    if (isSiteLive) return 'Site Live';
+    return 'Transition Closed';
   }
 
   /// Action required description text
@@ -267,9 +267,9 @@ class SiteItemModel extends Equatable {
 
   /// Button label for transition action
   String get transitionWorkflowButtonLabel {
-    if (isSiteCreation) return 'Site Creation →';
-    if (isSiteLive) return 'Site Live →';
-    return 'View →';
+    if (isSiteCreation) return 'Open creation';
+    if (isSiteLive) return 'Continue checklist';
+    return 'View details';
   }
 
   @override

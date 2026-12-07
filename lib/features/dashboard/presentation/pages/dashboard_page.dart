@@ -12,6 +12,7 @@ import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/state_avatar.dart';
 import '../../../../core/widgets/app_shimmer.dart';
+import '../../../../core/widgets/app_snack_bar.dart';
 import '../../../activities/presentation/pages/activities_page.dart';
 import '../../../activities/presentation/pages/activity_execution_page.dart';
 import '../../../activities/presentation/pages/checklist_report_page.dart';
@@ -3937,14 +3938,17 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
     final bool hasRoleFilter =
         !HiveStorage.isClusterExecutive && roles.isNotEmpty;
 
-    // Current/default role stays applied for data, but does not count as an active filter.
-    final hasDateFilter = (widget.selectedDueFrom?.isNotEmpty ?? false) ||
-        (widget.selectedDueTo?.isNotEmpty ?? false);
+    // This Month is the default period — applied for API, but not shown as "active" UI.
+    final periodLabel = _periodChipLabel();
+    final isDefaultThisMonth = periodLabel == 'This Month';
+    final hasNonDefaultDateFilter =
+        ((widget.selectedDueFrom?.isNotEmpty ?? false) ||
+                (widget.selectedDueTo?.isNotEmpty ?? false)) &&
+            !isDefaultThisMonth;
     final activeFilterCount = (selectedZoneIds.isNotEmpty ? 1 : 0) +
         (selectedClusterIds.isNotEmpty ? 1 : 0) +
         (hasRoleFilter && _isRoleFilterActive ? 1 : 0) +
-        (hasDateFilter ? 1 : 0);
-    final periodLabel = _periodChipLabel();
+        (hasNonDefaultDateFilter ? 1 : 0);
     final filterActive = activeFilterCount > 0;
 
     return Row(
@@ -4217,15 +4221,26 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
   }
 
   Future<void> _pickDate({required bool isFrom}) async {
-    final initial = DateTime.tryParse(
-          isFrom ? (_draftDueFrom ?? '') : (_draftDueTo ?? ''),
-        ) ??
-        DateTime.now();
+    final absoluteFirst = DateTime(2020);
+    final absoluteLast = DateTime(2035);
+    final fromDate = DateTime.tryParse(_draftDueFrom ?? '');
+    final toDate = DateTime.tryParse(_draftDueTo ?? '');
+
+    // To-date cannot be earlier than From-date
+    final firstDate = (!isFrom && fromDate != null) ? fromDate : absoluteFirst;
+    final lastDate = absoluteLast;
+
+    var initial = isFrom
+        ? (fromDate ?? DateTime.now())
+        : (toDate ?? fromDate ?? DateTime.now());
+    if (initial.isBefore(firstDate)) initial = firstDate;
+    if (initial.isAfter(lastDate)) initial = lastDate;
+
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2035),
+      firstDate: firstDate,
+      lastDate: lastDate,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
@@ -4245,6 +4260,11 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
       _periodKey = 'custom';
       if (isFrom) {
         _draftDueFrom = _toApiDate(picked);
+        // Keep range valid if From moves past current To
+        final currentTo = DateTime.tryParse(_draftDueTo ?? '');
+        if (currentTo != null && picked.isAfter(currentTo)) {
+          _draftDueTo = _toApiDate(picked);
+        }
       } else {
         _draftDueTo = _toApiDate(picked);
       }
@@ -5162,7 +5182,9 @@ class _WebTopStatCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = data.overview;
-    final totalSites = ov.sites > 0 ? ov.sites : data.counts.sites;
+    // Show `counts.active` in Total Sites (not `counts.sites`)
+    final totalSites =
+        data.counts.active > 0 ? data.counts.active : (ov.sites > 0 ? ov.sites : data.counts.sites);
     final liveSites = ov.live > 0 ? ov.live : data.counts.live;
     final lostSites = ov.inactive > 0
         ? ov.inactive
@@ -5345,91 +5367,106 @@ class _WebSurveysCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          AppSnackBar.info(
+            context,
+            title: 'Mobile view',
+            message:
+                'On mobile we show counts only. Open the web app for a better detailed view.',
+          );
+        },
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.025),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFDBEAFE)),
-                ),
-                child: const Icon(
-                  Icons.assignment_turned_in_outlined,
-                  size: 18,
-                  color: Color(0xFF2563EB),
-                ),
+        child: Ink(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFE2E8F0).withValues(alpha: 0.6),width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.025),
+                blurRadius: 30,
+                offset: const Offset(10, 10),
               ),
-              const SizedBox(width: 10),
-              Text(
-                'Surveys',
-                style: GoogleFonts.outfit(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF0F172A),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFDBEAFE)),
+                    ),
+                    child: const Icon(
+                      Icons.assignment_turned_in_outlined,
+                      size: 18,
+                      color: Color(0xFF2563EB),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Surveys',
+                    style: GoogleFonts.outfit(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0F172A),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _SurveyMetricColumn(
+                        icon: Icons.person_outline_rounded,
+                        iconColor: const Color(0xFF2563EB),
+                        label: 'Assigned',
+                        value: '${surveys.assigned}',
+                      ),
+                    ),
+                    Container(
+                        width: 1, height: 32, color: const Color(0xFFE2E8F0)),
+                    Expanded(
+                      child: _SurveyMetricColumn(
+                        icon: Icons.check_circle_outline_rounded,
+                        iconColor: const Color(0xFF059669),
+                        label: 'Completed',
+                        value: '${surveys.completed}',
+                      ),
+                    ),
+                    Container(
+                        width: 1, height: 32, color: const Color(0xFFE2E8F0)),
+                    Expanded(
+                      child: _SurveyMetricColumn(
+                        icon: Icons.hourglass_empty_rounded,
+                        iconColor: const Color(0xFFD97706),
+                        label: 'Pending',
+                        value: '${surveys.pending}',
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFF1F5F9)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _SurveyMetricColumn(
-                    icon: Icons.person_outline_rounded,
-                    iconColor: const Color(0xFF2563EB),
-                    label: 'Assigned',
-                    value: '${surveys.assigned}',
-                  ),
-                ),
-                Container(width: 1, height: 32, color: const Color(0xFFE2E8F0)),
-                Expanded(
-                  child: _SurveyMetricColumn(
-                    icon: Icons.check_circle_outline_rounded,
-                    iconColor: const Color(0xFF059669),
-                    label: 'Completed',
-                    value: '${surveys.completed}',
-                  ),
-                ),
-                Container(width: 1, height: 32, color: const Color(0xFFE2E8F0)),
-                Expanded(
-                  child: _SurveyMetricColumn(
-                    icon: Icons.hourglass_empty_rounded,
-                    iconColor: const Color(0xFFD97706),
-                    label: 'Pending',
-                    value: '${surveys.pending}',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -5697,7 +5734,10 @@ class _GovernanceParamCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  param.label,
+                  (param.key == 'siteVisits' ||
+                          param.label.toLowerCase().contains('site visit'))
+                      ? 'Operations'
+                      : param.label,
                   style: GoogleFonts.outfit(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,

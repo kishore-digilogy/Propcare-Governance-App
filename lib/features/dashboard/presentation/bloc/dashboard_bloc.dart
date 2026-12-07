@@ -34,6 +34,21 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     return mine;
   }
 
+  /// Default period = This Month (web parity). Applied for API even when UI looks normal.
+  static (String from, String to) thisMonthRange() {
+    final now = DateTime.now();
+    final from = DateTime(now.year, now.month, 1);
+    final to = DateTime(now.year, now.month + 1, 0);
+    String api(DateTime d) {
+      final y = d.year.toString().padLeft(4, '0');
+      final m = d.month.toString().padLeft(2, '0');
+      final day = d.day.toString().padLeft(2, '0');
+      return '$y-$m-$day';
+    }
+
+    return (api(from), api(to));
+  }
+
   Future<void> _onLoad(
     LoadDashboard event,
     Emitter<DashboardState> emit,
@@ -45,13 +60,23 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     final isFiltering = currentData != null;
     final roleParam = _currentRoleParam(event.role);
 
+    // Always send a period; default to This Month when none provided.
+    var dueFrom = event.dueFrom;
+    var dueTo = event.dueTo;
+    if ((dueFrom == null || dueFrom.isEmpty) &&
+        (dueTo == null || dueTo.isEmpty)) {
+      final range = thisMonthRange();
+      dueFrom = range.$1;
+      dueTo = range.$2;
+    }
+
     emit(DashboardLoading(
       previousData: currentData,
       selectedZoneId: event.zoneId,
       selectedClusterId: event.clusterId,
       selectedRole: roleParam,
-      selectedDueFrom: event.dueFrom,
-      selectedDueTo: event.dueTo,
+      selectedDueFrom: dueFrom,
+      selectedDueTo: dueTo,
       isFiltering: isFiltering,
     ));
     // Pre-cache global metadata (zones, clusters, sites, users) in the background
@@ -61,8 +86,8 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
         zoneId: event.zoneId,
         clusterId: event.clusterId,
         role: roleParam,
-        dueFrom: event.dueFrom,
-        dueTo: event.dueTo,
+        dueFrom: dueFrom,
+        dueTo: dueTo,
       );
       emit(DashboardLoaded(
         data,
@@ -72,8 +97,8 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
             (data.overview.selectedRole.isNotEmpty
                 ? data.overview.selectedRole
                 : null),
-        selectedDueFrom: event.dueFrom,
-        selectedDueTo: event.dueTo,
+        selectedDueFrom: dueFrom,
+        selectedDueTo: dueTo,
       ));
     } catch (e) {
       final errorStr = e.toString().toLowerCase();
@@ -91,8 +116,8 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
         selectedZoneId: event.zoneId,
         selectedClusterId: event.clusterId,
         selectedRole: roleParam,
-        selectedDueFrom: event.dueFrom,
-        selectedDueTo: event.dueTo,
+        selectedDueFrom: dueFrom,
+        selectedDueTo: dueTo,
         categoryError: e.toString(),
         isOverviewRestricted: is403,
       ));

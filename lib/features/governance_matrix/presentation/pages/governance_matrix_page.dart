@@ -1101,7 +1101,7 @@ class _MatrixCardItem extends StatelessWidget {
     final roleTheme = _RoleTheme.forRole(col.key, col.label);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 15),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(13),
@@ -1124,11 +1124,11 @@ class _MatrixCardItem extends StatelessWidget {
         children: [
           // Distinct Category-Colored Icon Container
           Container(
-            width: 36,
-            height: 36,
+            width: 30,
+            height: 30,
             decoration: BoxDecoration(
               color: isMuted ? const Color(0xFFF8FAFC) : roleTheme.iconBg,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(9),
               border: Border.all(
                 color: isMuted ? const Color(0xFFE2E8F0) : roleTheme.iconBorder,
                 width: 1.0,
@@ -1136,11 +1136,11 @@ class _MatrixCardItem extends StatelessWidget {
             ),
             child: Icon(
               icon,
-              size: 18,
+              size: 15,
               color: isMuted ? const Color(0xFF94A3B8) : roleTheme.iconColor,
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 7),
           // Role Title & Frequency Pill
           Expanded(
             child: Column(
@@ -1150,9 +1150,9 @@ class _MatrixCardItem extends StatelessWidget {
                 Text(
                   col.label,
                   style: GoogleFonts.outfit(
-                    fontSize: 11.8,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF0F172A),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF64748B),
                     height: 1.2,
                   ),
                   maxLines: 1,
@@ -1165,46 +1165,25 @@ class _MatrixCardItem extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: isMuted ? const Color(0xFFF1F5F9) : roleTheme.pillBg,
+                    color: const Color(0xFFF1F5F9),
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
-                      color: isMuted
-                          ? const Color(0xFFE2E8F0)
-                          : roleTheme.iconBorder.withValues(alpha: 0.5),
+                      color: const Color(0xFFE2E8F0),
                       width: 0.8,
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!isMuted) ...[
-                        Container(
-                          width: 4.5,
-                          height: 4.5,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: roleTheme.dotColor,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                      Flexible(
-                        child: Text(
-                          freq,
-                          style: GoogleFonts.outfit(
-                            fontSize: 11,
-                            fontWeight: isMuted
-                                ? FontWeight.w500
-                                : FontWeight.w700,
-                            color: isMuted
-                                ? const Color(0xFF94A3B8)
-                                : roleTheme.pillText,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    freq,
+                    style: GoogleFonts.outfit(
+                      fontSize: 11,
+                      fontWeight:
+                          isMuted ? FontWeight.w500 : FontWeight.w600,
+                      color: isMuted
+                          ? const Color(0xFF94A3B8)
+                          : const Color(0xFF0F172A),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
@@ -1224,13 +1203,6 @@ class _MatrixCardItem extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF1E293B).withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 1.5),
-          ),
-        ],
       ),
       child: Row(
         children: [
@@ -1238,14 +1210,14 @@ class _MatrixCardItem extends StatelessWidget {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: const Color(0xFFFFFBEB),
+              color: const Color(0xFFF8FAFC),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFFDE68A)),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
             ),
             child: const Icon(
               Icons.event_repeat_rounded,
               size: 22,
-              color: Color(0xFFD97706),
+              color: Color(0xFF94A3B8),
             ),
           ),
           const SizedBox(width: 12),
@@ -1257,7 +1229,7 @@ class _MatrixCardItem extends StatelessWidget {
                   'FREQUENCY',
                   style: GoogleFonts.outfit(
                     fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                     color: _kSlate,
                     letterSpacing: 0.6,
                   ),
@@ -1269,14 +1241,10 @@ class _MatrixCardItem extends StatelessWidget {
                     vertical: 3.5,
                   ),
                   decoration: BoxDecoration(
-                    color: isMuted
-                        ? const Color(0xFFF1F5F9)
-                        : const Color(0xFFFEF3C7),
+                    color: const Color(0xFFF1F5F9),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: isMuted
-                          ? const Color(0xFFE2E8F0)
-                          : const Color(0xFFFDE68A),
+                      color: const Color(0xFFE2E8F0),
                       width: 0.8,
                     ),
                   ),
@@ -1285,7 +1253,7 @@ class _MatrixCardItem extends StatelessWidget {
                     style: GoogleFonts.outfit(
                       fontSize: 12.5,
                       fontWeight:
-                          isMuted ? FontWeight.w500 : FontWeight.w700,
+                          isMuted ? FontWeight.w500 : FontWeight.w600,
                       color: isMuted
                           ? const Color(0xFF94A3B8)
                           : const Color(0xFF0F172A),
@@ -1306,29 +1274,15 @@ class _MatrixCardItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = _TierTheme.forType(item.clientType);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: theme.cardBorder.withValues(alpha: 0.6),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF1E293B).withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      padding: EdgeInsets.all(isTablet ? 14 : 10),
+    // No outer wrap — keep header + frequency/role containers only
+    return Padding(
+      padding: EdgeInsets.only(bottom: isTablet ? 16 : 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // ── Top Header Banner with Tier Gradient ────────────────────────────
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -1381,8 +1335,8 @@ class _MatrixCardItem extends StatelessWidget {
                           'Client Tier ${item.clientType}',
                           style: GoogleFonts.outfit(
                             fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF0F172A),
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF64748B),
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -1409,7 +1363,7 @@ class _MatrixCardItem extends StatelessWidget {
                     item.billingPm,
                     style: GoogleFonts.outfit(
                       fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                       color: theme.pillText,
                     ),
                   ),
@@ -1425,26 +1379,29 @@ class _MatrixCardItem extends StatelessWidget {
               freq: item.frequencies['frequency'] ?? '—',
             ),
           ] else ...[
+            // Wrap (not fixed-aspect GridView) so gap matches other departments
             LayoutBuilder(
               builder: (ctx, constraints) {
                 final isCompact = constraints.maxWidth < 450;
                 final crossAxisCount = isCompact ? 2 : 3;
+                const gap = 8.0;
+                final cardWidth =
+                    (constraints.maxWidth - gap * (crossAxisCount - 1)) /
+                        crossAxisCount;
 
-                return GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: crossAxisCount,
-                    crossAxisSpacing: 8,
-                    mainAxisSpacing: 8,
-                    childAspectRatio: isCompact ? 2.15 : 2.5,
-                  ),
-                  itemCount: columnsConfig.length,
-                  itemBuilder: (ctx, idx) {
-                    final col = columnsConfig[idx];
-                    final freq = item.frequencies[col.key] ?? 'Nil';
-                    return _buildRoleContainer(col: col, freq: freq);
-                  },
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final col in columnsConfig)
+                      SizedBox(
+                        width: cardWidth,
+                        child: _buildRoleContainer(
+                          col: col,
+                          freq: item.frequencies[col.key] ?? 'Nil',
+                        ),
+                      ),
+                  ],
                 );
               },
             ),
@@ -1588,8 +1545,8 @@ class _MatrixTableView extends StatelessWidget {
                                       : (items[i].frequencies['frequency'] ??
                                           '—'),
                                   style: GoogleFonts.outfit(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
                                     color: const Color(0xFF0F172A),
                                   ),
                                 ),

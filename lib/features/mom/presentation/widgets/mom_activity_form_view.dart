@@ -209,15 +209,20 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 650;
 
-        return ListView(
-          padding: EdgeInsets.symmetric(
-            horizontal: isWide ? 24 : 16,
-            vertical: 16,
-          ),
-          children: [
+        return GestureDetector(
+          onTap: _unfocusObservation,
+          behavior: HitTestBehavior.translucent,
+          child: ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.symmetric(
+              horizontal: isWide ? 24 : 16,
+              vertical: 16,
+            ),
+            children: [
             // ── Breadcrumb: <- All sites ────────────────────────────────────
             InkWell(
               onTap: () {
+                _unfocusObservation();
                 context.read<MomBloc>().add(const BackToMomSitesList());
               },
               borderRadius: BorderRadius.circular(8),
@@ -488,7 +493,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                         _buildSubTabButton(
                           title: 'MOM',
                           isSelected: _selectedSubTab == 0,
-                          onTap: () => setState(() => _selectedSubTab = 0),
+                          onTap: () {
+                            _unfocusObservation();
+                            setState(() => _selectedSubTab = 0);
+                          },
                         ),
                         const SizedBox(width: 4),
                         _buildSubTabButton(
@@ -496,7 +504,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                               ? 'Action Points ${act.completedPoints}/${act.totalPoints}'
                               : 'Action Points',
                           isSelected: _selectedSubTab == 1,
-                          onTap: () => setState(() => _selectedSubTab = 1),
+                          onTap: () {
+                            _unfocusObservation();
+                            setState(() => _selectedSubTab = 1);
+                          },
                         ),
                       ],
                     ),
@@ -513,6 +524,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             ),
             const SizedBox(height: 36),
           ],
+          ),
         );
       },
     );
@@ -1198,49 +1210,45 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         const SizedBox(height: 18),
 
         // POINTS DISCUSSED section
-        Text(
-          'POINTS DISCUSSED',
-          style: GoogleFonts.outfit(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFF475569),
-            letterSpacing: 0.6,
-          ),
-        ),
-        const SizedBox(height: 8),
+        _buildPointsDiscussedHeader(isSent: isSent),
+        const SizedBox(height: 10),
         _buildPointsDiscussedSection(isSent: isSent),
         if (!isSent) ...[
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: () {
-              setState(() {
-                _points.add(
-                  _EditableMomPoint(
-                    point: '',
-                    department: '',
-                    targetDate: DateTime.now()
-                        .toIso8601String()
-                        .split('T')
-                        .first,
-                  ),
-                );
-              });
-            },
-            style: OutlinedButton.styleFrom(
-              foregroundColor: _kBlue,
-              backgroundColor: Colors.white,
-              side: const BorderSide(color: Color(0xFFD0E1FD)),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                _unfocusObservation();
+                setState(() {
+                  _points.add(
+                    _EditableMomPoint(
+                      point: '',
+                      department: '',
+                      targetDate: DateTime.now()
+                          .toIso8601String()
+                          .split('T')
+                          .first,
+                    ),
+                  );
+                });
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _kBlue,
+                backgroundColor: const Color(0xFFEFF6FF),
+                side: const BorderSide(color: Color(0xFFBFDBFE)),
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
-            ),
-            icon: const Icon(Icons.add, size: 16),
-            label: Text(
-              'Add Point',
-              style: GoogleFonts.outfit(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: Text(
+                'Add Point',
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
@@ -1524,6 +1532,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     );
   }
 
+  void _unfocusObservation() {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   Widget _buildDepartmentSelectorWidget(int idx, bool isSent) {
     final dept = _points[idx].department;
     final hasDept = dept.isNotEmpty;
@@ -1534,7 +1546,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       );
     }
     return InkWell(
-      onTap: () => _showDepartmentPicker(idx),
+      onTap: () {
+        _unfocusObservation();
+        _showDepartmentPicker(idx);
+      },
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
@@ -1576,7 +1591,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       );
     }
     return InkWell(
-      onTap: () => _pickTargetDate(idx),
+      onTap: () {
+        _unfocusObservation();
+        _pickTargetDate(idx);
+      },
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
@@ -1613,7 +1631,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             ),
             if (hasDate)
               InkWell(
-                onTap: () => setState(() => point.targetDate = ''),
+                onTap: () {
+                  _unfocusObservation();
+                  setState(() => point.targetDate = '');
+                },
                 borderRadius: BorderRadius.circular(10),
                 child: const Padding(
                   padding: EdgeInsets.all(2),
@@ -1626,23 +1647,249 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     );
   }
 
+  Widget _buildPointsDiscussedHeader({required bool isSent}) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: const Color(0xFFEFF6FF),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: const Icon(
+            Icons.forum_outlined,
+            size: 18,
+            color: _kBlue,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Points Discussed',
+                style: GoogleFonts.outfit(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: _kDarkText,
+                  height: 1.2,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                isSent
+                    ? '${_points.length} recorded point${_points.length == 1 ? '' : 's'}'
+                    : 'Capture actions, owners & target dates',
+                style: GoogleFonts.outfit(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: _kSlate,
+                  height: 1.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_points.isNotEmpty)
+          Container(
+            width: 28,
+            height: 28,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              '${_points.length}',
+              style: GoogleFonts.outfit(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: _kDarkText,
+                height: 1,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _showRaiseTicketComingSoon() {
+    _unfocusObservation();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Illustration
+                Container(
+                  width: 120,
+                  height: 120,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFFDBEAFE), Color(0xFFEFF6FF)],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _kBlue.withValues(alpha: 0.18),
+                        blurRadius: 24,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned(
+                        top: 22,
+                        right: 26,
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFFFDE68A)),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 28,
+                        left: 22,
+                        child: Container(
+                          width: 12,
+                          height: 12,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFBBF7D0),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.confirmation_number_rounded,
+                        size: 48,
+                        color: _kBlue,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'Coming Soon',
+                  style: GoogleFonts.outfit(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: _kDarkText,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Raise Ticket will let you create follow-ups from MOM points. We’re polishing this for launch.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: _kSlate,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _kBlue,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: Text(
+                      'Got it',
+                      style: GoogleFonts.outfit(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildPointsDiscussedSection({required bool isSent}) {
     final isWide = MediaQuery.sizeOf(context).width >= 600;
 
     if (_points.isEmpty) {
       return Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 14),
+        padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: _kBorder),
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
-        child: Text(
-          isSent
-              ? 'No points discussed were recorded.'
-              : 'No points added yet — tap "+ Add Point" below.',
-          style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
+        child: Column(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(
+                Icons.notes_rounded,
+                size: 26,
+                color: _kSlate,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              isSent
+                  ? 'No points discussed were recorded.'
+                  : 'No points yet',
+              style: GoogleFonts.outfit(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: _kDarkText,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              isSent
+                  ? 'This MOM was sent without discussion points.'
+                  : 'Tap Add Point to capture observations and actions.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
+            ),
+          ],
         ),
       );
     }
@@ -1656,70 +1903,231 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _kBorder),
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.045),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${idx + 1}',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: _kBlue,
+                          height: 1,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: isSent
-                          ? Text(
-                              p.pointController.text,
-                              style: GoogleFonts.outfit(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: _kDarkText,
+                          ? Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
                               ),
-                            )
-                          : TextField(
-                              controller: p.pointController,
-                              style: GoogleFonts.outfit(
-                                fontSize: 13,
-                                color: _kDarkText,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: _kBorder),
                               ),
-                              decoration: InputDecoration(
-                                isDense: true,
-                                border: InputBorder.none,
-                                hintText: 'Observation / Action',
-                                hintStyle: GoogleFonts.outfit(
+                              child: Text(
+                                p.pointController.text,
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.outfit(
                                   fontSize: 13,
-                                  color: _kSlate.withValues(alpha: 0.7),
+                                  fontWeight: FontWeight.w600,
+                                  color: _kDarkText,
+                                  height: 1.35,
                                 ),
                               ),
+                            )
+                          : Stack(
+                              children: [
+                                TextField(
+                                  controller: p.pointController,
+                                  onChanged: (_) => setState(() {}),
+                                  textAlign: TextAlign.center,
+                                  textAlignVertical: TextAlignVertical.center,
+                                  minLines: 1,
+                                  maxLines: 6,
+                                  keyboardType: TextInputType.multiline,
+                                  textInputAction: TextInputAction.newline,
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: _kDarkText,
+                                    height: 1.35,
+                                  ),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: const Color(0xFFF8FAFC),
+                                    contentPadding: EdgeInsets.fromLTRB(
+                                      12,
+                                      10,
+                                      p.pointController.text.isNotEmpty
+                                          ? 34
+                                          : 12,
+                                      10,
+                                    ),
+                                    hintText: 'Observation / Action',
+                                    hintStyle: GoogleFonts.outfit(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: _kSlate.withValues(alpha: 0.7),
+                                      height: 1.35,
+                                    ),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: const BorderSide(
+                                        color: _kBorder,
+                                      ),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: const BorderSide(
+                                        color: _kBorder,
+                                      ),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: const BorderSide(
+                                        color: _kBlue,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (p.pointController.text.isNotEmpty)
+                                  Positioned(
+                                    top: 4,
+                                    right: 4,
+                                    child: InkWell(
+                                      onTap: () {
+                                        setState(() {
+                                          p.pointController.clear();
+                                        });
+                                      },
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Container(
+                                        width: 24,
+                                        height: 24,
+                                        alignment: Alignment.center,
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFFF1F5F9),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.close_rounded,
+                                          size: 14,
+                                          color: _kSlate,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                     ),
-                    if (!isSent)
-                      IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
+                    if (!isSent) ...[
+                      const SizedBox(width: 6),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () {
+                            _unfocusObservation();
+                            setState(() {
+                              final removed = _points.removeAt(idx);
+                              removed.dispose();
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(10),
+                          child: Ink(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: Color(0xFFEF4444),
+                            ),
+                          ),
                         ),
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
-                          size: 18,
-                          color: _kBlue,
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            final removed = _points.removeAt(idx);
-                            removed.dispose();
-                          });
-                        },
                       ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(child: _buildDepartmentSelectorWidget(idx, isSent)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _buildTargetDateWidget(idx, isSent)),
-                  ],
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: _buildDepartmentSelectorWidget(idx, isSent),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: _buildTargetDateWidget(idx, isSent)),
+                    ],
+                  ),
                 ),
+                if (!isSent) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _showRaiseTicketComingSoon,
+                      style: TextButton.styleFrom(
+                        foregroundColor: _kDarkText,
+                        backgroundColor: const Color(0xFFF1F5F9),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.confirmation_number_outlined,
+                        size: 15,
+                      ),
+                      label: Text(
+                        'Raise Ticket',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           );
@@ -1778,7 +2186,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                 ),
-                if (!isSent) const SizedBox(width: 36),
+                if (!isSent) const SizedBox(width: 80),
               ],
             ),
           ),
@@ -1833,20 +2241,32 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     flex: 4,
                     child: _buildTargetDateWidget(idx, isSent),
                   ),
-                  if (!isSent)
+                  if (!isSent) ...[
                     IconButton(
+                      tooltip: 'Raise Ticket',
+                      icon: const Icon(
+                        Icons.confirmation_number_outlined,
+                        size: 18,
+                        color: _kDarkText,
+                      ),
+                      onPressed: _showRaiseTicketComingSoon,
+                    ),
+                    IconButton(
+                      tooltip: 'Delete',
                       icon: const Icon(
                         Icons.delete_outline_rounded,
                         size: 18,
-                        color: _kBlue,
+                        color: Color(0xFFEF4444),
                       ),
                       onPressed: () {
+                        _unfocusObservation();
                         setState(() {
                           final removed = _points.removeAt(idx);
                           removed.dispose();
                         });
                       },
                     ),
+                  ],
                 ],
               ),
             );
