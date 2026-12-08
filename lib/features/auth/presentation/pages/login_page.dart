@@ -536,103 +536,11 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                             TextButton(
                               onPressed: () {
-                                ScaffoldMessenger.of(
-                                  context,
-                                ).hideCurrentSnackBar();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    backgroundColor: Colors.transparent,
-                                    elevation: 0,
-                                    behavior: SnackBarBehavior.floating,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 20,
-                                      vertical: 12,
-                                    ),
-                                    duration: const Duration(seconds: 6),
-                                    content: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
-                                        vertical: 14,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: const Color(0xFFE2E8F0),
-                                          width: 1,
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: Colors.black.withValues(
-                                              alpha: 0.10,
-                                            ),
-                                            blurRadius: 18,
-                                            offset: const Offset(0, 6),
-                                          ),
-                                        ],
-                                      ),
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.center,
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(7),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.primary
-                                                  .withValues(alpha: 0.12),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const Icon(
-                                              Icons.info_outline_rounded,
-                                              color: AppColors.primary,
-                                              size: 18,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  'Default Credentials',
-                                                  style: GoogleFonts.outfit(
-                                                    color: AppColors.secondary,
-                                                    fontWeight: FontWeight.w700,
-                                                    fontSize: 13,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 3),
-                                                Text(
-                                                  'Default role password: PropCare@123. Contact CRRM admin for credentials.',
-                                                  style: GoogleFonts.outfit(
-                                                    color: const Color(
-                                                      0xFF64748B,
-                                                    ),
-                                                    fontSize: 12,
-                                                    height: 1.45,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          GestureDetector(
-                                            onTap: () => ScaffoldMessenger.of(
-                                              context,
-                                            ).hideCurrentSnackBar(),
-                                            child: const Icon(
-                                              Icons.close_rounded,
-                                              color: Color(0xFF94A3B8),
-                                              size: 18,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
+                                final email = _emailCtrl.text.trim();
+                                final path = email.isEmpty
+                                    ? AppRoutes.forgotPassword
+                                    : '${AppRoutes.forgotPassword}?email=${Uri.encodeQueryComponent(email)}';
+                                context.push(path);
                               },
                               style: TextButton.styleFrom(
                                 padding: EdgeInsets.zero,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/activities/presentation/pages/activity_execution_page.dart';
+import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/dashboard/presentation/pages/app_shell.dart';
 import '../../features/governance_matrix/presentation/pages/governance_matrix_page.dart';
@@ -18,6 +19,7 @@ class AppRoutes {
   static const String splash = '/';
   static const String onboarding = '/onboarding';
   static const String login = '/login';
+  static const String forgotPassword = '/forgot-password';
   static const String dashboard = '/dashboard';
   static const String issues = '/issues';
   static const String governanceMatrix = '/governance-matrix';
@@ -43,14 +45,18 @@ final GoRouter appRouter = GoRouter(
 
     // Logged-in users skip auth/onboarding surfaces
     if (hasSession) {
-      if (location == AppRoutes.login || location == AppRoutes.onboarding) {
+      if (location == AppRoutes.login ||
+          location == AppRoutes.onboarding ||
+          location == AppRoutes.forgotPassword) {
         return AppRoutes.dashboard;
       }
       return null;
     }
 
     // First-time (or new story version): always show onboarding before login
-    if (!seenOnboarding && location != AppRoutes.onboarding) {
+    if (!seenOnboarding &&
+        location != AppRoutes.onboarding &&
+        location != AppRoutes.forgotPassword) {
       return AppRoutes.onboarding;
     }
 
@@ -76,6 +82,14 @@ final GoRouter appRouter = GoRouter(
       path: AppRoutes.login,
       name: 'login',
       builder: (_, __) => const LoginPage(),
+    ),
+    GoRoute(
+      path: AppRoutes.forgotPassword,
+      name: 'forgotPassword',
+      builder: (context, state) {
+        final email = state.uri.queryParameters['email'];
+        return ForgotPasswordPage(initialEmail: email);
+      },
     ),
     GoRoute(
       path: AppRoutes.dashboard,

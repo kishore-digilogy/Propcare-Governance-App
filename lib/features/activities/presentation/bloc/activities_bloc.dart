@@ -7,6 +7,7 @@ import '../../../../core/services/meta_service.dart';
 import '../../data/datasources/activities_remote_datasource.dart';
 import '../../data/models/activity_detail_model.dart';
 import '../../data/models/activity_site_summary_model.dart';
+import '../../data/models/machinery_ppm_catalog.dart';
 import '../../data/models/site_activity_item_model.dart';
 import 'activities_event.dart';
 import 'activities_state.dart';
@@ -778,14 +779,13 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       detail ??= await remoteDataSource.getActivityDetail(activityId);
 
       final act = detail.activity;
+      final machineRows = act.isMachineTechnician
+          ? MachineryPpmCatalog.expandAll(detail.site.ppmMachinery)
+          : MachineryPpmCatalog.expandAll(const []);
+
       final requiredKeys = <String>[
-        ...act.template
-            .where((t) => t.key.isNotEmpty)
-            .map((t) => t.key),
-        if (act.isMachineTechnician)
-          ...detail.site.ppmMachinery
-              .map(ActivityItemDetailModel.machineryAnswerKey)
-              .where((k) => k.isNotEmpty),
+        ...act.template.where((t) => t.key.isNotEmpty).map((t) => t.key),
+        ...machineRows.map((r) => r.key),
       ];
       if (requiredKeys.isEmpty) return;
 
@@ -805,13 +805,23 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         for (final a in act.answers)
           if (a.key.isNotEmpty) a.key: a.remarks,
       };
+      final titleByKey = <String, String>{
+        for (final r in machineRows) r.key: r.title,
+      };
 
       final payload = requiredKeys
-          .map((key) => <String, dynamic>{
-                'key': key,
-                'status': answered[key] ?? 'NA',
-                'remarks': remarksByKey[key] ?? '',
-              })
+          .map((key) {
+            final row = <String, dynamic>{
+              'key': key,
+              'status': answered[key] ?? 'NA',
+              'remarks': remarksByKey[key] ?? '',
+            };
+            final title = titleByKey[key];
+            if (title != null && title.isNotEmpty) {
+              row['title'] = title;
+            }
+            return row;
+          })
           .toList();
 
       await remoteDataSource.saveChecklistAnswers(

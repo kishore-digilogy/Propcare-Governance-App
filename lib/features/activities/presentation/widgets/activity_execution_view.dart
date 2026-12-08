@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/models/activity_detail_model.dart';
+import '../../data/models/machinery_ppm_catalog.dart';
 import '../../data/services/activity_upload_service.dart';
 import '../bloc/activities_bloc.dart';
 import '../bloc/activities_event.dart';
@@ -106,6 +107,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   // CC search filter
   String _ccSearchQuery = '';
 
+  /// Machine Technician PPM: selected machine tab + expanded unit cards.
+  int _selectedMachineTab = 0;
+  final Set<String> _expandedMachineUnits = {};
+
   bool _isMomPointUpdating(String pointId) {
     final id = widget.updatingMomPointId;
     return id != null && id.isNotEmpty && id == pointId;
@@ -193,12 +198,21 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       bindChecklistKey(item.key);
     }
 
-    // Machine Technician: Equipment - PPM Checklist from site.machinery
+    // Machine Technician: per-unit parts checklist (web-shaped keys)
     if (act.isMachineTechnician) {
-      for (final m in site.ppmMachinery) {
-        final key = ActivityItemDetailModel.machineryAnswerKey(m);
-        if (!_remarksControllers.containsKey(key)) {
-          bindChecklistKey(key);
+      _selectedMachineTab = 0;
+      _expandedMachineUnits
+        ..clear()
+        ..addAll(
+          site.ppmMachinery.isEmpty
+              ? const <String>{}
+              : {
+                  '${MachineryPpmCatalog.slugFor(site.ppmMachinery.first)}#1',
+                },
+        );
+      for (final row in MachineryPpmCatalog.expandAll(site.ppmMachinery)) {
+        if (!_remarksControllers.containsKey(row.key)) {
+          bindChecklistKey(row.key);
         }
       }
     }
@@ -1557,9 +1571,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     required bool isTablet,
   }) {
     final machines = site.ppmMachinery;
+    final totalItems = MachineryPpmCatalog.totalChecklistItems(machines);
+    final answered = MachineryPpmCatalog.expandAll(machines)
+        .where((r) => _checklistStatus[r.key]?.isNotEmpty == true)
+        .length;
 
     return Container(
-      padding: EdgeInsets.all(isTablet ? 22 : 18),
+      padding: EdgeInsets.all(isTablet ? 22 : 16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
@@ -1569,16 +1587,16 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: 8,
-                  runSpacing: 4,
+                  runSpacing: 6,
                   children: [
                     Text(
-                      'Equipment - PPM Checklist',
+                      '1. Machine Checklist',
                       style: GoogleFonts.outfit(
                         fontSize: isTablet ? 16 : 15,
                         fontWeight: FontWeight.w700,
@@ -1591,32 +1609,37 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF1F5F9),
+                        color: const Color(0xFFFFF7ED),
                         borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFDBA74)),
                       ),
                       child: Text(
-                        '${machines.length} Item${machines.length == 1 ? '' : 's'}',
+                        '$answered/$totalItems',
                         style: GoogleFonts.outfit(
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: _kTextSecondary,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFFC2410C),
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Select Machine · Qty Units Inside · Yes / No · Remarks On No',
+                  textAlign: TextAlign.end,
+                  style: GoogleFonts.outfit(
+                    fontSize: 11.5,
+                    color: _kTextSecondary,
+                    height: 1.3,
+                  ),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            'From site machinery · Yes / No / NA · Remarks on No',
-            style: GoogleFonts.outfit(
-              fontSize: 12,
-              color: _kTextSecondary,
-            ),
-          ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           if (machines.isEmpty)
             Container(
               width: double.infinity,
@@ -1636,30 +1659,308 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 ),
               ),
             )
-          else
-            Column(
-              children: [
-                for (var idx = 0; idx < machines.length; idx++)
-                  _buildEquipmentPpmMachineRow(
-                    machine: machines[idx],
-                    index: idx,
-                    total: machines.length,
-                    isCompleted: isCompleted,
-                  ),
-              ],
+          else ...[
+            _buildMachineTypeTabs(machines),
+            const SizedBox(height: 14),
+            _buildSelectedMachineUnits(
+              machine: machines[
+                  _selectedMachineTab.clamp(0, machines.length - 1)],
+              isCompleted: isCompleted,
+              isTablet: isTablet,
             ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildEquipmentPpmMachineRow({
+  Widget _buildMachineTypeTabs(List<MachineryItemModel> machines) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: List.generate(machines.length, (i) {
+          final m = machines[i];
+          final selected = i == _selectedMachineTab;
+          final qty = MachineryPpmCatalog.unitCount(m);
+          return Padding(
+            padding: EdgeInsets.only(right: i == machines.length - 1 ? 0 : 8),
+            child: InkWell(
+              onTap: () {
+                setState(() {
+                  _selectedMachineTab = i;
+                  final unitKey = '${MachineryPpmCatalog.slugFor(m)}#1';
+                  if (!_expandedMachineUnits.contains(unitKey)) {
+                    _expandedMachineUnits.add(unitKey);
+                  }
+                });
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? const Color(0xFFEA580C)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: selected
+                        ? const Color(0xFFEA580C)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      m.name.isNotEmpty ? m.name : m.code,
+                      style: GoogleFonts.outfit(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? Colors.white : _kTextPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 22,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? Colors.white
+                            : const Color(0xFFE2E8F0),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        '$qty',
+                        style: GoogleFonts.outfit(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: selected
+                              ? const Color(0xFFEA580C)
+                              : _kTextSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildSelectedMachineUnits({
     required MachineryItemModel machine,
-    required int index,
-    required int total,
     required bool isCompleted,
+    required bool isTablet,
   }) {
-    final key = ActivityItemDetailModel.machineryAnswerKey(machine);
+    final units = MachineryPpmCatalog.unitCount(machine);
+    final parts = MachineryPpmCatalog.partsFor(machine);
+    final slug = MachineryPpmCatalog.slugFor(machine);
+
+    return Column(
+      children: List.generate(units, (i) {
+        final unitNumber = i + 1;
+        final unitKey = '$slug#$unitNumber';
+        final expanded = _expandedMachineUnits.contains(unitKey);
+        final answered = List.generate(parts.length, (pi) {
+          final key = MachineryPpmCatalog.answerKey(
+            machine: machine,
+            unitNumber: unitNumber,
+            partIndex: pi,
+          );
+          return _checklistStatus[key]?.isNotEmpty == true;
+        }).where((v) => v).length;
+
+        return Container(
+          margin: EdgeInsets.only(bottom: i == units - 1 ? 0 : 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: expanded
+                  ? const Color(0xFFFDBA74)
+                  : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Column(
+            children: [
+              InkWell(
+                onTap: () {
+                  setState(() {
+                    if (expanded) {
+                      _expandedMachineUnits.remove(unitKey);
+                    } else {
+                      _expandedMachineUnits.add(unitKey);
+                    }
+                  });
+                },
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              '${machine.name} · Unit $unitNumber',
+                              style: GoogleFonts.outfit(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: _kTextPrimary,
+                              ),
+                            ),
+                            if (machine.code.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  machine.code,
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: _kTextSecondary,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(99),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Text(
+                          '$answered/${parts.length}',
+                          style: GoogleFonts.outfit(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _kTextSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        expanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        color: _kTextSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (expanded) ...[
+                const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
+                  child: Column(
+                    children: [
+                      if (isTablet)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 40,
+                                child: Text(
+                                  'S.NO',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: _kTextSecondary,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  'PARTS CHECK LIST',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: _kTextSecondary,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 120,
+                                child: Text(
+                                  'STATUS',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: _kTextSecondary,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  'REMARKS',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: _kTextSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      for (var pi = 0; pi < parts.length; pi++)
+                        _buildMachinePartRow(
+                          machine: machine,
+                          unitNumber: unitNumber,
+                          partIndex: pi,
+                          part: parts[pi],
+                          isCompleted: isCompleted,
+                          isTablet: isTablet,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildMachinePartRow({
+    required MachineryItemModel machine,
+    required int unitNumber,
+    required int partIndex,
+    required MachineryPpmPart part,
+    required bool isCompleted,
+    required bool isTablet,
+  }) {
+    final key = MachineryPpmCatalog.answerKey(
+      machine: machine,
+      unitNumber: unitNumber,
+      partIndex: partIndex,
+    );
     final status = _checklistStatus[key];
     final remarksCtrl = _remarksControllers.putIfAbsent(
       key,
@@ -1671,16 +1972,142 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     final isMissingRemarks =
         _hasAttemptedSubmit && isNo && remarksCtrl.text.trim().isEmpty;
     final hasRowError = isUnanswered || isMissingRemarks;
-    final metaParts = <String>[
-      if (machine.code.isNotEmpty) machine.code,
-      if (machine.quantity > 0) 'Qty ${machine.quantity}',
-      if (machine.frequency.isNotEmpty && machine.frequency != '—')
-        machine.frequency,
-    ];
+    final displayLabel = part.label
+        .split(' ')
+        .map((w) => w.isEmpty
+            ? w
+            : '${w[0].toUpperCase()}${w.substring(1)}')
+        .join(' ');
+
+    final statusChips = Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: hasRowError
+              ? const Color(0xFFEF4444)
+              : const Color(0xFFCBD5E1),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildCompactSegmentChip(
+            label: 'Yes',
+            isSelected: status == 'OK',
+            activeColor: const Color(0xFF16A34A),
+            onTap: isCompleted
+                ? null
+                : () => setState(() => _checklistStatus[key] = 'OK'),
+          ),
+          _buildCompactSegmentChip(
+            label: 'No',
+            isSelected: status == 'ISSUE',
+            activeColor: const Color(0xFFDC2626),
+            onTap: isCompleted
+                ? null
+                : () => setState(() => _checklistStatus[key] = 'ISSUE'),
+          ),
+        ],
+      ),
+    );
+
+    final remarksField = TextField(
+      controller: remarksCtrl,
+      readOnly: isCompleted,
+      style: GoogleFonts.outfit(fontSize: 12),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: isMissingRemarks
+            ? 'Remarks mandatory *'
+            : (isNo ? 'Remarks required *' : 'Optional'),
+        hintStyle: GoogleFonts.outfit(
+          fontSize: 11.5,
+          fontWeight: isMissingRemarks ? FontWeight.w600 : FontWeight.w400,
+          color: isMissingRemarks
+              ? const Color(0xFFDC2626)
+              : _kTextSecondary.withValues(alpha: 0.6),
+        ),
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 10,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(
+            color: isMissingRemarks
+                ? const Color(0xFFEF4444)
+                : const Color(0xFFE2E8F0),
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(
+            color: isMissingRemarks
+                ? const Color(0xFFEF4444)
+                : const Color(0xFFE2E8F0),
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(
+            color: isMissingRemarks ? const Color(0xFFEF4444) : _kPrimary,
+          ),
+        ),
+      ),
+    );
+
+    if (isTablet) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(
+          color: hasRowError
+              ? const Color(0xFFFEF2F2)
+              : (isNo ? const Color(0xFFFFF7F7) : const Color(0xFFF8FAFC)),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: hasRowError
+                ? const Color(0xFFEF4444)
+                : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 40,
+              child: Text(
+                '${partIndex + 1}',
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: _kTextSecondary,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                displayLabel,
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: _kTextPrimary,
+                ),
+              ),
+            ),
+            SizedBox(width: 120, child: statusChips),
+            const SizedBox(width: 8),
+            Expanded(child: remarksField),
+          ],
+        ),
+      );
+    }
 
     return Container(
-      margin: EdgeInsets.only(bottom: index == total - 1 ? 0 : 10),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: hasRowError
             ? const Color(0xFFFEF2F2)
@@ -1697,154 +2124,43 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: hasRowError
-                      ? const Color(0xFFFEE2E2)
-                      : const Color(0xFFEEF2FF),
+                  color: const Color(0xFFEEF2FF),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  '#${index + 1}',
+                  '${partIndex + 1}',
                   style: GoogleFonts.outfit(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: hasRowError
-                        ? const Color(0xFFDC2626)
-                        : _kPrimary,
+                    color: _kPrimary,
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      machine.name.isNotEmpty ? machine.name : 'Equipment',
-                      style: GoogleFonts.outfit(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: _kTextPrimary,
-                      ),
-                    ),
-                    if (metaParts.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        metaParts.join(' · '),
-                        style: GoogleFonts.outfit(
-                          fontSize: 11.5,
-                          color: _kTextSecondary,
-                        ),
-                      ),
-                    ],
-                  ],
+                child: Text(
+                  displayLabel,
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _kTextPrimary,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: hasRowError
-                        ? const Color(0xFFEF4444)
-                        : const Color(0xFFCBD5E1),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildCompactSegmentChip(
-                      label: 'Yes',
-                      isSelected: status == 'OK',
-                      activeColor: const Color(0xFF16A34A),
-                      onTap: isCompleted
-                          ? null
-                          : () => setState(() => _checklistStatus[key] = 'OK'),
-                    ),
-                    _buildCompactSegmentChip(
-                      label: 'No',
-                      isSelected: status == 'ISSUE',
-                      activeColor: const Color(0xFFDC2626),
-                      onTap: isCompleted
-                          ? null
-                          : () =>
-                              setState(() => _checklistStatus[key] = 'ISSUE'),
-                    ),
-                    _buildCompactSegmentChip(
-                      label: 'NA',
-                      isSelected: status == 'NA',
-                      activeColor: const Color(0xFF64748B),
-                      onTap: isCompleted
-                          ? null
-                          : () => setState(() => _checklistStatus[key] = 'NA'),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(
-                width: 180,
-                child: TextField(
-                  controller: remarksCtrl,
-                  readOnly: isCompleted,
-                  style: GoogleFonts.outfit(fontSize: 12),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: isMissingRemarks
-                        ? 'Remarks mandatory *'
-                        : (isNo ? 'Remarks required *' : 'Optional remarks'),
-                    hintStyle: GoogleFonts.outfit(
-                      fontSize: 11.5,
-                      fontWeight:
-                          isMissingRemarks ? FontWeight.w600 : FontWeight.w400,
-                      color: isMissingRemarks
-                          ? const Color(0xFFDC2626)
-                          : _kTextSecondary.withValues(alpha: 0.6),
-                    ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 10,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(
-                        color: isMissingRemarks
-                            ? const Color(0xFFEF4444)
-                            : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(
-                        color: isMissingRemarks
-                            ? const Color(0xFFEF4444)
-                            : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(
-                        color: isMissingRemarks
-                            ? const Color(0xFFEF4444)
-                            : _kPrimary,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              statusChips,
+              SizedBox(width: 160, child: remarksField),
             ],
           ),
         ],
@@ -5172,12 +5488,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     }
 
     if (act.isMachineTechnician) {
-      for (final m in site.ppmMachinery) {
-        final key = ActivityItemDetailModel.machineryAnswerKey(m);
-        final status = _checklistStatus[key];
-        final remarks = _remarksControllers[key]?.text.trim() ?? '';
+      for (final row in MachineryPpmCatalog.expandAll(site.ppmMachinery)) {
+        final status = _checklistStatus[row.key];
+        final remarks = _remarksControllers[row.key]?.text.trim() ?? '';
         if (status == 'ISSUE' && remarks.isEmpty) {
-          missingRemarks.add(m.name.isNotEmpty ? m.name : key);
+          missingRemarks.add(row.title);
         }
       }
     }
@@ -5447,7 +5762,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         act.isMachineTechnician ? site.ppmMachinery : const <MachineryItemModel>[];
     final hasEquipmentPpm = machines.isNotEmpty;
 
-    // Same complete API: answers[{key,status,remarks}] + findings for ISSUE.
+    // Complete API: answers[{key,status,remarks(,title)}] + findings for ISSUE.
     // Unanswered → NA so complete / MOM are not blocked.
     final answersPayload = <Map<String, dynamic>>[];
     final findingsPayload = <Map<String, dynamic>>[];
@@ -5475,19 +5790,21 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     }
 
     if (hasEquipmentPpm) {
-      for (final m in machines) {
-        final key = ActivityItemDetailModel.machineryAnswerKey(m);
-        final raw = _checklistStatus[key] ?? '';
+      // Web-shaped Machine Technician payload:
+      // key "single-disc#1:0", title "Single Disc · Unit 1 · Scrubbing brush"
+      for (final row in MachineryPpmCatalog.expandAll(machines)) {
+        final raw = _checklistStatus[row.key] ?? '';
         final status = raw.isEmpty ? 'NA' : raw;
-        final remarks = _remarksControllers[key]?.text.trim() ?? '';
+        final remarks = _remarksControllers[row.key]?.text.trim() ?? '';
         answersPayload.add({
-          'key': key,
+          'key': row.key,
+          'title': row.title,
           'status': status,
           'remarks': remarks,
         });
         if (status == 'ISSUE') {
           findingsPayload.add({
-            'title': m.name.isNotEmpty ? m.name : key,
+            'title': row.title,
             'description': remarks,
             'ownerId': act.assignedToId ?? HiveStorage.userId ?? '',
             'dueDate': visitDateStr,

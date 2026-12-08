@@ -313,13 +313,6 @@ class ActivityItemDetailModel extends Equatable {
   bool get isMachineTechnician =>
       role.trim().toUpperCase() == 'MACHINE_TECHNICIAN';
 
-  /// Stable checklist answer key for a site machinery row.
-  static String machineryAnswerKey(MachineryItemModel m) {
-    if (m.masterId.trim().isNotEmpty) return m.masterId.trim();
-    if (m.code.trim().isNotEmpty) return 'MACHINE:${m.code.trim()}';
-    return 'MACHINE:${m.name.trim()}';
-  }
-
   String get emailActivityTypeLabel {
     if (isMmrMisActivity) return 'MMR / MIS Activity';
     if (isRrActivity) return 'R&R Activity';

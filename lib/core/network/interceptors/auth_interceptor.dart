@@ -79,7 +79,9 @@ class AuthInterceptor extends Interceptor {
     final path = err.requestOptions.path;
     final statusCode = err.response?.statusCode;
 
-    if (statusCode == 401 && !path.contains('/auth/login')) {
+    final isPublicAuth = path.contains('/auth/login') ||
+        path.contains('/auth/forgot-password');
+    if (statusCode == 401 && !isPublicAuth) {
       AppLogger.warning(
         'AuthInterceptor: 401 Unauthorized for $path — session expired, navigating to login.',
       );

@@ -5,7 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/errors/error_handler.dart';
 import '../../../activities/data/datasources/activities_remote_datasource.dart';
-import '../../../activities/data/models/activity_detail_model.dart';
+import '../../../activities/data/models/machinery_ppm_catalog.dart';
 import '../../data/datasources/mom_remote_datasource.dart';
 import '../../data/models/mom_activity_model.dart';
 import '../../data/models/mom_by_site_model.dart';
@@ -450,12 +450,13 @@ class MomBloc extends Bloc<MomEvent, MomState> {
     try {
       final detail = await activitiesDataSource.getActivityDetail(activityId);
       final act = detail.activity;
+      final machineRows = act.isMachineTechnician
+          ? MachineryPpmCatalog.expandAll(detail.site.ppmMachinery)
+          : MachineryPpmCatalog.expandAll(const []);
+
       final requiredKeys = <String>[
         ...act.template.where((t) => t.key.isNotEmpty).map((t) => t.key),
-        if (act.isMachineTechnician)
-          ...detail.site.ppmMachinery
-              .map(ActivityItemDetailModel.machineryAnswerKey)
-              .where((k) => k.isNotEmpty),
+        ...machineRows.map((r) => r.key),
       ];
       if (requiredKeys.isEmpty) return;
 
@@ -474,13 +475,23 @@ class MomBloc extends Bloc<MomEvent, MomState> {
         for (final a in act.answers)
           if (a.key.isNotEmpty) a.key: a.remarks,
       };
+      final titleByKey = <String, String>{
+        for (final r in machineRows) r.key: r.title,
+      };
 
       final payload = requiredKeys
-          .map((key) => <String, dynamic>{
-                'key': key,
-                'status': answered[key] ?? 'NA',
-                'remarks': remarksByKey[key] ?? '',
-              })
+          .map((key) {
+            final row = <String, dynamic>{
+              'key': key,
+              'status': answered[key] ?? 'NA',
+              'remarks': remarksByKey[key] ?? '',
+            };
+            final title = titleByKey[key];
+            if (title != null && title.isNotEmpty) {
+              row['title'] = title;
+            }
+            return row;
+          })
           .toList();
 
       await activitiesDataSource.saveChecklistAnswers(
