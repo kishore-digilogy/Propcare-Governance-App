@@ -16,6 +16,9 @@ import '../../../reports/presentation/pages/reports_page.dart';
 import '../../../sites/presentation/pages/all_sites_page.dart';
 import '../../../sites/presentation/pages/renewal_sites_page.dart';
 import '../../../sites/presentation/pages/transition_sites_page.dart';
+import '../../../training/presentation/pages/training_module_mom_page.dart';
+import '../../../training/presentation/pages/training_observation_page.dart';
+import '../../../training/presentation/pages/training_reports_page.dart';
 import 'dashboard_page.dart';
 import 'placeholder_page_view.dart';
 
@@ -23,6 +26,7 @@ enum NavMenuState {
   main,
   sites,
   governance,
+  training,
 }
 
 class NavItemData {
@@ -89,9 +93,9 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
   // 17: Training Report Generator
   // 18: Role & Access
   // 19: Approvals
-  // 20: Issue Report
-  // 21: Machine Report
-  // 22: Transition / L&D Report
+  // 20–26: Report viewers
+  // 27: Training Team Activities
+  // 28: Training Module MOM
 
   void _onSelectMainItem(int itemIndex) {
     final isSuperAdminOrCoo = HiveStorage.isSuperAdminOrCoo;
@@ -119,7 +123,10 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
       }
     } else if (itemIndex == 3) {
       if (isLd) {
-        setState(() => _activePageIndex = 11); // Training
+        setState(() {
+          _menuState = NavMenuState.training;
+          _activePageIndex = 11; // Training Activities
+        });
       } else {
         setState(() => _activePageIndex = 8); // Attendance
       }
@@ -165,7 +172,9 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
               icon: Icons.school_outlined,
               isSelected: _activePageIndex == 11 ||
                   _activePageIndex == 16 ||
-                  _activePageIndex == 17,
+                  _activePageIndex == 17 ||
+                  _activePageIndex == 27 ||
+                  _activePageIndex == 28,
               onTap: () => _onSelectMainItem(3),
             ),
             NavItemData(
@@ -297,6 +306,41 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
             onTap: () => setState(() => _activePageIndex = 7),
           ),
         ];
+
+      case NavMenuState.training:
+        return [
+          NavItemData(
+            label: 'Back',
+            icon: Icons.arrow_back_rounded,
+            isBack: true,
+            isSelected: false,
+            onTap: _onBackToMain,
+          ),
+          NavItemData(
+            label: 'Activities',
+            icon: Icons.school_outlined,
+            isSelected: _activePageIndex == 11,
+            onTap: () => setState(() => _activePageIndex = 11),
+          ),
+          NavItemData(
+            label: 'Team',
+            icon: Icons.groups_rounded,
+            isSelected: _activePageIndex == 27,
+            onTap: () => setState(() => _activePageIndex = 27),
+          ),
+          NavItemData(
+            label: 'Observations',
+            icon: Icons.find_in_page_outlined,
+            isSelected: _activePageIndex == 16,
+            onTap: () => setState(() => _activePageIndex = 16),
+          ),
+          NavItemData(
+            label: 'Reports',
+            icon: Icons.analytics_outlined,
+            isSelected: _activePageIndex == 17,
+            onTap: () => setState(() => _activePageIndex = 17),
+          ),
+        ];
     }
   }
 
@@ -318,25 +362,21 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
           const LocationTrackingPage(), // 8 Attendance / Location Tracking
           const ReportsPage(), // 9
           const MomPage(), // 10
-          const PlaceholderPageView( // 11
-            title: 'Training Activities',
-            parentTitle: 'Training',
-            icon: Icons.school_outlined,
+          const ActivitiesPage( // 11 Training Activities
+            isTeam: false,
+            omitView: true,
+            viewOnlyDetail: true,
+            initialKind: 'TRAINING',
+            titleOverride: 'Training Activities',
+            subtitleOverride:
+                'Training Governance For Sites In Your Zone And Cluster.',
           ),
           const ChecklistReportPage(), // 12
           const MmrMisPage(), // 13
           const RrPage(), // 14
           const IssuesPage(), // 15
-          const PlaceholderPageView( // 16
-            title: 'Site Observation Report',
-            parentTitle: 'Training',
-            icon: Icons.find_in_page_outlined,
-          ),
-          const PlaceholderPageView( // 17
-            title: 'Training Report Generator',
-            parentTitle: 'Training',
-            icon: Icons.analytics_outlined,
-          ),
+          const TrainingObservationPage(), // 16
+          const TrainingReportsPage(), // 17
           const PlaceholderPageView( // 18
             title: 'Role & Access',
             parentTitle: 'Settings',
@@ -382,6 +422,15 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
             exportKind: 'machines',
             showBackButton: false,
           ), // 26
+          const ActivitiesPage( // 27 Training Team Activities
+            isTeam: true,
+            viewOnlyDetail: true,
+            initialKind: 'TRAINING',
+            titleOverride: 'Team Activities',
+            subtitleOverride:
+                'Training activities for roles below you.',
+          ),
+          const TrainingModuleMomPage(), // 28
         ];
 
     final safeIndex = _activePageIndex < pageChildren.length ? _activePageIndex : 0;
@@ -635,10 +684,10 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
                     onToggle: () => setState(() => _trainingExpanded = !_trainingExpanded),
                     children: [
                       _buildSidebarChildTile(label: 'Training Activities', pageIndex: 11),
-                      _buildSidebarChildTile(label: 'Team Activities', pageIndex: 7),
+                      _buildSidebarChildTile(label: 'Team Activities', pageIndex: 27),
                       _buildSidebarChildTile(label: 'Site Observation Report', pageIndex: 16),
                       _buildSidebarChildTile(label: 'Training Report Generator', pageIndex: 17),
-                      _buildSidebarChildTile(label: 'MOM', pageIndex: 10),
+                      _buildSidebarChildTile(label: 'MOM', pageIndex: 28),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -1081,7 +1130,23 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
     final primaryColor = const Color(0xFF2563EB);
 
     return InkWell(
-      onTap: () => setState(() => _activePageIndex = pageIndex),
+      onTap: () => setState(() {
+        _activePageIndex = pageIndex;
+        if (pageIndex == 11 ||
+            pageIndex == 16 ||
+            pageIndex == 17 ||
+            pageIndex == 27 ||
+            pageIndex == 28) {
+          _menuState = NavMenuState.training;
+        } else if (pageIndex == 5 || pageIndex == 6 || pageIndex == 7) {
+          _menuState = NavMenuState.governance;
+        } else if (pageIndex == 1 ||
+            pageIndex == 2 ||
+            pageIndex == 3 ||
+            (pageIndex == 4 && !HiveStorage.isLdRole)) {
+          _menuState = NavMenuState.sites;
+        }
+      }),
       borderRadius: BorderRadius.circular(8),
       child: Container(
         height: 38,

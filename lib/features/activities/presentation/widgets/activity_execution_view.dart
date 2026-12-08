@@ -54,6 +54,8 @@ class ActivityExecutionView extends StatefulWidget {
   final bool isSubmittingVisit;
   final bool isSendingMom;
   final String? updatingMomPointId;
+  /// When true, visit / MOM actions are disabled (Training L&D Head view).
+  final bool viewOnly;
   final VoidCallback onBack;
   final ActivitiesBloc bloc;
 
@@ -63,6 +65,7 @@ class ActivityExecutionView extends StatefulWidget {
     required this.isSubmittingVisit,
     required this.isSendingMom,
     this.updatingMomPointId,
+    this.viewOnly = false,
     required this.onBack,
     required this.bloc,
   });
@@ -509,6 +512,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             _buildStepper(act, isTablet),
                             const SizedBox(height: 18),
                           ],
+                          if (widget.viewOnly) ...[
+                            _buildViewOnlyBanner(act),
+                            const SizedBox(height: 16),
+                          ],
                           if (!act.isEmailOnlyActivity && act.isCompleted) ...[
                             _buildVisitCompletedCard(act),
                             const SizedBox(height: 16),
@@ -530,7 +537,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     );
   }
 
+  bool get _isReadOnly {
+    final act = widget.activityDetail.activity;
+    return widget.viewOnly || act.isCompleted;
+  }
+
   bool _hasBottomBar(ActivityItemDetailModel act) {
+    if (widget.viewOnly) return false;
     if (act.isEmailOnlyActivity) return !act.isMomSent;
     return (_currentStep == 0 && !act.isCompleted) ||
         (_currentStep == 1 && !act.isMomSent);
@@ -1181,12 +1194,50 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   // ═════════════════════════════════════════════════════════════════════════════
   // STEP 1: WALK AROUND CHECKLIST & VISIT DETAILS (Matching Image 1)
   // ═════════════════════════════════════════════════════════════════════════════
+  Widget _buildViewOnlyBanner(ActivityItemDetailModel act) {
+    final spoc = act.assignedToName?.trim();
+    final message = (spoc != null && spoc.isNotEmpty)
+        ? 'View Only — Site Visit And MOM Can Be Completed Only By The Assigned SPOC ($spoc).'
+        : 'View Only — Site Visit And MOM Can Be Completed Only By The Assigned SPOC.';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFFDBA74)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.info_outline_rounded,
+            size: 18,
+            color: Color(0xFFC2410C),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF9A3412),
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildStep1VisitDetails(
     ActivityItemDetailModel act,
     ActivitySiteDetailModel site,
     bool isTablet,
   ) {
-    final isCompleted = act.isCompleted;
+    final isCompleted = _isReadOnly;
     // Walk-around from activity.template (EHS, Cluster Lead, etc.) — not gated
     // on the logged-in user's role. Machine Tech uses Equipment - PPM instead.
     final showWalkAroundChecklist = act.template.isNotEmpty;

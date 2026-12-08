@@ -32,10 +32,16 @@ class ActivitiesPage extends StatefulWidget {
   final bool initialOps;
   /// Optional role filter (e.g. HR, EHS, CRRM).
   final String? initialRole;
-  /// Optional kind filter (e.g. MIS,MMR / RR).
+  /// Optional kind filter (e.g. MIS,MMR / RR / TRAINING).
   final String? initialKind;
   final String? initialDueFrom;
   final String? initialDueTo;
+  /// When true, omit `view` query (Training Activities web parity).
+  final bool omitView;
+  /// Open activity detail as read-only (Training for L&D Head).
+  final bool viewOnlyDetail;
+  final String? titleOverride;
+  final String? subtitleOverride;
 
   const ActivitiesPage({
     super.key,
@@ -48,6 +54,10 @@ class ActivitiesPage extends StatefulWidget {
     this.initialKind,
     this.initialDueFrom,
     this.initialDueTo,
+    this.omitView = false,
+    this.viewOnlyDetail = false,
+    this.titleOverride,
+    this.subtitleOverride,
   });
 
   @override
@@ -63,10 +73,17 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   late bool _fromDashboardStatus;
   NestedBackController? _shellBackController;
 
-  String get _view {
+  String? get _view {
+    if (widget.omitView) return null;
     if (widget.isOverall) return 'overall';
     return widget.isTeam ? 'below' : 'mine';
   }
+
+  bool get _isTrainingKind =>
+      (widget.initialKind ?? '').toUpperCase().contains('TRAINING');
+
+  /// Training list uses the same summary cards as Overall Governance.
+  bool get _summaryStyle => widget.isOverall || _isTrainingKind;
 
   (String? from, String? to) _resolvedPeriod() {
     final store = DashboardPeriodStore.instance;
@@ -190,6 +207,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
       final period = _resolvedPeriod();
       _bloc.add(LoadActivities(
         view: _view,
+        kind: widget.initialKind,
         dueFrom: period.$1,
         dueTo: period.$2,
       ));
@@ -245,8 +263,12 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                 error: state.message,
                 customTitle: 'Failed to Load Activities',
                 onRetry: () {
+                  final period = _resolvedPeriod();
                   _bloc.add(LoadActivities(
                     view: _view,
+                    kind: widget.initialKind,
+                    dueFrom: period.$1,
+                    dueTo: period.$2,
                     isRefresh: true,
                   ));
                 },
@@ -266,6 +288,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                   isSubmittingVisit: state.isSubmittingVisit,
                   isSendingMom: state.isSendingMom,
                   updatingMomPointId: state.updatingMomPointId,
+                  viewOnly: widget.viewOnlyDetail,
                   bloc: _bloc,
                   onBack: () {
                     _bloc.add(const CloseActivityDetail());
@@ -394,17 +417,19 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   }
 
   Widget _buildHeader(ActivitiesLoaded state) {
-    final title = widget.isOverall
-        ? 'Overall Governance'
-        : (widget.isTeam ? 'Team Governance' : 'My Governance');
     final roleLabel = state.activitiesResponse.myRoleLabel.isNotEmpty
         ? state.activitiesResponse.myRoleLabel
         : (state.response.myRoleLabel.isNotEmpty
             ? state.response.myRoleLabel
             : 'CRRM / Super Admin');
-    final subtitle = widget.isOverall
-        ? 'Site Visits: My + Team In Your Allocation'
-        : '$roleLabel · Governance Activities';
+    final title = widget.titleOverride ??
+        (widget.isOverall
+            ? 'Overall Governance'
+            : (widget.isTeam ? 'Team Governance' : 'My Governance'));
+    final subtitle = widget.subtitleOverride ??
+        (widget.isOverall
+            ? 'Site Visits: My + Team In Your Allocation'
+            : '$roleLabel · Governance Activities');
     final canPop = SafeNav.canPopRoute(context);
 
     return Column(
@@ -472,14 +497,14 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   String _statusLabel(String? status) {
     switch ((status ?? '').toLowerCase()) {
       case 'pending':
-        return widget.isOverall ? 'Upcoming' : 'Pending';
+        return _summaryStyle ? 'Upcoming' : 'Pending';
       case 'upcoming':
         return 'Upcoming';
       case 'completed':
         return 'Completed';
       case 'due':
       case 'overdue':
-        return widget.isOverall ? 'Overdue' : 'Due';
+        return _summaryStyle ? 'Overdue' : 'Due';
       default:
         return status?.isNotEmpty == true ? status! : 'All';
     }
@@ -504,7 +529,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     if (status == null || status.isEmpty) return null;
     final s = status.toLowerCase();
     if (s == 'overdue') return 'due';
-    if (widget.isOverall && s == 'pending') return 'upcoming';
+    if (_summaryStyle && s == 'pending') return 'upcoming';
     return s;
   }
 
@@ -554,7 +579,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
   Widget _buildTopStatCards(ActivitiesLoaded state) {
     final counts = state.activitiesResponse.counts;
-    final total = widget.isOverall && counts.summaryTotal > 0
+    final total = _summaryStyle && counts.summaryTotal > 0
         ? counts.summaryTotal
         : state.activitiesResponse.total;
     final completed = counts.completed;
@@ -564,7 +589,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     final due = counts.summaryOverdue > 0
         ? counts.summaryOverdue
         : counts.overdue;
-    final upcomingBucket = widget.isOverall ? 'upcoming' : 'pending';
+    final upcomingBucket = _summaryStyle ? 'upcoming' : 'pending';
     final overdueBucket = 'due';
 
     return LayoutBuilder(
@@ -572,9 +597,11 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         final isNarrow = constraints.maxWidth < 640;
 
         final cardTotal = _buildCountCard(
-          title: widget.isOverall ? 'Total Site Visiting' : 'Total',
+          title: widget.isOverall && !_isTrainingKind
+              ? 'Total Site Visiting'
+              : 'Total',
           count: total,
-          subtitle: widget.isOverall ? 'In your allocation' : 'All activities',
+          subtitle: _summaryStyle ? 'In your allocation' : 'All activities',
           icon: Icons.apartment_outlined,
           iconColor: const Color(0xFF2563EB),
           iconBgColor: const Color(0xFFDBEAFE),
@@ -588,7 +615,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         final cardCompleted = _buildCountCard(
           title: 'Completed',
           count: completed,
-          subtitle: 'MOM sent · closed',
+          subtitle: _isTrainingKind ? 'Visit completed' : 'MOM sent · closed',
           icon: Icons.check_circle_outline_rounded,
           iconColor: const Color(0xFF16A34A),
           iconBgColor: const Color(0xFFDCFCE7),
@@ -604,9 +631,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         );
 
         final cardPending = _buildCountCard(
-          title: widget.isOverall ? 'Upcoming' : 'Pending',
+          title: _summaryStyle ? 'Upcoming' : 'Pending',
           count: pending,
-          subtitle: widget.isOverall ? 'Scheduled ahead' : 'Need visit / MOM',
+          subtitle: _summaryStyle ? 'Scheduled ahead' : 'Need visit / MOM',
           icon: Icons.access_time_rounded,
           iconColor: const Color(0xFFD97706),
           iconBgColor: const Color(0xFFFEF3C7),
@@ -614,11 +641,11 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
           borderColor: const Color(0xFFFDE68A),
           isCompact: isNarrow,
           isSelected: _isStatusSelected(state.selectedStatus, upcomingBucket) ||
-              (widget.isOverall &&
+              (_summaryStyle &&
                   _isStatusSelected(state.selectedStatus, 'pending')),
           onTap: () => _applyStatusFilter(
             _isStatusSelected(state.selectedStatus, upcomingBucket) ||
-                    (widget.isOverall &&
+                    (_summaryStyle &&
                         _isStatusSelected(state.selectedStatus, 'pending'))
                 ? null
                 : upcomingBucket,
@@ -626,7 +653,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         );
 
         final cardDue = _buildCountCard(
-          title: widget.isOverall ? 'Overdue' : 'Due',
+          title: _summaryStyle ? 'Overdue' : 'Due',
           count: due,
           subtitle: 'Past due date',
           icon: Icons.error_outline_rounded,

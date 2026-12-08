@@ -112,6 +112,7 @@ class AppConfig {
   }
 
   /// Resolves the default environment from compile-time `--dart-define=ENV=live|stage`.
+  /// Defaults to **stage**. Pass `--dart-define=ENV=live` for production.
   static AppEnvironment _resolveDefaultEnvironment() {
     const envArg = String.fromEnvironment('ENV', defaultValue: 'stage');
     if (envArg.toLowerCase() == 'live' || envArg.toLowerCase() == 'prod') {
