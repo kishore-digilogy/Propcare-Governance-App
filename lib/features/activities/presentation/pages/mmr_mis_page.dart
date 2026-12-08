@@ -187,6 +187,7 @@ class _MmrMisPageState extends State<MmrMisPage>
           activityDetail: state.selectedActivityDetail!,
           isSubmittingVisit: state.isSubmittingVisit,
           isSendingMom: state.isSendingMom,
+          updatingMomPointId: state.updatingMomPointId,
           bloc: _bloc,
           onBack: () {
             _bloc.add(const CloseActivityDetail());

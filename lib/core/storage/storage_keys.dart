@@ -16,7 +16,10 @@ class StorageKeys {
   static const String userRole = 'user_role';
 
   // App flags & history
+  /// Legacy boolean flag (pre story v2). Prefer [onboardingVersion].
   static const String isOnboardingSeen = 'is_onboarding_seen';
+  /// Bump when story content changes so users see the new story once.
+  static const String onboardingVersion = 'onboarding_version';
   static const String recentEmails = 'recent_emails';
   static const String savedRecipientEmails = 'saved_recipient_emails';
 

@@ -60,11 +60,20 @@ class ActivityUploadService {
     Map<String, dynamic>? obj;
     if (data is Map && data['upload'] is Map) {
       obj = Map<String, dynamic>.from(data['upload'] as Map);
+    } else if (data is Map && data['data'] is Map) {
+      obj = Map<String, dynamic>.from(data['data'] as Map);
     } else if (data is Map) {
       obj = Map<String, dynamic>.from(data);
     }
 
-    final id = obj?['id']?.toString() ?? '';
+    // Prefer explicit upload id keys used by Digilogy /uploads
+    final id = (obj?['id'] ??
+            obj?['uploadId'] ??
+            obj?['fileId'] ??
+            (data is Map ? data['uploadId'] : null))
+        ?.toString()
+        .trim() ??
+        '';
     if (id.isEmpty) {
       throw Exception('Invalid upload response');
     }

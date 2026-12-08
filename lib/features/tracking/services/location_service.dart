@@ -192,13 +192,15 @@ class LocationService {
       }
     }
 
+    // Prefer high over best — first fix after install is much faster.
+    final timeout = Duration(seconds: forceFresh ? 8 : 5);
     try {
       final position = await Geolocator.getCurrentPosition(
         locationSettings: LocationSettings(
-          accuracy: forceFresh ? LocationAccuracy.best : LocationAccuracy.high,
-          timeLimit: Duration(seconds: forceFresh ? 10 : 5),
+          accuracy: LocationAccuracy.high,
+          timeLimit: timeout,
         ),
-      );
+      ).timeout(timeout + const Duration(seconds: 1));
       return LocationFix(
         point: GeoPoint(position.latitude, position.longitude),
         accuracy: position.accuracy,

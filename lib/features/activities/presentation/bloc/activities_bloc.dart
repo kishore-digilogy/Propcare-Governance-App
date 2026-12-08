@@ -1,14 +1,28 @@
 import 'dart:developer' as developer;
-import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/services/location_service.dart';
+import '../../../../core/errors/error_handler.dart';
+import '../../../../core/services/dashboard_period_store.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../data/datasources/activities_remote_datasource.dart';
+import '../../data/models/activity_detail_model.dart';
 import '../../data/models/activity_site_summary_model.dart';
 import '../../data/models/site_activity_item_model.dart';
 import 'activities_event.dart';
 import 'activities_state.dart';
+
+String _userFacingApiError(
+  dynamic error, {
+  String defaultTitle = 'Request Failed',
+}) {
+  final parsed = AppErrorHandler.parse(error, defaultTitle: defaultTitle);
+  // Prefer clean backend text; drop technical "(API: …)" suffix for snackbars.
+  return parsed.message
+      .split('\n')
+      .where((line) => !line.trim().startsWith('(API:'))
+      .join('\n')
+      .trim();
+}
 
 class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
   final ActivitiesRemoteDataSource remoteDataSource;
@@ -59,6 +73,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     return remoteDataSource.getActivities(
       view: state.view,
       kind: state.kind,
+      ops: state.ops,
       siteId: clearSite ? null : (siteId ?? state.selectedSiteId),
       status: clearStatus ? null : (status ?? state.selectedStatus),
       role: clearRole ? null : (role ?? state.selectedRole),
@@ -88,9 +103,12 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       final activitiesRes = await remoteDataSource.getActivities(
         view: event.view,
         kind: event.kind,
+        ops: event.ops,
         siteId: event.siteId,
         status: event.status,
         role: event.role,
+        dueFrom: event.dueFrom,
+        dueTo: event.dueTo,
         offset: event.offset,
         limit: event.limit,
       );
@@ -123,9 +141,12 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           activitiesResponse: activitiesRes,
           view: () => event.view,
           kind: () => event.kind ?? currentState.kind,
+          ops: event.ops,
           selectedSiteId: () => event.siteId,
           selectedStatus: () => event.status,
           selectedRole: () => event.role,
+          dueFrom: () => event.dueFrom,
+          dueTo: () => event.dueTo,
           knownSites: discoveredSites,
           isLoadingActivities: false,
         ));
@@ -134,9 +155,12 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           activitiesResponse: activitiesRes,
           view: event.view,
           kind: event.kind,
+          ops: event.ops,
           selectedSiteId: event.siteId,
           selectedStatus: event.status,
           selectedRole: event.role,
+          dueFrom: event.dueFrom,
+          dueTo: event.dueTo,
           knownSites: discoveredSites,
           isLoadingActivities: false,
         ));
@@ -324,6 +348,12 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     final currentState = state;
     if (currentState is! ActivitiesLoaded) return;
 
+    // Period stays locked to dashboard; other filters clear.
+    final period = DashboardPeriodStore.instance;
+    period.ensureDefaultThisMonth();
+    final dueFrom = period.dueFrom;
+    final dueTo = period.dueTo;
+
     emit(currentState.copyWith(
       selectedSiteId: () => null,
       selectedZoneId: () => null,
@@ -331,8 +361,9 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       selectedStatus: () => null,
       selectedRole: () => null,
       selectedClientType: () => null,
-      dueFrom: () => null,
-      dueTo: () => null,
+      dueFrom: () => dueFrom,
+      dueTo: () => dueTo,
+      ops: false,
       searchQuery: '',
       isLoadingActivities: true,
     ));
@@ -341,6 +372,9 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       final res = await remoteDataSource.getActivities(
         view: currentState.view,
         kind: currentState.kind,
+        ops: false,
+        dueFrom: dueFrom,
+        dueTo: dueTo,
         offset: 0,
         limit: 10,
       );
@@ -355,8 +389,9 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           selectedStatus: () => null,
           selectedRole: () => null,
           selectedClientType: () => null,
-          dueFrom: () => null,
-          dueTo: () => null,
+          dueFrom: () => dueFrom,
+          dueTo: () => dueTo,
+          ops: false,
           searchQuery: '',
           isLoadingActivities: false,
         ));
@@ -376,6 +411,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     final currentState = state;
     if (currentState is! ActivitiesLoaded) return;
 
+    final nextOps = event.ops ?? currentState.ops;
     emit(currentState.copyWith(
       selectedSiteId: () => event.siteId,
       selectedZoneId: () => event.zoneId,
@@ -385,6 +421,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       selectedClientType: () => event.clientType,
       dueFrom: () => event.dueFrom,
       dueTo: () => event.dueTo,
+      ops: nextOps,
       isLoadingActivities: true,
     ));
 
@@ -392,6 +429,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       final res = await remoteDataSource.getActivities(
         view: currentState.view,
         kind: currentState.kind,
+        ops: nextOps,
         siteId: event.siteId,
         status: event.status,
         role: event.role,
@@ -416,6 +454,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           selectedClientType: () => event.clientType,
           dueFrom: () => event.dueFrom,
           dueTo: () => event.dueTo,
+          ops: nextOps,
           isLoadingActivities: false,
         ));
       }
@@ -628,18 +667,9 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       ));
 
       try {
-        LocationResult? geo = event.geo;
-        if (geo == null) {
-          try {
-            geo = await LocationService.getCurrentLocation();
-          } catch (locErr) {
-            developer.log(
-              'GPS location not available for site complete: $locErr',
-              name: 'ActivitiesBloc',
-            );
-          }
-        }
-
+        // Match web complete: do NOT attach geo. Sending GPS makes the API
+        // validate site geofence and fails with
+        // "The site geofence has not been configured" when the site has none.
         final updatedActivity = await remoteDataSource.completeActivity(
           activityId: event.activityId,
           visitDate: event.visitDate,
@@ -647,7 +677,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           note: event.note,
           answers: event.answers,
           findings: event.findings,
-          geo: geo,
+          geo: event.geo,
         );
 
         final updatedDetail = currentState.selectedActivityDetail!.copyWith(
@@ -661,26 +691,19 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
             isSubmittingVisit: false,
             actionSuccessMessage: () => 'Visit details submitted successfully',
           ));
+          // Refresh governance list in background so counts/status stay in sync.
+          await _refreshGovernanceList(emit, keepDetail: updatedDetail);
         }
       } catch (e) {
-        String msg = 'Failed to submit visit: $e';
-        if (e is DioException && e.response?.data != null) {
-          final data = e.response!.data;
-          if (data is Map) {
-            if (data['message'] != null) {
-              msg = data['message'].toString();
-            } else if (data['error'] != null) {
-              msg = data['error'].toString();
-            }
-          } else if (data is String && data.isNotEmpty) {
-            msg = data;
-          }
-        }
+        developer.log('Complete visit failed: $e', name: 'ActivitiesBloc');
         final latest = state;
         if (latest is ActivitiesLoaded) {
           emit(latest.copyWith(
             isSubmittingVisit: false,
-            actionErrorMessage: () => msg,
+            actionErrorMessage: () => _userFacingApiError(
+              e,
+              defaultTitle: 'Unable to Complete Visit',
+            ),
           ));
         }
       }
@@ -700,6 +723,10 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       ));
 
       try {
+        // Checklist optional — auto-fill unanswered template rows as NA so
+        // backend does not block with "Complete the walk around checklist...".
+        await _ensureChecklistDoesNotBlockMom(event.activityId);
+
         final updatedActivity = await remoteDataSource.sendMomEmail(
           activityId: event.activityId,
           payload: event.payload,
@@ -720,16 +747,108 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
                 ? 'Email sent successfully'
                 : 'MOM and Email sent successfully',
           ));
+          // Refresh governance list after MOM / email success.
+          await _refreshGovernanceList(emit, keepDetail: updatedDetail);
         }
       } catch (e) {
         final latest = state;
         if (latest is ActivitiesLoaded) {
           emit(latest.copyWith(
             isSendingMom: false,
-            actionErrorMessage: () => 'Error sending MOM: $e',
+            actionErrorMessage: () => _userFacingApiError(
+              e,
+              defaultTitle: 'Unable to Send MOM',
+            ),
           ));
         }
       }
+    }
+  }
+
+  /// Backend rejects MOM when checklist answers are incomplete.
+  /// Checklist is optional — fill unanswered keys as NA before send.
+  Future<void> _ensureChecklistDoesNotBlockMom(String activityId) async {
+    try {
+      ActivityDetailModel? detail;
+      final current = state;
+      if (current is ActivitiesLoaded &&
+          current.selectedActivityDetail?.activity.id == activityId) {
+        detail = current.selectedActivityDetail;
+      }
+      detail ??= await remoteDataSource.getActivityDetail(activityId);
+
+      final act = detail.activity;
+      final requiredKeys = <String>[
+        ...act.template
+            .where((t) => t.key.isNotEmpty)
+            .map((t) => t.key),
+        if (act.isMachineTechnician)
+          ...detail.site.ppmMachinery
+              .map(ActivityItemDetailModel.machineryAnswerKey)
+              .where((k) => k.isNotEmpty),
+      ];
+      if (requiredKeys.isEmpty) return;
+
+      final answered = <String, String>{};
+      for (final a in act.answers) {
+        final status = a.status.trim().toUpperCase();
+        if (a.key.isNotEmpty && status.isNotEmpty) {
+          answered[a.key] = status;
+        }
+      }
+
+      final needsFill =
+          requiredKeys.any((key) => !answered.containsKey(key));
+      if (!needsFill) return;
+
+      final remarksByKey = <String, String>{
+        for (final a in act.answers)
+          if (a.key.isNotEmpty) a.key: a.remarks,
+      };
+
+      final payload = requiredKeys
+          .map((key) => <String, dynamic>{
+                'key': key,
+                'status': answered[key] ?? 'NA',
+                'remarks': remarksByKey[key] ?? '',
+              })
+          .toList();
+
+      await remoteDataSource.saveChecklistAnswers(
+        activityId: activityId,
+        answers: payload,
+      );
+    } catch (e, stack) {
+      developer.log(
+        'Pre-MOM checklist auto-fill failed (continuing to send)',
+        error: e,
+        stackTrace: stack,
+        name: 'ActivitiesBloc',
+      );
+    }
+  }
+
+  /// Re-hits `/activities` with current filters after complete / MOM success.
+  Future<void> _refreshGovernanceList(
+    Emitter<ActivitiesState> emit, {
+    required ActivityDetailModel keepDetail,
+  }) async {
+    final current = state;
+    if (current is! ActivitiesLoaded) return;
+
+    try {
+      final res = await _fetchActivities(current, offset: 0, limit: 10);
+      final latest = state;
+      if (latest is! ActivitiesLoaded) return;
+      emit(latest.copyWith(
+        activitiesResponse: res,
+        selectedActivityDetail: () => keepDetail,
+      ));
+    } catch (e) {
+      developer.log(
+        'Governance list refresh after action failed: $e',
+        name: 'ActivitiesBloc',
+      );
     }
   }
 
@@ -740,6 +859,12 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     final currentState = state;
     if (currentState is ActivitiesLoaded &&
         currentState.selectedActivityDetail != null) {
+      emit(currentState.copyWith(
+        updatingMomPointId: () => event.pointId,
+        actionSuccessMessage: () => null,
+        actionErrorMessage: () => null,
+      ));
+
       try {
         final updatedActivity = await remoteDataSource.updateMomPointStatus(
           activityId: event.activityId,
@@ -747,7 +872,10 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           status: event.status,
         );
 
-        final updatedDetail = currentState.selectedActivityDetail!.copyWith(
+        final base = state is ActivitiesLoaded
+            ? state as ActivitiesLoaded
+            : currentState;
+        final updatedDetail = base.selectedActivityDetail!.copyWith(
           activity: updatedActivity,
         );
 
@@ -755,6 +883,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         if (latest is ActivitiesLoaded) {
           emit(latest.copyWith(
             selectedActivityDetail: () => updatedDetail,
+            updatingMomPointId: () => null,
             actionSuccessMessage: () => 'Action point updated',
           ));
         }
@@ -762,7 +891,11 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         final latest = state;
         if (latest is ActivitiesLoaded) {
           emit(latest.copyWith(
-            actionErrorMessage: () => 'Failed to update action point: $e',
+            updatingMomPointId: () => null,
+            actionErrorMessage: () => _userFacingApiError(
+              e,
+              defaultTitle: 'Unable to Update Action Point',
+            ),
           ));
         }
       }

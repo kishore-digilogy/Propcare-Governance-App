@@ -139,10 +139,10 @@ void main() {
       expect(uri.toString(), contains('status=LIVE'));
     });
 
-    testWidgets('ReportViewerPage supports toggling between Table and Card views', (tester) async {
-      const sampleCsv = '''Site code,Site name,Client,City,Status
-BPT_0001,BPT,BPT Client,Chennai,LIVE
-DIGIDE_0001,Digi-demo2,Digi Client,Bangalore,INACTIVE''';
+    testWidgets('ReportViewerPage defaults to chart+cards and can toggle Table', (tester) async {
+      const sampleCsv = '''Site code,Site name,Client,City,Status,Zone
+BPT_0001,BPT,BPT Client,Chennai,LIVE,TamilNadu
+DIGIDE_0001,Digi-demo2,Digi Client,Bangalore,INACTIVE,Karnataka''';
 
       await tester.pumpWidget(
         const MaterialApp(
@@ -155,29 +155,28 @@ DIGIDE_0001,Digi-demo2,Digi Client,Bangalore,INACTIVE''';
 
       await tester.pumpAndSettle();
 
-      // Verify Table View by default
-      expect(find.text('Site Report'), findsOneWidget);
+      // Chart + compact cards is default (no AppBar title row)
       expect(find.text('2 records in scope'), findsOneWidget);
-      expect(find.text('5 columns'), findsOneWidget);
+      expect(find.text('By Status'), findsOneWidget);
+      expect(find.text('Zone'), findsOneWidget);
+      expect(find.text('Cards'), findsOneWidget);
       expect(find.text('Table'), findsOneWidget);
-      expect(find.text('Card'), findsOneWidget);
-      expect(find.byType(DataTable), findsOneWidget);
-      expect(find.text('BPT_0001'), findsOneWidget);
-
-      // Switch to Card View
-      await tester.tap(find.text('Card'));
-      await tester.pumpAndSettle();
-
-      // DataTable should no longer be present, cards should be visible
       expect(find.byType(DataTable), findsNothing);
       expect(find.text('BPT'), findsWidgets);
       expect(find.text('LIVE'), findsOneWidget);
 
-      // Switch back to Table View
+      // Switch to Table View
       await tester.tap(find.text('Table'));
       await tester.pumpAndSettle();
 
       expect(find.byType(DataTable), findsOneWidget);
+
+      // Switch back to Cards
+      await tester.tap(find.text('Cards'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DataTable), findsNothing);
+      expect(find.text('By Status'), findsOneWidget);
     });
 
     testWidgets('ReportCardItem hides View Report button when count is 0', (tester) async {

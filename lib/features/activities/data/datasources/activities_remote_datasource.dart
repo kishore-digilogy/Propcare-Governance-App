@@ -23,6 +23,8 @@ abstract class ActivitiesRemoteDataSource {
     String? dueFrom,
     String? dueTo,
     String? kind,
+    /// Web Overall Governance flag for Operations / Site Visits (`ops=1`).
+    bool ops = false,
   });
 
   Future<ActivitiesBySiteResponseModel> getActivitiesBySite({
@@ -175,6 +177,7 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     String? dueFrom,
     String? dueTo,
     String? kind,
+    bool ops = false,
   }) async {
     const path = '/activities';
     final queryParams = <String, dynamic>{
@@ -186,6 +189,9 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     }
     if (kind != null && kind.isNotEmpty) {
       queryParams['kind'] = kind;
+    }
+    if (ops) {
+      queryParams['ops'] = 1;
     }
 
     if (siteId != null && siteId.isNotEmpty && siteId != 'ALL') {
@@ -320,16 +326,26 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     LocationResult? geo,
   }) async {
     final path = '/activities/$activityId/complete';
-    final userNote = (note != null && note.trim().isNotEmpty) ? note.trim() : 'Completed via App';
+
+    // Match web complete body:
+    // Non-checklist: answers [], findings []
+    // Checklist (Cluster Lead): answers[{key,status,remarks}] + findings for ISSUE rows
+    // note: "Visit date: …\nClient met: Yes|No\n[Note: …]\nMOM required"
+    final userNote =
+        (note != null && note.trim().isNotEmpty) ? note.trim() : '';
+    final noteLines = <String>[
+      'Visit date: $visitDate',
+      'Client met: ${clientMet ? 'Yes' : 'No'}',
+      if (userNote.isNotEmpty) 'Note: $userNote',
+      'MOM required',
+    ];
 
     final payload = <String, dynamic>{
-      'answers': answers ?? <dynamic>[],
+      'answers': answers ?? const <dynamic>[],
       'visitDate': visitDate,
-      'note': userNote,
+      'note': noteLines.join('\n'),
+      'findings': findings ?? const <dynamic>[],
     };
-    if (findings != null && findings.isNotEmpty) {
-      payload['findings'] = findings;
-    }
 
     if (geo != null) {
       payload['geo'] = geo.toJson();
@@ -340,28 +356,26 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = response.data;
+        // Server returns { activity, next } — only parse `activity`.
         if (data is Map && data['activity'] is Map) {
-          return ActivityItemDetailModel.fromJson(Map<String, dynamic>.from(data['activity'] as Map));
-        } else if (data is Map) {
-          return ActivityItemDetailModel.fromJson(Map<String, dynamic>.from(data));
+          return ActivityItemDetailModel.fromJson(
+            Map<String, dynamic>.from(data['activity'] as Map),
+          );
+        }
+        if (data is Map && data['id'] != null) {
+          return ActivityItemDetailModel.fromJson(
+            Map<String, dynamic>.from(data),
+          );
         }
         throw Exception('Invalid response format for activity complete');
       } else {
-        throw Exception('Failed to complete activity (HTTP ${response.statusCode})');
+        throw Exception(
+          'Failed to complete activity (HTTP ${response.statusCode})',
+        );
       }
-    } on DioException catch (e) {
-      dynamic respData = e.response?.data;
-      if (respData is String && respData.trim().startsWith('{')) {
-        try {
-          respData = jsonDecode(respData);
-        } catch (_) {}
-      }
-      final msg = respData is Map && respData['error'] != null
-          ? respData['error'].toString()
-          : (respData is Map && respData['message'] != null
-              ? respData['message'].toString()
-              : (e.message ?? 'Failed to complete site visit'));
-      throw Exception('$msg\n(API: /api/activities/$activityId/complete)');
+    } on DioException {
+      // Preserve DioException so UI can show backend `error` / `message` (e.g. 422 geofence).
+      rethrow;
     }
   }
 
@@ -376,30 +390,32 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
       response = await _dio.post(primaryPath, data: payload);
     } on DioException catch (e) {
       final code = e.response?.statusCode;
+      // Some environments only expose PUT for MOM send.
       if (code == 404 || code == 405) {
         response = await _dio.put(primaryPath, data: payload);
       } else {
-        dynamic respData = e.response?.data;
-        if (respData is String && respData.trim().startsWith('{')) {
-          try {
-            respData = jsonDecode(respData);
-          } catch (_) {}
-        }
-        final msg = respData is Map && respData['error'] != null
-            ? respData['error'].toString()
-            : (respData is Map && respData['message'] != null
-                ? respData['message'].toString()
-                : (e.message ?? 'Failed to send email'));
-        throw Exception(msg);
+        // Preserve DioException so UI can show backend validation text/details.
+        rethrow;
       }
     }
 
     if (response.statusCode == 200 || response.statusCode == 201) {
-      final data = response.data;
+      dynamic data = response.data;
+      if (data is String && data.trim().startsWith('{')) {
+        try {
+          data = jsonDecode(data);
+        } catch (_) {}
+      }
+      // Web returns the activity object at the root (with mom.sentAt).
       if (data is Map && data['activity'] is Map) {
-        return ActivityItemDetailModel.fromJson(Map<String, dynamic>.from(data['activity'] as Map));
-      } else if (data is Map) {
-        return ActivityItemDetailModel.fromJson(Map<String, dynamic>.from(data));
+        return ActivityItemDetailModel.fromJson(
+          Map<String, dynamic>.from(data['activity'] as Map),
+        );
+      }
+      if (data is Map && data['id'] != null) {
+        return ActivityItemDetailModel.fromJson(
+          Map<String, dynamic>.from(data),
+        );
       }
       throw Exception('Invalid response format for sendMomEmail');
     } else {

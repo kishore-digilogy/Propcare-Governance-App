@@ -2,10 +2,19 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../../core/network/dio_client.dart';
 import '../models/attendance_site_model.dart';
 import '../models/site_activity_model.dart';
+
+String _prettyJson(Object? value) {
+  try {
+    return const JsonEncoder.withIndent('  ').convert(value);
+  } catch (_) {
+    return value.toString();
+  }
+}
 
 /// Thrown when check-in conflicts (HTTP 409) — caller should sync via GET /active.
 class AttendanceConflictException implements Exception {
@@ -425,42 +434,82 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
   String _errorMessage(dynamic respData, String fallback) {
     if (respData is Map) {
       _logRequestId(respData);
-      if (respData['error'] != null) return respData['error'].toString();
-      if (respData['message'] != null) return respData['message'].toString();
+      final parts = <String>[];
+      final top = respData['error'] ?? respData['message'];
+      if (top != null && top.toString().trim().isNotEmpty) {
+        parts.add(top.toString());
+      }
+
+      // Digilogy / Zod-style field errors
+      final details = respData['details'] ??
+          respData['errors'] ??
+          respData['issues'] ??
+          respData['fields'];
+      if (details is Map && details.isNotEmpty) {
+        details.forEach((k, v) {
+          if (v is List) {
+            parts.add('$k: ${v.join(', ')}');
+          } else {
+            parts.add('$k: $v');
+          }
+        });
+      } else if (details is List && details.isNotEmpty) {
+        for (final item in details) {
+          if (item is Map) {
+            final path = item['path'] ?? item['field'] ?? item['code'];
+            final msg = item['message'] ?? item['msg'] ?? item.toString();
+            parts.add(path != null ? '$path → $msg' : msg.toString());
+          } else {
+            parts.add(item.toString());
+          }
+        }
+      }
+
+      if (parts.isNotEmpty) return parts.join('\n');
     }
     return fallback;
   }
 
+  /// Postman-compatible geo object (no altitude/speed/heading extras).
   Map<String, dynamic> _geoPayload({
     required double latitude,
     required double longitude,
     required double accuracy,
     required String capturedAt,
     int? batteryPercent,
-    bool? batteryCharging,
     bool? mockLocation,
     String? locationPermission,
-    double? altitude,
-    double? speed,
-    double? heading,
+    bool gpsEnabled = true,
   }) {
     final at = capturedAt.trim().isNotEmpty
         ? capturedAt
         : DateTime.now().toUtc().toIso8601String();
+    // Match Postman check-in/out body exactly — extra fields often cause 422.
     return {
       'latitude': latitude,
       'longitude': longitude,
       'accuracy': accuracy,
       'capturedAt': at,
       if (batteryPercent != null) 'batteryPercent': batteryPercent,
-      if (batteryCharging != null) 'batteryCharging': batteryCharging,
-      if (mockLocation != null) 'mockLocation': mockLocation,
+      'gpsEnabled': gpsEnabled,
       if (locationPermission != null && locationPermission.isNotEmpty)
         'locationPermission': locationPermission,
-      if (altitude != null) 'altitude': altitude,
-      if (speed != null) 'speed': speed,
-      if (heading != null) 'heading': heading,
+      'mockLocation': mockLocation ?? false,
     };
+  }
+
+  static final RegExp _uuidRe = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  String? _sanitizeOdometerUploadId(String? id) {
+    final v = id?.trim();
+    if (v == null || v.isEmpty) return null;
+    if (!_uuidRe.hasMatch(v)) {
+      debugPrint('⚠️ Ignoring invalid odometerUploadId (not UUID): $v');
+      return null;
+    }
+    return v;
   }
 
   List<LinkableVisit> _parseLinkableVisits(dynamic raw) {
@@ -629,29 +678,31 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     double? heading,
   }) async {
     const path = '/attendance/checkin';
+    final safeUploadId = _sanitizeOdometerUploadId(odometerUploadId);
     final payload = <String, dynamic>{
-      // Site is resolved by activityId / nearest LIVE site — do not invent siteId.
-      if (activityId != null && activityId.isNotEmpty) 'activityId': activityId,
-      'gpsEnabled': gpsEnabled,
-      if (device != null && device.isNotEmpty) 'device': device,
-      if (odometerUploadId != null && odometerUploadId.isNotEmpty)
-        'odometerUploadId': odometerUploadId,
-      if (odometerReading != null) 'odometerReading': odometerReading,
       'geo': _geoPayload(
         latitude: latitude,
         longitude: longitude,
         accuracy: accuracy,
         capturedAt: capturedAt,
         batteryPercent: batteryPercent,
-        batteryCharging: batteryCharging,
-        mockLocation: mockLocation,
-        locationPermission: locationPermission,
-        altitude: altitude,
-        speed: speed,
-        heading: heading,
+        mockLocation: mockLocation ?? false,
+        locationPermission: locationPermission ?? 'granted',
+        gpsEnabled: gpsEnabled,
       ),
+      'gpsEnabled': gpsEnabled,
+      if (odometerReading != null) 'odometerReading': odometerReading,
+      if (safeUploadId != null) 'odometerUploadId': safeUploadId,
+      // Site is resolved by activityId / nearest LIVE site — do not invent siteId.
+      if (activityId != null && activityId.isNotEmpty) 'activityId': activityId,
+      if (device != null && device.isNotEmpty) 'device': device,
     };
 
+    debugPrint('────────────────────────────────────────');
+    debugPrint('📤 CLOCK-IN API TRIGGERED');
+    debugPrint('URL  : ${_dio.options.baseUrl}$path');
+    debugPrint('BODY :\n${_prettyJson(payload)}');
+    debugPrint('────────────────────────────────────────');
     developer.log(
       '🌐 Duty Check-In → ${_dio.options.baseUrl}$path payload: $payload',
       name: 'Attendance',
@@ -669,6 +720,10 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         ),
       );
 
+      debugPrint('✅ CLOCK-IN RESPONSE');
+      debugPrint('Status: ${response.statusCode}');
+      debugPrint('Body  :\n${_prettyJson(response.data)}');
+      debugPrint('────────────────────────────────────────');
       _logRequestId(response.data);
 
       if (response.statusCode == 409) {
@@ -686,6 +741,11 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     } on AttendanceConflictException {
       rethrow;
     } on DioException catch (e) {
+      debugPrint('❌ CLOCK-IN FAILED');
+      debugPrint('Status: ${e.response?.statusCode}');
+      debugPrint('Body  :\n${_prettyJson(e.response?.data)}');
+      debugPrint('Error : ${e.message}');
+      debugPrint('────────────────────────────────────────');
       if (e.response?.statusCode == 409) {
         throw AttendanceConflictException(
           _errorMessage(e.response?.data, 'Already checked in'),
@@ -716,27 +776,31 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     double? heading,
   }) async {
     const path = '/attendance/checkout';
+    // Stage /checkout rejects odometer keys (422 Unrecognized key).
+    // Keep capture/upload on the client for now; do not send these fields.
+    // final safeUploadId = _sanitizeOdometerUploadId(odometerUploadId);
     final payload = <String, dynamic>{
-      'gpsEnabled': gpsEnabled,
-      if (device != null && device.isNotEmpty) 'device': device,
-      if (odometerUploadId != null && odometerUploadId.isNotEmpty)
-        'odometerUploadId': odometerUploadId,
-      if (odometerReading != null) 'odometerReading': odometerReading,
       'geo': _geoPayload(
         latitude: latitude,
         longitude: longitude,
         accuracy: accuracy,
         capturedAt: capturedAt,
         batteryPercent: batteryPercent,
-        batteryCharging: batteryCharging,
-        mockLocation: mockLocation,
-        locationPermission: locationPermission,
-        altitude: altitude,
-        speed: speed,
-        heading: heading,
+        mockLocation: mockLocation ?? false,
+        locationPermission: locationPermission ?? 'granted',
+        gpsEnabled: gpsEnabled,
       ),
+      'gpsEnabled': gpsEnabled,
+      // if (odometerReading != null) 'odometerReading': odometerReading,
+      // if (safeUploadId != null) 'odometerUploadId': safeUploadId,
+      if (device != null && device.isNotEmpty) 'device': device,
     };
 
+    debugPrint('────────────────────────────────────────');
+    debugPrint('📤 CLOCK-OUT API TRIGGERED');
+    debugPrint('URL  : ${_dio.options.baseUrl}$path');
+    debugPrint('BODY :\n${_prettyJson(payload)}');
+    debugPrint('────────────────────────────────────────');
     developer.log(
       '🌐 Duty Check-Out → ${_dio.options.baseUrl}$path payload: $payload',
       name: 'Attendance',
@@ -750,9 +814,18 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
           headers: const {'Content-Type': 'application/json'},
         ),
       );
+      debugPrint('✅ CLOCK-OUT RESPONSE');
+      debugPrint('Status: ${response.statusCode}');
+      debugPrint('Body  :\n${_prettyJson(response.data)}');
+      debugPrint('────────────────────────────────────────');
       _logRequestId(response.data);
       return _parseDutyResult(response.data, fallbackSiteId: siteId);
     } on DioException catch (e) {
+      debugPrint('❌ CLOCK-OUT FAILED');
+      debugPrint('Status: ${e.response?.statusCode}');
+      debugPrint('Body  :\n${_prettyJson(e.response?.data)}');
+      debugPrint('Error : ${e.message}');
+      debugPrint('────────────────────────────────────────');
       throw Exception(
         _errorMessage(e.response?.data, e.message ?? 'Failed to check out'),
       );
@@ -779,7 +852,9 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         accuracy: accuracy,
         capturedAt: capturedAt,
         batteryPercent: batteryPercent,
-        batteryCharging: batteryCharging,
+        gpsEnabled: gpsEnabled,
+        locationPermission: 'granted',
+        mockLocation: false,
       ),
     };
 

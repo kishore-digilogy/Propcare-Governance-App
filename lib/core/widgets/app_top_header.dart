@@ -8,11 +8,19 @@ import '../constants/app_assets.dart';
 import '../router/app_router.dart';
 import '../storage/hive_storage.dart';
 import '../theme/app_theme.dart';
+import '../../features/notifications/data/datasources/notifications_remote_datasource.dart';
 import '../../features/notifications/presentation/pages/notifications_page.dart';
 
 const _kBlue = Color(0xFF1A73E8);
 const _kSlate = Color(0xFF64748B);
 const _kBorder = Color(0xFFE8EDF2);
+
+/// Formats unread count for the bell badge: real count up to 10, or `9+` above that.
+String formatNotificationBadgeCount(int count) {
+  if (count <= 0) return '';
+  if (count > 10) return '9+';
+  return '$count';
+}
 
 /// Clean, unified top header with left-aligned PropCare logo,
 /// notification bell badge, and user profile pill with dropdown menu.
@@ -48,50 +56,96 @@ class AppTopHeader extends StatelessWidget {
             fit: BoxFit.contain,
           ),
           const Spacer(),
-          // Bell with badge
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              IconButton(
-                icon: const Icon(
-                  Icons.notifications_none_rounded,
-                  color: _kSlate,
-                  size: 24,
-                ),
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const NotificationsPage(),
-                    ),
-                  );
-                },
-              ),
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFEF4444),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Text(
-                    '3',
-                    style: GoogleFonts.outfit(
-                      color: Colors.white,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          const NotificationBellButton(),
           const SizedBox(width: 6),
           // Profile Pill with Popup Menu
           _ProfileDropdownPill(initials: initials),
         ],
       ),
+    );
+  }
+}
+
+/// Notification bell that loads the real unread count (shows `9+` when > 10).
+class NotificationBellButton extends StatefulWidget {
+  const NotificationBellButton({super.key});
+
+  @override
+  State<NotificationBellButton> createState() => _NotificationBellButtonState();
+}
+
+class _NotificationBellButtonState extends State<NotificationBellButton> {
+  int _unreadCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUnreadCount();
+  }
+
+  Future<void> _loadUnreadCount() async {
+    try {
+      final res = await NotificationsRemoteDataSourceImpl().getNotifications(
+        limit: 1,
+        offset: 0,
+      );
+      if (!mounted) return;
+      setState(() => _unreadCount = res.unread);
+    } catch (_) {
+      // Keep last known count on failure.
+    }
+  }
+
+  Future<void> _openNotifications() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const NotificationsPage()),
+    );
+    if (mounted) await _loadUnreadCount();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = formatNotificationBadgeCount(_unreadCount);
+
+    return Stack(
+      alignment: Alignment.center,
+      clipBehavior: Clip.none,
+      children: [
+        IconButton(
+          icon: const Icon(
+            Icons.notifications_none_rounded,
+            color: _kSlate,
+            size: 24,
+          ),
+          onPressed: _openNotifications,
+        ),
+        if (label.isNotEmpty)
+          Positioned(
+            top: 8,
+            right: label.length > 1 ? 6 : 8,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+              padding: EdgeInsets.symmetric(
+                horizontal: label.length > 1 ? 4 : 0,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                label,
+                style: GoogleFonts.outfit(
+                  color: Colors.white,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  height: 1,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

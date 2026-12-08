@@ -74,10 +74,14 @@ class _ActivityExecutionPageState extends State<ActivityExecutionPage> {
                     behavior: SnackBarBehavior.floating,
                   ),
                 );
-              } else if (state.actionErrorMessage != null && state.selectedActivityDetail != null) {
+              } else if (state.actionErrorMessage != null &&
+                  state.selectedActivityDetail != null) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text(state.actionErrorMessage!),
+                    content: Text(
+                      state.actionErrorMessage!,
+                      style: const TextStyle(color: Colors.white),
+                    ),
                     backgroundColor: const Color(0xFFDC2626),
                     behavior: SnackBarBehavior.floating,
                   ),
@@ -106,6 +110,7 @@ class _ActivityExecutionPageState extends State<ActivityExecutionPage> {
                       activityDetail: state.selectedActivityDetail!,
                       isSubmittingVisit: state.isSubmittingVisit,
                       isSendingMom: state.isSendingMom,
+                      updatingMomPointId: state.updatingMomPointId,
                       bloc: _bloc,
                       onBack: () => Navigator.of(context).pop(_hasModified),
                     ),

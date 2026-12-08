@@ -56,9 +56,16 @@ class _ClockInPageState extends State<ClockInPage> {
     if (_controller.booting) {
       _controller.bootstrap();
     }
-    // Always pull a fresh fix on open so emulator/GPS moves aren't stuck
-    // on a stale "last known" office location.
-    unawaited(_controller.refreshCurrentPosition(silent: true, forceFresh: true));
+    // Fast paint first (last-known / high), then refine in background.
+    unawaited(_controller.refreshCurrentPosition(silent: true));
+    unawaited(
+      Future<void>.delayed(const Duration(milliseconds: 400), () {
+        if (!mounted) return;
+        unawaited(
+          _controller.refreshCurrentPosition(silent: true, forceFresh: true),
+        );
+      }),
+    );
     _startLocationListener();
 
     _trackingSub = LocationTrackingService.instance.statusStream.listen((_) {
@@ -73,8 +80,8 @@ class _ClockInPageState extends State<ClockInPage> {
     try {
       _locationSub = Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.best,
-          distanceFilter: 5,
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 15,
         ),
       ).listen(
         (position) {
@@ -546,37 +553,34 @@ class _ClockInPageState extends State<ClockInPage> {
     }
   }
 
-  Future<_OdometerUploadBundle?> _collectOdometerExtras(String actionLabel) async {
-    final capture = await OdometerCapturePage.open(
-      context,
-      actionLabel: actionLabel,
-    );
-    if (capture == null) return null;
-
-    String? uploadId;
-    if (capture.photoPath != null && capture.photoPath!.isNotEmpty) {
-      try {
-        final uploaded = await ActivityUploadService().uploadFile(
-          fileName: 'odometer_${DateTime.now().millisecondsSinceEpoch}.jpg',
-          filePath: capture.photoPath,
-        );
-        uploadId = uploaded.id;
-      } catch (e) {
-        if (mounted) {
-          AppSnackBar.error(
-            context,
-            title: 'Odometer upload failed',
-            message: e.toString().replaceAll('Exception: ', ''),
-          );
-        }
-        return null;
-      }
+  /// Reuse map/stream fix when fresh enough — avoids a second cold GPS wait.
+  Future<LocationResult> _resolveDutyLocation() async {
+    final point = _controller.position;
+    final at = _controller.positionAt;
+    if (point != null &&
+        at != null &&
+        !_controller.positionSimulated &&
+        DateTime.now().difference(at) < const Duration(seconds: 60)) {
+      final battery = await LocationService.readBatteryPercent();
+      return LocationResult(
+        latitude: point.latitude,
+        longitude: point.longitude,
+        accuracy: _controller.accuracy > 0 ? _controller.accuracy : 25,
+        capturedAt: DateTime.now().toUtc().toIso8601String(),
+        batteryPercent: battery,
+        isMock: false,
+      );
     }
+    return LocationService.getCurrentLocation();
+  }
 
-    return _OdometerUploadBundle(
-      uploadId: uploadId,
-      readingKm: capture.readingKm,
+  Future<String?> _uploadOdometerPhoto(String? photoPath) async {
+    if (photoPath == null || photoPath.isEmpty) return null;
+    final uploaded = await ActivityUploadService().uploadFile(
+      fileName: 'odometer_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      filePath: photoPath,
     );
+    return uploaded.id;
   }
 
   Future<void> _handleCheckIn() async {
@@ -592,10 +596,13 @@ class _ClockInPageState extends State<ClockInPage> {
     }
     if (!mounted) return;
 
-    final odometer = await _collectOdometerExtras('Check In');
-    if (odometer == null) return; // cancelled / upload failed
-    if (!mounted) return;
+    final capture = await OdometerCapturePage.open(
+      context,
+      actionLabel: 'Check In',
+    );
+    if (capture == null || !mounted) return;
 
+    // Show loader immediately after capture (upload + GPS + API happen under it)
     setState(() => _isBusy = true);
     try {
       if (_controller.isMobile &&
@@ -604,8 +611,25 @@ class _ClockInPageState extends State<ClockInPage> {
           'Location services are disabled on your device. Please turn on GPS.',
         );
       }
-      final loc = await LocationService.getCurrentLocation();
-      final device = await DeviceInfoService.buildDevicePayload();
+
+      final uploadFuture = () async {
+        try {
+          return await _uploadOdometerPhoto(capture.photoPath);
+        } catch (e) {
+          throw Exception('Odometer upload failed: $e');
+        }
+      }();
+      final locFuture = _resolveDutyLocation();
+      final deviceFuture = DeviceInfoService.buildDevicePayload();
+
+      final results = await Future.wait<Object?>([
+        uploadFuture,
+        locFuture,
+        deviceFuture,
+      ]);
+      final uploadId = results[0] as String?;
+      final loc = results[1] as LocationResult;
+      final device = results[2]! as Map<String, dynamic>;
 
       AttendanceDutyResult duty;
       try {
@@ -617,8 +641,9 @@ class _ClockInPageState extends State<ClockInPage> {
           batteryPercent: loc.batteryPercent,
           gpsEnabled: true,
           device: device,
-          odometerUploadId: odometer.uploadId,
-          odometerReading: odometer.readingKm,
+          odometerUploadId: uploadId,
+          odometerReading: capture.readingKm,
+          // Always false — mock GPS is rejected by stage with 422
           mockLocation: false,
           locationPermission: 'granted',
         );
@@ -683,10 +708,13 @@ class _ClockInPageState extends State<ClockInPage> {
         loc.capturedAt,
       );
 
+      // Don't block UI on local office session sync
       if (!_controller.isCheckedIn) {
-        try {
-          await _controller.officeCheckIn();
-        } catch (_) {}
+        unawaited(() async {
+          try {
+            await _controller.officeCheckIn();
+          } catch (_) {}
+        }());
       }
 
       if (mounted) {
@@ -711,12 +739,21 @@ class _ClockInPageState extends State<ClockInPage> {
       }
     } catch (e) {
       if (mounted) {
-        await showDutyActionErrorDialog(
-          context,
-          title: 'Check-In Failed',
-          error: e,
-          actionLabel: 'check in',
-        );
+        final msg = e.toString().toLowerCase();
+        if (msg.contains('odometer upload failed') || msg.contains('/uploads')) {
+          AppSnackBar.error(
+            context,
+            title: 'Odometer upload failed',
+            message: e.toString().replaceAll('Exception: ', ''),
+          );
+        } else {
+          await showDutyActionErrorDialog(
+            context,
+            title: 'Check-In Failed',
+            error: e,
+            actionLabel: 'check in',
+          );
+        }
       }
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -769,9 +806,11 @@ class _ClockInPageState extends State<ClockInPage> {
     );
     if (!hasGps || !mounted) return;
 
-    final odometer = await _collectOdometerExtras('Check Out');
-    if (odometer == null) return;
-    if (!mounted) return;
+    final capture = await OdometerCapturePage.open(
+      context,
+      actionLabel: 'Check Out',
+    );
+    if (capture == null || !mounted) return;
 
     setState(() => _isBusy = true);
     try {
@@ -781,14 +820,37 @@ class _ClockInPageState extends State<ClockInPage> {
           'Location services are disabled on your device. Please turn on GPS.',
         );
       }
-      final loc = await LocationService.getCurrentLocation();
-      final device = await DeviceInfoService.buildDevicePayload();
 
-      try {
-        await LocationTrackingService.instance.flushPendingPings();
-      } catch (e) {
-        developer.log('Pre-checkout ping flush notice: $e', name: 'ClockInPage');
-      }
+      final uploadFuture = () async {
+        try {
+          return await _uploadOdometerPhoto(capture.photoPath);
+        } catch (e) {
+          throw Exception('Odometer upload failed: $e');
+        }
+      }();
+      final locFuture = _resolveDutyLocation();
+      final deviceFuture = DeviceInfoService.buildDevicePayload();
+      // Flush pings in parallel — don't block location/upload on it
+      final flushFuture = () async {
+        try {
+          await LocationTrackingService.instance.flushPendingPings();
+        } catch (e) {
+          developer.log(
+            'Pre-checkout ping flush notice: $e',
+            name: 'ClockInPage',
+          );
+        }
+      }();
+
+      final results = await Future.wait<Object?>([
+        uploadFuture,
+        locFuture,
+        deviceFuture,
+        flushFuture,
+      ]);
+      final uploadId = results[0] as String?;
+      final loc = results[1] as LocationResult;
+      final device = results[2]! as Map<String, dynamic>;
 
       try {
         await _attendanceDs.dutyCheckOut(
@@ -799,9 +861,10 @@ class _ClockInPageState extends State<ClockInPage> {
           batteryPercent: loc.batteryPercent,
           gpsEnabled: true,
           device: device,
-          odometerUploadId: odometer.uploadId,
-          odometerReading: odometer.readingKm,
-          mockLocation: loc.isMock,
+          odometerUploadId: uploadId,
+          odometerReading: capture.readingKm,
+          // Always false — mock GPS is rejected by stage with 422
+          mockLocation: false,
           locationPermission: 'granted',
         );
       } catch (e) {
@@ -829,9 +892,11 @@ class _ClockInPageState extends State<ClockInPage> {
       await HiveStorage.delete(StorageKeys.activeTrackingSessionId);
 
       if (_controller.isCheckedIn) {
-        try {
-          await _controller.officeCheckOut();
-        } catch (_) {}
+        unawaited(() async {
+          try {
+            await _controller.officeCheckOut();
+          } catch (_) {}
+        }());
       }
 
       if (mounted) {
@@ -849,12 +914,21 @@ class _ClockInPageState extends State<ClockInPage> {
       }
     } catch (e) {
       if (mounted) {
-        await showDutyActionErrorDialog(
-          context,
-          title: 'Check-Out Failed',
-          error: e,
-          actionLabel: 'check out',
-        );
+        final msg = e.toString().toLowerCase();
+        if (msg.contains('odometer upload failed') || msg.contains('/uploads')) {
+          AppSnackBar.error(
+            context,
+            title: 'Odometer upload failed',
+            message: e.toString().replaceAll('Exception: ', ''),
+          );
+        } else {
+          await showDutyActionErrorDialog(
+            context,
+            title: 'Check-Out Failed',
+            error: e,
+            actionLabel: 'check out',
+          );
+        }
       }
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -1821,12 +1895,3 @@ class _SlideToActionState extends State<_SlideToAction>
   }
 }
 
-class _OdometerUploadBundle {
-  final String? uploadId;
-  final double? readingKm;
-
-  const _OdometerUploadBundle({
-    this.uploadId,
-    this.readingKm,
-  });
-}

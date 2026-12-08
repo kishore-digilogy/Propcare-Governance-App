@@ -12,8 +12,8 @@ const _kSlate = Color(0xFF64748B);
 const _kBorder = Color(0xFFE2E8F0);
 
 /// Full in-app interactive Report Viewer screen.
-/// Renders report data from CSV directly inside the app with search,
-/// toggle between Table view and Card view, status styling, and copy tools.
+/// Chart-first layout: status breakdown + zone chips, then compact detail cards.
+/// Table view remains available as a secondary toggle.
 class ReportViewerPage extends StatefulWidget {
   final String title;
   final String csvContent;
@@ -38,13 +38,35 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
   final TextEditingController _searchController = TextEditingController();
   List<String> _headers = [];
   List<List<String>> _allRows = [];
-  List<List<String>> _filteredRows = [];
-  bool _isCardView = false;
+  List<List<String>> _searchRows = [];
+  bool _isCardView = true; // Chart + compact cards is default
   bool _isLoading = false;
   String? _errorMessage;
   String? _errorTitle;
   bool _accessDenied = false;
   String _activeCsvContent = '';
+
+  String? _selectedStatus;
+  String? _selectedZone;
+
+  // Column indexes (resolved after parse)
+  int _titleIdx = -1;
+  int _codeIdx = -1;
+  int _statusIdx = -1;
+  int _zoneIdx = -1;
+  int _clusterIdx = -1;
+  int _clientTypeIdx = -1;
+
+  static const _statusPalette = <Color>[
+    Color(0xFF2563EB),
+    Color(0xFF16A34A),
+    Color(0xFFD97706),
+    Color(0xFFDC2626),
+    Color(0xFF7C3AED),
+    Color(0xFF0D9488),
+    Color(0xFF64748B),
+    Color(0xFFDB2777),
+  ];
 
   @override
   void initState() {
@@ -52,11 +74,11 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
     _activeCsvContent = widget.csvContent;
     if (_activeCsvContent.isNotEmpty) {
       _parseCsv(_activeCsvContent);
-      _filteredRows = _allRows;
+      _searchRows = List.from(_allRows);
     } else if (widget.exportKind.isNotEmpty) {
       _loadReportData();
     }
-    _searchController.addListener(_filterRows);
+    _searchController.addListener(_onSearchChanged);
   }
 
   Future<void> _loadReportData() async {
@@ -76,7 +98,9 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
         setState(() {
           _activeCsvContent = csv;
           _parseCsv(csv);
-          _filteredRows = _allRows;
+          _searchRows = List.from(_allRows);
+          _selectedStatus = null;
+          _selectedZone = null;
           _isLoading = false;
         });
       }
@@ -90,7 +114,6 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
           _errorMessage = parsed.message;
           _isLoading = false;
         });
-        // 403 is permission, not a failure toast.
         if (!denied) {
           AppSnackBar.showError(
             context,
@@ -118,11 +141,65 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
     if (lines.isEmpty) {
       _headers = [];
       _allRows = [];
+      _resolveColumns();
       return;
     }
 
     _headers = _parseCsvLine(lines.first);
     _allRows = lines.skip(1).map(_parseCsvLine).toList();
+    _resolveColumns();
+  }
+
+  void _resolveColumns() {
+    _titleIdx = _indexWhereHeader(
+      (l) => l == 'site name' || l == 'name' || l == 'title' || l == 'activity',
+    );
+    if (_titleIdx == -1 && _headers.length > 1) {
+      _titleIdx = 1;
+    } else if (_titleIdx == -1) {
+      _titleIdx = 0;
+    }
+
+    _codeIdx = _indexWhereHeader(
+      (l) =>
+          l == 'site code' ||
+          l == 'code' ||
+          l == 'id' ||
+          l == 's.no' ||
+          l == 'sno',
+    );
+
+    _statusIdx = _indexWhereHeader(
+      (l) =>
+          l == 'status' ||
+          l == 'state' ||
+          l == 'site status' ||
+          l.contains('status'),
+    );
+
+    _zoneIdx = _indexWhereHeader(
+      (l) => l == 'zone' || l == 'zone name' || l.contains('zone'),
+    );
+
+    _clusterIdx = _indexWhereHeader(
+      (l) => l == 'cluster' || l == 'cluster name' || l.contains('cluster'),
+    );
+
+    _clientTypeIdx = _indexWhereHeader(
+      (l) =>
+          l == 'client type' ||
+          l == 'client' ||
+          l == 'classification' ||
+          l.contains('client type'),
+    );
+  }
+
+  int _indexWhereHeader(bool Function(String normalized) test) {
+    for (var i = 0; i < _headers.length; i++) {
+      final l = _headers[i].toLowerCase().trim();
+      if (test(l)) return i;
+    }
+    return -1;
   }
 
   List<String> _parseCsvLine(String line) {
@@ -153,90 +230,101 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
     return v;
   }
 
-  void _filterRows() {
+  void _onSearchChanged() {
     final query = _searchController.text.trim().toLowerCase();
-    if (query.isEmpty) {
-      setState(() => _filteredRows = _allRows);
-      return;
-    }
-
     setState(() {
-      _filteredRows = _allRows.where((row) {
-        return row.any((cell) => cell.toLowerCase().contains(query));
-      }).toList();
+      if (query.isEmpty) {
+        _searchRows = List.from(_allRows);
+      } else {
+        _searchRows = _allRows.where((row) {
+          return row.any((cell) => cell.toLowerCase().contains(query));
+        }).toList();
+      }
+      // Clear facet filters that no longer match search results
+      if (_selectedStatus != null) {
+        final stillPresent = _searchRows.any(
+          (r) => _cellAt(r, _statusIdx).toLowerCase() ==
+              _selectedStatus!.toLowerCase(),
+        );
+        if (!stillPresent) _selectedStatus = null;
+      }
+      if (_selectedZone != null) {
+        final stillPresent = _searchRows.any(
+          (r) =>
+              _cellAt(r, _zoneIdx).toLowerCase() ==
+              _selectedZone!.toLowerCase(),
+        );
+        if (!stillPresent) _selectedZone = null;
+      }
     });
+  }
+
+  String _cellAt(List<String> row, int idx) {
+    if (idx < 0 || idx >= row.length) return '';
+    return row[idx].trim();
+  }
+
+  /// Rows after search + status + zone filters (what cards/table show).
+  List<List<String>> get _displayRows {
+    var rows = _searchRows;
+    if (_selectedStatus != null && _statusIdx >= 0) {
+      final target = _selectedStatus!.toLowerCase();
+      rows = rows
+          .where((r) => _cellAt(r, _statusIdx).toLowerCase() == target)
+          .toList();
+    }
+    if (_selectedZone != null && _zoneIdx >= 0) {
+      final target = _selectedZone!.toLowerCase();
+      rows = rows
+          .where((r) => _cellAt(r, _zoneIdx).toLowerCase() == target)
+          .toList();
+    }
+    return rows;
+  }
+
+  /// Status counts from search-filtered rows (zone filter does not shrink chart).
+  Map<String, int> get _statusCounts {
+    final counts = <String, int>{};
+    if (_statusIdx < 0) return counts;
+    for (final row in _searchRows) {
+      final status = _cellAt(row, _statusIdx);
+      if (status.isEmpty) continue;
+      counts[status] = (counts[status] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  List<String> get _zoneOptions {
+    if (_zoneIdx < 0) return const [];
+    final zones = <String>{};
+    for (final row in _searchRows) {
+      final z = _cellAt(row, _zoneIdx);
+      if (z.isNotEmpty) zones.add(z);
+    }
+    final list = zones.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return list;
+  }
+
+  void _copyCsv(BuildContext context) {
+    Clipboard.setData(ClipboardData(text: _activeCsvContent));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Report data copied to clipboard!',
+          style: GoogleFonts.outfit(),
+        ),
+        backgroundColor: _kBlue,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    // No AppBar title row — chips / shell already name the report.
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: (widget.showBackButton ??
-                (Navigator.of(context).canPop() || widget.onBack != null))
-            ? IconButton(
-                icon: const Icon(
-                  Icons.arrow_back_rounded,
-                  color: AppColors.secondary,
-                ),
-                onPressed: () {
-                  if (widget.onBack != null) {
-                    widget.onBack!();
-                  } else if (Navigator.of(context).canPop()) {
-                    Navigator.of(context).pop();
-                  }
-                },
-              )
-            : null,
-        title: Text(
-          widget.title,
-          style: GoogleFonts.outfit(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: AppColors.secondary,
-          ),
-        ),
-        actions: [
-          // View Mode Toggle Button
-          IconButton(
-            tooltip: _isCardView ? 'Switch to Table view' : 'Switch to Card view',
-            icon: Icon(
-              _isCardView ? Icons.table_chart_outlined : Icons.view_agenda_outlined,
-              color: _kBlue,
-              size: 20,
-            ),
-            onPressed: () {
-              setState(() => _isCardView = !_isCardView);
-            },
-          ),
-          IconButton(
-            tooltip: 'Copy data as CSV',
-            icon: const Icon(Icons.copy_rounded, color: _kBlue, size: 20),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: _activeCsvContent));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    'Report data copied to clipboard!',
-                    style: GoogleFonts.outfit(),
-                  ),
-                  backgroundColor: _kBlue,
-                  behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 2),
-                ),
-              );
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: _kBorder, height: 1),
-        ),
-      ),
       body: SafeArea(
         child: _isLoading
             ? Center(
@@ -325,237 +413,310 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
                     ),
                   )
                 : Column(
-          children: [
-            // ── Search & Metrics Bar ──
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: Column(
-                children: [
-                  // Search Bar
-                  Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: TextField(
-                      controller: _searchController,
-                      style: GoogleFonts.outfit(fontSize: 13, color: AppColors.secondary),
-                      decoration: InputDecoration(
-                        hintText: 'Search records...',
-                        hintStyle: GoogleFonts.outfit(fontSize: 13, color: const Color(0xFF94A3B8)),
-                        prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF94A3B8), size: 20),
-                        suffixIcon: _searchController.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear_rounded, size: 18, color: _kSlate),
-                                onPressed: () {
-                                  _searchController.clear();
-                                },
-                              )
-                            : null,
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Record Count & Status Strip
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        _searchController.text.isNotEmpty
-                            ? 'Showing ${_filteredRows.length} of ${_allRows.length} records'
-                            : '${_allRows.length} records in scope',
-                        style: GoogleFonts.outfit(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: _kSlate,
-                        ),
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEFF6FF),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: const Color(0xFFDBEAFE)),
-                            ),
-                            child: Text(
-                              '${_headers.length} columns',
-                              style: GoogleFonts.outfit(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: _kBlue,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          // View Switcher (Table / Card)
-                          _buildViewToggle(),
-                        ],
+                      _buildSearchAndMetaBar(),
+                      const Divider(height: 1, color: _kBorder),
+                      Expanded(
+                        child: _headers.isEmpty
+                            ? Center(
+                                child: Text(
+                                  'No data returned for this report.',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 14,
+                                    color: _kSlate,
+                                  ),
+                                ),
+                              )
+                            : _displayRows.isEmpty
+                                ? Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.search_off_rounded,
+                                          size: 40,
+                                          color: _kSlate,
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          'No matching rows found',
+                                          style: GoogleFonts.outfit(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.secondary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Try clearing search or filters',
+                                          style: GoogleFonts.outfit(
+                                            fontSize: 12,
+                                            color: _kSlate,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : _isCardView
+                                    ? _buildChartAndCards()
+                                    : _buildTableView(),
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: _kBorder),
-
-            // ── View Area (Card View or Table View) ──
-            Expanded(
-              child: _headers.isEmpty
-                  ? Center(
-                      child: Text(
-                        'No data returned for this report.',
-                        style: GoogleFonts.outfit(fontSize: 14, color: _kSlate),
-                      ),
-                    )
-                  : _filteredRows.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.search_off_rounded, size: 40, color: _kSlate),
-                              const SizedBox(height: 8),
-                              Text(
-                                'No matching rows found',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.secondary,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Try clearing or changing your search term',
-                                style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
-                              ),
-                            ],
-                          ),
-                        )
-                      : _isCardView
-                          ? _buildCardView()
-                          : _buildTableView(),
-            ),
-          ],
-        ),
       ),
     );
   }
 
-  Widget _buildViewToggle() {
+  Widget _buildSearchAndMetaBar() {
+    final displayCount = _displayRows.length;
+    final searchCount = _searchRows.length;
+
     return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.all(2),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
         children: [
-          // Table Button
-          InkWell(
-            onTap: () {
-              if (_isCardView) {
-                setState(() => _isCardView = false);
-              }
-            },
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: !_isCardView ? Colors.white : Colors.transparent,
-                borderRadius: BorderRadius.circular(6),
-                boxShadow: !_isCardView
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.06),
-                          blurRadius: 3,
-                          offset: const Offset(0, 1),
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: TextField(
+              controller: _searchController,
+              style: GoogleFonts.outfit(fontSize: 13, color: AppColors.secondary),
+              decoration: InputDecoration(
+                hintText: 'Search records...',
+                hintStyle: GoogleFonts.outfit(
+                  fontSize: 13,
+                  color: const Color(0xFF94A3B8),
+                ),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  color: Color(0xFF94A3B8),
+                  size: 20,
+                ),
+                suffixIcon: _searchController.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(
+                          Icons.clear_rounded,
+                          size: 18,
+                          color: _kSlate,
                         ),
-                      ]
+                        onPressed: () => _searchController.clear(),
+                      )
                     : null,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.table_chart_outlined,
-                    size: 13,
-                    color: !_isCardView ? _kBlue : _kSlate,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Table',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11,
-                      fontWeight: !_isCardView ? FontWeight.w700 : FontWeight.w500,
-                      color: !_isCardView ? _kBlue : _kSlate,
-                    ),
-                  ),
-                ],
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
               ),
             ),
           ),
-          const SizedBox(width: 2),
-
-          // Card Button
-          InkWell(
-            onTap: () {
-              if (!_isCardView) {
-                setState(() => _isCardView = true);
-              }
-            },
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: _isCardView ? Colors.white : Colors.transparent,
-                borderRadius: BorderRadius.circular(6),
-                boxShadow: _isCardView
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.06),
-                          blurRadius: 3,
-                          offset: const Offset(0, 1),
-                        ),
-                      ]
-                    : null,
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Text(
+                  _searchController.text.isNotEmpty ||
+                          _selectedStatus != null ||
+                          _selectedZone != null
+                      ? 'Showing $displayCount of ${_allRows.length} records'
+                      : '$searchCount records in scope',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: _kSlate,
+                  ),
+                ),
               ),
-              child: Row(
+              Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.view_agenda_outlined,
-                    size: 13,
-                    color: _isCardView ? _kBlue : _kSlate,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Card',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11,
-                      fontWeight: _isCardView ? FontWeight.w700 : FontWeight.w500,
-                      color: _isCardView ? _kBlue : _kSlate,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
                     ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFFDBEAFE)),
+                    ),
+                    child: Text(
+                      '${_headers.length} columns',
+                      style: GoogleFonts.outfit(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: _kBlue,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _buildViewToggle(),
+                  IconButton(
+                    tooltip: 'Copy data as CSV',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    icon: const Icon(
+                      Icons.copy_rounded,
+                      color: _kBlue,
+                      size: 18,
+                    ),
+                    onPressed: () => _copyCsv(context),
                   ),
                 ],
               ),
-            ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildTableView() {
+  Widget _buildViewToggle() {
     return Container(
-      margin: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _toggleBtn(
+            label: 'Cards',
+            selected: _isCardView,
+            onTap: () {
+              if (!_isCardView) setState(() => _isCardView = true);
+            },
+          ),
+          _toggleBtn(
+            label: 'Table',
+            selected: !_isCardView,
+            onTap: () {
+              if (_isCardView) setState(() => _isCardView = false);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _toggleBtn({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : null,
+        ),
+        child: Text(
+          label,
+          style: GoogleFonts.outfit(
+            fontSize: 11,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? _kBlue : _kSlate,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChartAndCards() {
+    final statusCounts = _statusCounts;
+    final zones = _zoneOptions;
+    final rows = _displayRows;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+      children: [
+        if (statusCounts.isNotEmpty) ...[
+          _StatusBreakdownChart(
+            counts: statusCounts,
+            selectedStatus: _selectedStatus,
+            colors: _statusPalette,
+            onSelect: (status) {
+              setState(() {
+                _selectedStatus =
+                    _selectedStatus == status ? null : status;
+              });
+            },
+          ),
+          const SizedBox(height: 12),
+        ] else ...[
+          _RecordsSummaryStrip(count: _searchRows.length),
+          const SizedBox(height: 12),
+        ],
+        if (zones.isNotEmpty) ...[
+          _ZoneFilterChips(
+            zones: zones,
+            selectedZone: _selectedZone,
+            onSelect: (zone) {
+              setState(() {
+                _selectedZone = zone;
+              });
+            },
+          ),
+          const SizedBox(height: 14),
+        ],
+        ...List.generate(rows.length, (index) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _buildCompactCard(rows[index], index),
+          );
+        }),
+      ],
+    );
+  }
+
+  Widget _buildCompactCard(List<String> row, int index) {
+    final titleText = _titleIdx >= 0 && _cellAt(row, _titleIdx).isNotEmpty
+        ? _cellAt(row, _titleIdx)
+        : 'Record #${index + 1}';
+    final codeText = _cellAt(row, _codeIdx);
+    final statusText = _cellAt(row, _statusIdx);
+    final zone = _cellAt(row, _zoneIdx);
+    final cluster = _cellAt(row, _clusterIdx);
+    final clientType = _cellAt(row, _clientTypeIdx);
+
+    final meta = <String>[
+      if (zone.isNotEmpty) zone,
+      if (cluster.isNotEmpty) cluster,
+      if (clientType.isNotEmpty) clientType,
+    ];
+
+    // Fallback: up to 3 secondary fields when known meta columns are missing
+    if (meta.isEmpty) {
+      for (var i = 0; i < _headers.length && meta.length < 3; i++) {
+        if (i == _titleIdx || i == _codeIdx || i == _statusIdx) continue;
+        final v = _cellAt(row, i);
+        if (v.isNotEmpty) meta.add(v);
+      }
+    }
+
+    return Container(
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
@@ -563,215 +724,134 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 8,
+            blurRadius: 6,
             offset: const Offset(0, 2),
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.vertical,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              headingRowHeight: 44,
-              dataRowMinHeight: 40,
-              dataRowMaxHeight: 52,
-              columnSpacing: 20,
-              horizontalMargin: 16,
-              headingRowColor: WidgetStateProperty.all(
-                const Color(0xFFF8FAFC),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      titleText,
+                      style: GoogleFonts.outfit(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF0F172A),
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (codeText.isNotEmpty && codeText != titleText) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        codeText,
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: _kSlate,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-              headingTextStyle: GoogleFonts.outfit(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF334155),
-              ),
-              dataTextStyle: GoogleFonts.outfit(
-                fontSize: 12,
-                color: const Color(0xFF0F172A),
-              ),
-              columns: _headers.map((h) {
-                return DataColumn(
-                  label: Text(h),
-                );
-              }).toList(),
-              rows: _filteredRows.asMap().entries.map((entry) {
-                final index = entry.key;
-                final row = entry.value;
-                final isEven = index % 2 == 0;
-
-                return DataRow(
-                  color: WidgetStateProperty.resolveWith((states) {
-                    if (states.contains(WidgetState.hovered)) {
-                      return const Color(0xFFEFF6FF);
-                    }
-                    return isEven ? Colors.white : const Color(0xFFFAFAFA);
-                  }),
-                  cells: List.generate(_headers.length, (colIdx) {
-                    final cellValue = colIdx < row.length ? row[colIdx] : '';
-                    return DataCell(
-                      _buildCellWidget(cellValue),
-                    );
-                  }),
-                );
-              }).toList(),
-            ),
+              if (statusText.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                _buildStatusBadge(statusText),
+              ],
+            ],
           ),
+          if (meta.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: meta
+                  .map(
+                    (m) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Text(
+                        m,
+                        style: GoogleFonts.outfit(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF475569),
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTableView() {
+    final rows = _displayRows;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+        child: DataTable(
+          headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
+          border: TableBorder.all(color: _kBorder, width: 0.8),
+          columns: _headers.map((h) {
+            return DataColumn(
+              label: Text(
+                h,
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+            );
+          }).toList(),
+          rows: List.generate(rows.length, (rowIdx) {
+            final row = rows[rowIdx];
+            return DataRow(
+              cells: List.generate(_headers.length, (colIdx) {
+                final value = colIdx < row.length ? row[colIdx] : '';
+                return DataCell(
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: _buildStatusBadge(value),
+                  ),
+                );
+              }),
+            );
+          }),
         ),
       ),
     );
   }
 
-  Widget _buildCardView() {
-    // Detect primary title column (e.g. 'Site name', 'Name', 'Title')
-    int titleIdx = _headers.indexWhere((h) {
-      final l = h.toLowerCase().trim();
-      return l == 'site name' || l == 'name' || l == 'title';
-    });
-    if (titleIdx == -1) {
-      titleIdx = _headers.length > 1 ? 1 : 0;
-    }
-
-    // Detect code/id column (e.g. 'Site code', 'Code', 'ID')
-    int codeIdx = _headers.indexWhere((h) {
-      final l = h.toLowerCase().trim();
-      return l == 'site code' || l == 'code' || l == 'id';
-    });
-
-    // Detect status column
-    int statusIdx = _headers.indexWhere((h) {
-      final l = h.toLowerCase().trim();
-      return l == 'status' || l == 'state';
-    });
-
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-      itemCount: _filteredRows.length,
-      itemBuilder: (context, index) {
-        final row = _filteredRows[index];
-
-        final titleText = titleIdx < row.length && row[titleIdx].trim().isNotEmpty
-            ? row[titleIdx].trim()
-            : 'Record #${index + 1}';
-
-        final codeText = (codeIdx != -1 && codeIdx < row.length)
-            ? row[codeIdx].trim()
-            : '';
-
-        final statusText = (statusIdx != -1 && statusIdx < row.length)
-            ? row[statusIdx].trim()
-            : '';
-
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: _kBorder),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.02),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Top Header Row: Title, Code & Status Badge
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            titleText,
-                            style: GoogleFonts.outfit(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF0F172A),
-                            ),
-                          ),
-                          if (codeText.isNotEmpty && codeText != titleText) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              codeText,
-                              style: GoogleFonts.outfit(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: _kSlate,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (statusText.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      _buildCellWidget(statusText),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 12),
-                const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                const SizedBox(height: 12),
-
-                // Attributes List
-                Column(
-                  children: List.generate(_headers.length, (colIdx) {
-                    // Skip title and status since already displayed in top header
-                    if (colIdx == titleIdx || colIdx == statusIdx || colIdx == codeIdx) {
-                      return const SizedBox.shrink();
-                    }
-
-                    final header = _headers[colIdx];
-                    final cellValue = colIdx < row.length ? row[colIdx].trim() : '';
-
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 7),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 110,
-                            child: Text(
-                              header,
-                              style: GoogleFonts.outfit(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF64748B),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _buildCellWidget(cellValue),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildCellWidget(String value) {
+  Widget _buildStatusBadge(String value) {
     final upper = value.toUpperCase();
 
-    // Render Status Badges for common statuses
-    if (upper == 'OPEN' || upper == 'PENDING' || upper == 'ACTIVE' || upper == 'LIVE') {
+    if (upper == 'OPEN' ||
+        upper == 'PENDING' ||
+        upper == 'ACTIVE' ||
+        upper == 'LIVE') {
       final isGreen = upper == 'LIVE' || upper == 'ACTIVE';
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -793,26 +873,41 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
       );
     }
 
-    if (upper == 'RESOLVED' || upper == 'CLOSED' || upper == 'COMPLETED') {
+    if (upper == 'RESOLVED' ||
+        upper == 'CLOSED' ||
+        upper == 'COMPLETED' ||
+        upper == 'INACTIVE') {
+      final isInactive = upper == 'INACTIVE';
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: const Color(0xFFDCFCE7),
+          color: isInactive
+              ? const Color(0xFFF1F5F9)
+              : const Color(0xFFDCFCE7),
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFBBF7D0)),
+          border: Border.all(
+            color: isInactive
+                ? const Color(0xFFE2E8F0)
+                : const Color(0xFFBBF7D0),
+          ),
         ),
         child: Text(
           value,
           style: GoogleFonts.outfit(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: const Color(0xFF16A34A),
+            color: isInactive
+                ? const Color(0xFF64748B)
+                : const Color(0xFF16A34A),
           ),
         ),
       );
     }
 
-    if (upper == 'HIGH' || upper == 'CRITICAL' || upper == 'OVERDUE') {
+    if (upper == 'HIGH' ||
+        upper == 'CRITICAL' ||
+        upper == 'OVERDUE' ||
+        upper == 'DUE') {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
@@ -838,6 +933,255 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
       style: GoogleFonts.outfit(
         fontSize: 12,
         color: const Color(0xFF1E293B),
+      ),
+    );
+  }
+}
+
+// ── Status breakdown chart (stacked horizontal bar + legend) ─────────────────
+
+class _StatusBreakdownChart extends StatelessWidget {
+  final Map<String, int> counts;
+  final String? selectedStatus;
+  final List<Color> colors;
+  final ValueChanged<String> onSelect;
+
+  const _StatusBreakdownChart({
+    required this.counts,
+    required this.selectedStatus,
+    required this.colors,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final total = entries.fold<int>(0, (s, e) => s + e.value);
+    if (total <= 0) return const SizedBox.shrink();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'By Status',
+                style: GoogleFonts.outfit(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '$total total',
+                style: GoogleFonts.outfit(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: _kSlate,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              height: 18,
+              child: Row(
+                children: [
+                  for (var i = 0; i < entries.length; i++)
+                    Flexible(
+                      flex: entries[i].value,
+                      child: GestureDetector(
+                        onTap: () => onSelect(entries[i].key),
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 160),
+                          opacity: selectedStatus == null ||
+                                  selectedStatus == entries[i].key
+                              ? 1
+                              : 0.35,
+                          child: Container(
+                            color: colors[i % colors.length],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var i = 0; i < entries.length; i++)
+                InkWell(
+                  onTap: () => onSelect(entries[i].key),
+                  borderRadius: BorderRadius.circular(20),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selectedStatus == entries[i].key
+                          ? colors[i % colors.length].withValues(alpha: 0.12)
+                          : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: selectedStatus == entries[i].key
+                            ? colors[i % colors.length]
+                            : _kBorder,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: colors[i % colors.length],
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${entries[i].key} · ${entries[i].value}',
+                          style: GoogleFonts.outfit(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF334155),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecordsSummaryStrip extends StatelessWidget {
+  final int count;
+  const _RecordsSummaryStrip({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Text(
+        '$count records',
+        style: GoogleFonts.outfit(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: const Color(0xFF0F172A),
+        ),
+      ),
+    );
+  }
+}
+
+class _ZoneFilterChips extends StatelessWidget {
+  final List<String> zones;
+  final String? selectedZone;
+  final ValueChanged<String?> onSelect;
+
+  const _ZoneFilterChips({
+    required this.zones,
+    required this.selectedZone,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Zone',
+          style: GoogleFonts.outfit(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: _kSlate,
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 36,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              _chip(
+                label: 'All',
+                selected: selectedZone == null,
+                onTap: () => onSelect(null),
+              ),
+              const SizedBox(width: 8),
+              for (final z in zones) ...[
+                _chip(
+                  label: z,
+                  selected: selectedZone == z,
+                  onTap: () => onSelect(selectedZone == z ? null : z),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _chip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? _kBlue : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: selected ? _kBlue : _kBorder),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.outfit(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : const Color(0xFF0F172A),
+            ),
+          ),
+        ),
       ),
     );
   }

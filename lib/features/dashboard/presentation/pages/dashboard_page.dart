@@ -13,6 +13,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/state_avatar.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
+import '../../../../core/widgets/app_top_header.dart';
 import '../../../activities/presentation/pages/activities_page.dart';
 import '../../../activities/presentation/pages/activity_execution_page.dart';
 import '../../../activities/presentation/pages/checklist_report_page.dart';
@@ -35,6 +36,7 @@ import 'placeholder_page_view.dart';
 import 'upcoming_activities_page.dart';
 import '../../../tracking/presentation/widgets/dashboard_tracking_header.dart';
 import '../../../notifications/presentation/pages/notifications_page.dart';
+import '../../../mom/presentation/pages/mom_page.dart';
 
 // ─── colour helpers ───────────────────────────────────────────────────────────
 const _kBlue = Color(0xFF1A73E8);
@@ -172,45 +174,7 @@ class _CustomHeader extends StatelessWidget {
             fit: BoxFit.contain,
           ),
           const Spacer(),
-          // Bell with red notification badge
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              IconButton(
-                icon: const Icon(
-                  Icons.notifications_none_rounded,
-                  color: _kSlate,
-                  size: 24,
-                ),
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const NotificationsPage(),
-                    ),
-                  );
-                },
-              ),
-              Positioned(
-                right: 8,
-                top: 8,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFEF4444),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Text(
-                    '3',
-                    style: GoogleFonts.outfit(
-                      color: Colors.white,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          const NotificationBellButton(),
           const SizedBox(width: 6),
           // Profile Pill with Popup Menu
           _ProfileDropdownPill(initials: initials),
@@ -968,7 +932,11 @@ class _BodyState extends State<_Body> {
 
                 // ── Governance Parameters Grid matching Web design
                 if (data.overview.governanceParams.isNotEmpty) ...[
-                  _WebGovernanceParamsGrid(params: data.overview.governanceParams),
+                  _WebGovernanceParamsGrid(
+                    params: data.overview.governanceParams,
+                    dueFrom: widget.selectedDueFrom,
+                    dueTo: widget.selectedDueTo,
+                  ),
                   const SizedBox(height: 14),
                 ],
 
@@ -5397,7 +5365,7 @@ class _WebSurveysCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Row( 
                 children: [
                   Container(
                     width: 34,
@@ -5525,7 +5493,14 @@ class _SurveyMetricColumn extends StatelessWidget {
 
 class _WebGovernanceParamsGrid extends StatelessWidget {
   final List<GovernanceParamModel> params;
-  const _WebGovernanceParamsGrid({required this.params});
+  final String? dueFrom;
+  final String? dueTo;
+
+  const _WebGovernanceParamsGrid({
+    required this.params,
+    this.dueFrom,
+    this.dueTo,
+  });
 
   static bool _isBottomParam(GovernanceParamModel p) {
     final key = p.key.toLowerCase();
@@ -5559,19 +5534,34 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
           return LayoutBuilder(
             builder: (context, gridConstraints) {
               const gap = 10.0;
+              final totalWidth = gridConstraints.maxWidth;
               final cardWidth =
-                  (gridConstraints.maxWidth - gap * (crossAxisCount - 1)) /
-                      crossAxisCount;
+                  (totalWidth - gap * (crossAxisCount - 1)) / crossAxisCount;
+              // Last incomplete row stretches so no empty gap (e.g. 1 of 2 → full width)
+              final rem = list.length % crossAxisCount;
+              final lastRowStart =
+                  rem == 0 ? list.length : list.length - rem;
+
               return Wrap(
                 spacing: gap,
                 runSpacing: gap,
                 children: [
-                  for (final param in list)
+                  for (var i = 0; i < list.length; i++)
                     SizedBox(
-                      width: cardWidth,
+                      width: (rem != 0 && i >= lastRowStart)
+                          ? (totalWidth - gap * (rem - 1)) / rem
+                          : cardWidth,
                       child: compact
-                          ? _GovernanceCompactParamCard(param: param)
-                          : _GovernanceParamCard(param: param),
+                          ? _GovernanceCompactParamCard(
+                              param: list[i],
+                              dueFrom: dueFrom,
+                              dueTo: dueTo,
+                            )
+                          : _GovernanceParamCard(
+                              param: list[i],
+                              dueFrom: dueFrom,
+                              dueTo: dueTo,
+                            ),
                     ),
                 ],
               );
@@ -5583,7 +5573,7 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'DEPARTMENT PERFORMANCE',
+              'Site visit performance dashboard - department',
               style: GoogleFonts.outfit(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
@@ -5638,9 +5628,100 @@ IconData _governanceParamIcon(String key) {
   };
 }
 
+String _ymd(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+(String from, String to) _thisMonthDueRange() {
+  final now = DateTime.now();
+  final from = DateTime(now.year, now.month, 1);
+  final to = DateTime(now.year, now.month + 1, 0);
+  return (_ymd(from), _ymd(to));
+}
+
+/// Maps department performance cards → Overall Governance query filters.
+({bool ops, String? role, String? kind}) _governanceDeptApiFilter(
+  GovernanceParamModel param,
+) {
+  final key = param.key.toLowerCase();
+  final label = param.label.toLowerCase();
+  if (key == 'sitevisits' ||
+      label.contains('site visit') ||
+      label.contains('operation')) {
+    return (ops: true, role: null, kind: null);
+  }
+  if (key == 'mismmr' ||
+      key.contains('mis') ||
+      key.contains('mmr') ||
+      label.contains('mmr') ||
+      label.contains('mis')) {
+    return (ops: false, role: null, kind: 'MIS,MMR');
+  }
+  if (key == 'rr' || label.contains('r&r') || label.contains('r & r')) {
+    return (ops: false, role: null, kind: 'RR');
+  }
+  if (key == 'ehs' || label.contains('ehs')) {
+    return (ops: false, role: 'EHS', kind: null);
+  }
+  if (key == 'hr' || label == 'hr') {
+    return (ops: false, role: 'HR', kind: null);
+  }
+  if (key == 'crrm' || label.contains('crrm')) {
+    return (ops: false, role: 'CRRM', kind: null);
+  }
+  if (key == 'ld' || label.contains('l&d') || label.contains('training')) {
+    return (ops: false, role: 'TRAINING', kind: null);
+  }
+  if (key == 'machine' || label.contains('machine')) {
+    return (ops: false, role: 'MACHINE_TECHNICIAN', kind: null);
+  }
+  return (ops: false, role: null, kind: null);
+}
+
+void _openOverallGovernanceFiltered(
+  BuildContext context, {
+  required GovernanceParamModel param,
+  String? statusBucket,
+  String? dueFrom,
+  String? dueTo,
+}) {
+  final dept = _governanceDeptApiFilter(param);
+  final month = _thisMonthDueRange();
+  final from =
+      (dueFrom != null && dueFrom.isNotEmpty) ? dueFrom : month.$1;
+  final to = (dueTo != null && dueTo.isNotEmpty) ? dueTo : month.$2;
+
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => ActivitiesPage(
+        isTeam: false,
+        isOverall: true,
+        initialStatus: statusBucket,
+        initialOps: dept.ops,
+        initialRole: dept.role,
+        initialKind: dept.kind,
+        initialDueFrom: from,
+        initialDueTo: to,
+      ),
+    ),
+  );
+}
+
+void _openMomFromGovernance(BuildContext context) {
+  Navigator.of(context).push(
+    MaterialPageRoute(builder: (_) => const MomPage()),
+  );
+}
+
 class _GovernanceParamCard extends StatelessWidget {
   final GovernanceParamModel param;
-  const _GovernanceParamCard({required this.param});
+  final String? dueFrom;
+  final String? dueTo;
+
+  const _GovernanceParamCard({
+    required this.param,
+    this.dueFrom,
+    this.dueTo,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -5661,50 +5742,68 @@ class _GovernanceParamCard extends StatelessWidget {
       required String label,
       required int value,
       required Color color,
+      required VoidCallback onTap,
       bool circled = false,
       bool isLast = false,
     }) {
-      return Padding(
-        padding: EdgeInsets.only(bottom: isLast ? 0 : 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (circled)
-              Container(
-                width: 15,
-                height: 15,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                  border: Border.all(color: muted, width: 1.2),
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(0, 2, 0, isLast ? 2 : 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (circled)
+                  Container(
+                    width: 15,
+                    height: 15,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white,
+                      border: Border.all(color: muted, width: 1.2),
+                    ),
+                    child: Icon(leading, size: 9, color: muted),
+                  )
+                else
+                  Icon(leading, size: 15, color: muted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: GoogleFonts.outfit(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: ink,
+                    ),
+                  ),
                 ),
-                child: Icon(leading, size: 9, color: muted),
-              )
-            else
-              Icon(leading, size: 15, color: muted),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                label,
-                style: GoogleFonts.outfit(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: ink,
+                Text(
+                  '$value',
+                  style: GoogleFonts.outfit(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w400,
+                    color: color,
+                  ),
                 ),
-              ),
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_right_rounded, size: 16, color: muted.withValues(alpha: 0.7)),
+              ],
             ),
-            Text(
-              '$value',
-              style: GoogleFonts.outfit(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w400,
-                color: color,
-              ),
-            ),
-          ],
+          ),
         ),
       );
     }
+
+    void open({String? status}) => _openOverallGovernanceFiltered(
+          context,
+          param: param,
+          statusBucket: status,
+          dueFrom: dueFrom,
+          dueTo: dueTo,
+        );
 
     // Flush grey header (no top/left/right padding on card)
     return Container(
@@ -5726,63 +5825,68 @@ class _GovernanceParamCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          Material(
             color: const Color(0xFFF1F5F9),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  (param.key == 'siteVisits' ||
-                          param.label.toLowerCase().contains('site visit'))
-                      ? 'Operations'
-                      : param.label,
-                  style: GoogleFonts.outfit(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: ink,
-                    height: 1.15,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 8),
-                Row(
+            child: InkWell(
+              onTap: () => open(),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(icon, size: 22, color: muted),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Planned',
-                            style: GoogleFonts.outfit(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w400,
-                              color: muted,
-                            ),
-                          ),
-                          Text(
-                            '$planned',
-                            style: GoogleFonts.outfit(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w600,
-                              color: orange,
-                              height: 1.05,
-                            ),
-                          ),
-                        ],
+                    Text(
+                      (param.key == 'siteVisits' ||
+                              param.label.toLowerCase().contains('site visit'))
+                          ? 'Operations'
+                          : param.label,
+                      style: GoogleFonts.outfit(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: ink,
+                        height: 1.15,
                       ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(icon, size: 22, color: muted),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Planned',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w400,
+                                  color: muted,
+                                ),
+                              ),
+                              Text(
+                                '$planned',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w600,
+                                  color: orange,
+                                  height: 1.05,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: Column(
               children: [
                 metricRow(
@@ -5791,18 +5895,21 @@ class _GovernanceParamCard extends StatelessWidget {
                   value: completed,
                   color: ink,
                   circled: true,
+                  onTap: () => open(status: 'completed'),
                 ),
                 metricRow(
                   leading: Icons.hourglass_empty_rounded,
                   label: 'Pending',
                   value: pending,
                   color: ink,
+                  onTap: () => open(status: 'due'),
                 ),
                 metricRow(
                   leading: Icons.mail_outline_rounded,
                   label: 'MOM Done',
                   value: momDone,
                   color: ink,
+                  onTap: () => _openMomFromGovernance(context),
                 ),
                 metricRow(
                   leading: Icons.mark_email_unread_outlined,
@@ -5810,6 +5917,7 @@ class _GovernanceParamCard extends StatelessWidget {
                   value: momPend,
                   color: ink,
                   isLast: true,
+                  onTap: () => _openMomFromGovernance(context),
                 ),
               ],
             ),
@@ -5823,12 +5931,18 @@ class _GovernanceParamCard extends StatelessWidget {
 /// Compact bottom cards for MMR / MIS and R&R — Planned / Completed / Pending only.
 class _GovernanceCompactParamCard extends StatelessWidget {
   final GovernanceParamModel param;
-  const _GovernanceCompactParamCard({required this.param});
+  final String? dueFrom;
+  final String? dueTo;
+
+  const _GovernanceCompactParamCard({
+    required this.param,
+    this.dueFrom,
+    this.dueTo,
+  });
 
   @override
   Widget build(BuildContext context) {
     const orange = Color(0xFFEA580C);
-    const green = Color(0xFF16A34A);
     const ink = Color(0xFF0F172A);
     const muted = Color(0xFF94A3B8);
     final icon = _governanceParamIcon(param.key);
@@ -5837,39 +5951,52 @@ class _GovernanceCompactParamCard extends StatelessWidget {
     final completed = param.completed;
     final pending = param.due;
 
+    void open({String? status}) => _openOverallGovernanceFiltered(
+          context,
+          param: param,
+          statusBucket: status,
+          dueFrom: dueFrom,
+          dueTo: dueTo,
+        );
+
     Widget col({
       required String label,
       required int value,
       required Color color,
+      required VoidCallback onTap,
     }) {
       return Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: GoogleFonts.outfit(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w400,
-                color: muted,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: GoogleFonts.outfit(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w400,
+                  color: muted,
+                ),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
               ),
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 2),
-            Text(
-              '$value',
-              style: GoogleFonts.outfit(
-                fontSize: 18,
-                fontWeight: FontWeight.w500,
-                color: color,
-                height: 1.1,
+              const SizedBox(height: 2),
+              Text(
+                '$value',
+                style: GoogleFonts.outfit(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w500,
+                  color: color,
+                  height: 1.1,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }
@@ -5893,37 +6020,57 @@ class _GovernanceCompactParamCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          Material(
             color: const Color(0xFFF1F5F9),
-            child: Row(
-              children: [
-                Icon(icon, size: 22, color: muted),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    param.label,
-                    style: GoogleFonts.outfit(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: ink,
+            child: InkWell(
+              onTap: () => open(),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 22, color: muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        param.label,
+                        style: GoogleFonts.outfit(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: ink,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
             child: Row(
               children: [
-                col(label: 'Planned', value: planned, color: orange),
-                col(label: 'Completed', value: completed, color: ink),
+                col(
+                  label: 'Planned',
+                  value: planned,
+                  color: orange,
+                  onTap: () => open(),
+                ),
+                col(
+                  label: 'Completed',
+                  value: completed,
+                  color: ink,
+                  onTap: () => open(status: 'completed'),
+                ),
                 const SizedBox(width: 5),
-                col(label: 'Pending', value: pending, color: ink),
+                col(
+                  label: 'Pending',
+                  value: pending,
+                  color: ink,
+                  onTap: () => open(status: 'due'),
+                ),
               ],
             ),
           ),

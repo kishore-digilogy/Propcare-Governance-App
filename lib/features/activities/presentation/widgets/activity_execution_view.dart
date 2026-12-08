@@ -10,6 +10,7 @@ import '../../../../core/services/location_tracking_service.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../../../mom/presentation/widgets/multi_email_chip_input.dart';
+import '../../../sites/data/models/site_model.dart';
 
 // ── Blue & White Brand Color System ──────────────────────────────────────────
 const Color _kLightBlue = Color(0xFFEDF4FF); // soft blue tint
@@ -34,10 +35,24 @@ const List<String> _kDepartments = [
   'Sales',
 ];
 
+String _defaultClosingRemarks() {
+  final name = HiveStorage.userName?.trim();
+  if (name != null && name.isNotEmpty) {
+    return 'Regards,\n$name';
+  }
+  final profile = HiveStorage.userProfile;
+  final profileName = profile?['name']?.toString().trim();
+  if (profileName != null && profileName.isNotEmpty) {
+    return 'Regards,\n$profileName';
+  }
+  return 'Regards,\nGovernance Team';
+}
+
 class ActivityExecutionView extends StatefulWidget {
   final ActivityDetailModel activityDetail;
   final bool isSubmittingVisit;
   final bool isSendingMom;
+  final String? updatingMomPointId;
   final VoidCallback onBack;
   final ActivitiesBloc bloc;
 
@@ -46,6 +61,7 @@ class ActivityExecutionView extends StatefulWidget {
     required this.activityDetail,
     required this.isSubmittingVisit,
     required this.isSendingMom,
+    this.updatingMomPointId,
     required this.onBack,
     required this.bloc,
   });
@@ -89,6 +105,29 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
   // CC search filter
   String _ccSearchQuery = '';
+
+  bool _isMomPointUpdating(String pointId) {
+    final id = widget.updatingMomPointId;
+    return id != null && id.isNotEmpty && id == pointId;
+  }
+
+  void _updateMomPointStatus({
+    required String activityId,
+    required String pointId,
+    required String status,
+  }) {
+    if (widget.updatingMomPointId != null &&
+        widget.updatingMomPointId!.isNotEmpty) {
+      return;
+    }
+    widget.bloc.add(
+      UpdateMomPointStatus(
+        activityId: activityId,
+        pointId: pointId,
+        status: status,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -134,17 +173,34 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     _remarksControllers.clear();
 
     final answersMap = {for (final a in act.answers) a.key: a};
-    for (final item in act.template) {
-      final existingAns = answersMap[item.key];
+
+    void bindChecklistKey(String key, {String remarks = ''}) {
+      final existingAns = answersMap[key];
       final existingStatus = existingAns?.status.trim().toUpperCase() ?? '';
       if (existingStatus.isNotEmpty) {
-        _checklistStatus[item.key] = existingStatus;
+        _checklistStatus[key] = existingStatus;
       }
-      final ctrl = TextEditingController(text: existingAns?.remarks ?? '');
+      final ctrl = TextEditingController(
+        text: existingAns?.remarks ?? remarks,
+      );
       ctrl.addListener(() {
         if (mounted) setState(() {});
       });
-      _remarksControllers[item.key] = ctrl;
+      _remarksControllers[key] = ctrl;
+    }
+
+    for (final item in act.template) {
+      bindChecklistKey(item.key);
+    }
+
+    // Machine Technician: Equipment - PPM Checklist from site.machinery
+    if (act.isMachineTechnician) {
+      for (final m in site.ppmMachinery) {
+        final key = ActivityItemDetailModel.machineryAnswerKey(m);
+        if (!_remarksControllers.containsKey(key)) {
+          bindChecklistKey(key);
+        }
+      }
     }
 
     // Step 2: MOM data
@@ -217,16 +273,17 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       }
     }
 
-    // Closing Email Text
+    // Closing Email Text — default to current user name from local storage
     final defaultClosing = mom['closing']?.toString().isNotEmpty == true
         ? mom['closing'].toString()
-        : 'Next governance visit will follow the scheduled frequency. Action points are tracked in PropCare with owners and TAT.';
+        : _defaultClosingRemarks();
     _closingController = TextEditingController(text: defaultClosing);
   }
 
   @override
   void didUpdateWidget(covariant ActivityExecutionView oldWidget) {
     super.didUpdateWidget(oldWidget);
+
     final oldAct = oldWidget.activityDetail.activity;
     final newAct = widget.activityDetail.activity;
 
@@ -845,27 +902,40 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   Widget _buildHeaderMetaChip(IconData icon, String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12.5, color: _kTextSecondary),
-          const SizedBox(width: 4),
-          Text(
-            text,
-            style: GoogleFonts.outfit(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              color: _kTextPrimary,
+    // Long site/client names must wrap — unconstrained Row chips overflow.
+    final maxChipWidth = MediaQuery.sizeOf(context).width - 48;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxChipWidth),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(icon, size: 12.5, color: _kTextSecondary),
             ),
-          ),
-        ],
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                text,
+                softWrap: true,
+                style: GoogleFonts.outfit(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: _kTextPrimary,
+                  height: 1.25,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1001,7 +1071,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  isTablet ? 'Walk Around Checklist' : 'Checklist',
+                  'Visit Details',
                   style: GoogleFonts.outfit(
                     fontSize: isTablet ? 14 : 13,
                     fontWeight: _currentStep == 0
@@ -1088,7 +1158,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       return _buildEmailOnlyForm(act, site, isTablet);
     }
     if (_currentStep == 0) {
-      return _buildStep1VisitDetails(act, isTablet);
+      return _buildStep1VisitDetails(act, site, isTablet);
     } else {
       return _buildStep2MomForm(act, site, isTablet);
     }
@@ -1097,92 +1167,113 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   // ═════════════════════════════════════════════════════════════════════════════
   // STEP 1: WALK AROUND CHECKLIST & VISIT DETAILS (Matching Image 1)
   // ═════════════════════════════════════════════════════════════════════════════
-  Widget _buildStep1VisitDetails(ActivityItemDetailModel act, bool isTablet) {
+  Widget _buildStep1VisitDetails(
+    ActivityItemDetailModel act,
+    ActivitySiteDetailModel site,
+    bool isTablet,
+  ) {
     final isCompleted = act.isCompleted;
+    // Walk-around from activity.template (EHS, Cluster Lead, etc.) — not gated
+    // on the logged-in user's role. Machine Tech uses Equipment - PPM instead.
+    final showWalkAroundChecklist = act.template.isNotEmpty;
+    final showEquipmentPpmChecklist = act.isMachineTechnician;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Card 1: 1. Walk Around Checklist · [Role] ──
-        Container(
-          padding: EdgeInsets.all(isTablet ? 22 : 18),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: _kBorderColor),
+        // ── Equipment - PPM Checklist — Machine Technician only ──
+        if (showEquipmentPpmChecklist) ...[
+          _buildEquipmentPpmChecklistCard(
+            act: act,
+            site: site,
+            isCompleted: isCompleted,
+            isTablet: isTablet,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Title Row
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        Text(
-                          '1. Walk Around Checklist · ${act.role}',
-                          style: GoogleFonts.outfit(
-                            fontSize: isTablet ? 16 : 15,
-                            fontWeight: FontWeight.w700,
-                            color: _kTextPrimary,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            '${act.template.length} Items',
+          const SizedBox(height: 18),
+        ],
+
+        // ── Walk Around Checklist — any role with activity.template (EHS, CL, …) ──
+        if (showWalkAroundChecklist) ...[
+          Container(
+            padding: EdgeInsets.all(isTablet ? 22 : 18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: _kBorderColor),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            'Walk Around Checklist · ${act.role}',
                             style: GoogleFonts.outfit(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: _kTextSecondary,
+                              fontSize: isTablet ? 16 : 15,
+                              fontWeight: FontWeight.w700,
+                              color: _kTextPrimary,
                             ),
                           ),
-                        ),
-                      ],
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${act.template.length} Items',
+                              style: GoogleFonts.outfit(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: _kTextSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Loaded From Master Data · Yes / No / NA · Remarks On No',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    color: _kTextSecondary,
                   ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Loaded From Master Data · Yes / No / NA · Remarks On No',
-                style: GoogleFonts.outfit(fontSize: 12, color: _kTextSecondary),
-              ),
-              const SizedBox(height: 18),
-
-              // Checklist Table
-              if (act.template.isEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  alignment: Alignment.center,
-                  child: Text(
-                    'No checklist items configured for this activity.',
-                    style: GoogleFonts.outfit(
-                      fontSize: 13,
-                      color: _kTextSecondary,
+                ),
+                const SizedBox(height: 18),
+                if (act.template.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    alignment: Alignment.center,
+                    child: Text(
+                      'No checklist items configured for this activity.',
+                      style: GoogleFonts.outfit(
+                        fontSize: 13,
+                        color: _kTextSecondary,
+                      ),
                     ),
-                  ),
-                )
-              else
-                _buildChecklistTable(act, isCompleted, isTablet),
-            ],
+                  )
+                else
+                  _buildChecklistTable(act, isCompleted, isTablet),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 18),
+          const SizedBox(height: 18),
+        ],
 
-        // ── Card 2: 2. Visit Details ──
+        // ── Visit Details ──
         Container(
           padding: EdgeInsets.all(isTablet ? 22 : 18),
           decoration: BoxDecoration(
@@ -1193,14 +1284,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header
               Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 8,
                 runSpacing: 4,
                 children: [
                   Text(
-                    '2. Visit Details',
+                    'Visit Details',
                     style: GoogleFonts.outfit(
                       fontSize: isTablet ? 16 : 15,
                       fontWeight: FontWeight.w700,
@@ -1374,12 +1464,15 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   final clientMetLabel = _clientMet == null
                       ? 'Not selected'
                       : (_clientMet! ? 'Yes' : 'No');
-                  final answeredCount = act.template
-                      .where((t) => _checklistStatus[t.key]?.isNotEmpty == true)
-                      .length;
-                  return act.template.isNotEmpty
-                      ? '$answeredCount/${act.template.length} Answered · Visit ${_formatDateShort(_visitDate)} · Client Met $clientMetLabel'
-                      : 'Visit ${_formatDateShort(_visitDate)} · Client Met $clientMetLabel';
+                  if (act.template.isNotEmpty) {
+                    final answeredCount = act.template
+                        .where(
+                          (t) => _checklistStatus[t.key]?.isNotEmpty == true,
+                        )
+                        .length;
+                    return '$answeredCount/${act.template.length} Answered · Visit ${_formatDateShort(_visitDate)} · Client Met $clientMetLabel';
+                  }
+                  return 'Visit ${_formatDateShort(_visitDate)} · Client Met $clientMetLabel';
                 }(),
                 style: GoogleFonts.outfit(
                   fontSize: 12,
@@ -1447,20 +1540,369 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     );
   }
 
+  bool _shouldShowChecklistSectionHeader(
+    List<ActivityTemplateItemModel> items,
+    int index,
+  ) {
+    final section = items[index].section.trim();
+    if (section.isEmpty) return false;
+    if (index == 0) return true;
+    return items[index - 1].section.trim() != section;
+  }
+
+  Widget _buildEquipmentPpmChecklistCard({
+    required ActivityItemDetailModel act,
+    required ActivitySiteDetailModel site,
+    required bool isCompleted,
+    required bool isTablet,
+  }) {
+    final machines = site.ppmMachinery;
+
+    return Container(
+      padding: EdgeInsets.all(isTablet ? 22 : 18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _kBorderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      'Equipment - PPM Checklist',
+                      style: GoogleFonts.outfit(
+                        fontSize: isTablet ? 16 : 15,
+                        fontWeight: FontWeight.w700,
+                        color: _kTextPrimary,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${machines.length} Item${machines.length == 1 ? '' : 's'}',
+                        style: GoogleFonts.outfit(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: _kTextSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'From site machinery · Yes / No / NA · Remarks on No',
+            style: GoogleFonts.outfit(
+              fontSize: 12,
+              color: _kTextSecondary,
+            ),
+          ),
+          const SizedBox(height: 18),
+          if (machines.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Text(
+                'No machinery assigned on this site. Add machines under Services & Manpower, then reopen the visit.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  color: _kTextSecondary,
+                  height: 1.4,
+                ),
+              ),
+            )
+          else
+            Column(
+              children: [
+                for (var idx = 0; idx < machines.length; idx++)
+                  _buildEquipmentPpmMachineRow(
+                    machine: machines[idx],
+                    index: idx,
+                    total: machines.length,
+                    isCompleted: isCompleted,
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEquipmentPpmMachineRow({
+    required MachineryItemModel machine,
+    required int index,
+    required int total,
+    required bool isCompleted,
+  }) {
+    final key = ActivityItemDetailModel.machineryAnswerKey(machine);
+    final status = _checklistStatus[key];
+    final remarksCtrl = _remarksControllers.putIfAbsent(
+      key,
+      () => TextEditingController(),
+    );
+    final isNo = status == 'ISSUE';
+    final isUnanswered =
+        _hasAttemptedSubmit && (status == null || status.isEmpty);
+    final isMissingRemarks =
+        _hasAttemptedSubmit && isNo && remarksCtrl.text.trim().isEmpty;
+    final hasRowError = isUnanswered || isMissingRemarks;
+    final metaParts = <String>[
+      if (machine.code.isNotEmpty) machine.code,
+      if (machine.quantity > 0) 'Qty ${machine.quantity}',
+      if (machine.frequency.isNotEmpty && machine.frequency != '—')
+        machine.frequency,
+    ];
+
+    return Container(
+      margin: EdgeInsets.only(bottom: index == total - 1 ? 0 : 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: hasRowError
+            ? const Color(0xFFFEF2F2)
+            : (isNo ? const Color(0xFFFFF7F7) : const Color(0xFFF8FAFC)),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: hasRowError
+              ? const Color(0xFFEF4444)
+              : (isNo ? const Color(0xFFFCA5A5) : const Color(0xFFE2E8F0)),
+          width: hasRowError ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: hasRowError
+                      ? const Color(0xFFFEE2E2)
+                      : const Color(0xFFEEF2FF),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '#${index + 1}',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: hasRowError
+                        ? const Color(0xFFDC2626)
+                        : _kPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      machine.name.isNotEmpty ? machine.name : 'Equipment',
+                      style: GoogleFonts.outfit(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: _kTextPrimary,
+                      ),
+                    ),
+                    if (metaParts.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        metaParts.join(' · '),
+                        style: GoogleFonts.outfit(
+                          fontSize: 11.5,
+                          color: _kTextSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: hasRowError
+                        ? const Color(0xFFEF4444)
+                        : const Color(0xFFCBD5E1),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildCompactSegmentChip(
+                      label: 'Yes',
+                      isSelected: status == 'OK',
+                      activeColor: const Color(0xFF16A34A),
+                      onTap: isCompleted
+                          ? null
+                          : () => setState(() => _checklistStatus[key] = 'OK'),
+                    ),
+                    _buildCompactSegmentChip(
+                      label: 'No',
+                      isSelected: status == 'ISSUE',
+                      activeColor: const Color(0xFFDC2626),
+                      onTap: isCompleted
+                          ? null
+                          : () =>
+                              setState(() => _checklistStatus[key] = 'ISSUE'),
+                    ),
+                    _buildCompactSegmentChip(
+                      label: 'NA',
+                      isSelected: status == 'NA',
+                      activeColor: const Color(0xFF64748B),
+                      onTap: isCompleted
+                          ? null
+                          : () => setState(() => _checklistStatus[key] = 'NA'),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: 180,
+                child: TextField(
+                  controller: remarksCtrl,
+                  readOnly: isCompleted,
+                  style: GoogleFonts.outfit(fontSize: 12),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: isMissingRemarks
+                        ? 'Remarks mandatory *'
+                        : (isNo ? 'Remarks required *' : 'Optional remarks'),
+                    hintStyle: GoogleFonts.outfit(
+                      fontSize: 11.5,
+                      fontWeight:
+                          isMissingRemarks ? FontWeight.w600 : FontWeight.w400,
+                      color: isMissingRemarks
+                          ? const Color(0xFFDC2626)
+                          : _kTextSecondary.withValues(alpha: 0.6),
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                        color: isMissingRemarks
+                            ? const Color(0xFFEF4444)
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                        color: isMissingRemarks
+                            ? const Color(0xFFEF4444)
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                        color: isMissingRemarks
+                            ? const Color(0xFFEF4444)
+                            : _kPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChecklistSectionHeader(String section) {
+    final label = section.trim();
+    final titled = label.isEmpty
+        ? label
+        : label
+            .split(RegExp(r'\s+'))
+            .map((w) => w.isEmpty
+                ? w
+                : '${w[0].toUpperCase()}${w.length > 1 ? w.substring(1) : ''}')
+            .join(' ');
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8, bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Text(
+        titled,
+        style: GoogleFonts.outfit(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: const Color(0xFF334155),
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+
   Widget _buildChecklistTable(
     ActivityItemDetailModel act,
     bool isCompleted,
     bool isTablet,
   ) {
-    final totalCount = act.template.length;
+    final sortedTemplate = [...act.template]
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    final totalCount = sortedTemplate.length;
     final visibleCount = _visibleChecklistCount.clamp(0, totalCount);
-    final visibleItems = act.template.take(visibleCount).toList(growable: false);
+    final visibleItems =
+        sortedTemplate.take(visibleCount).toList(growable: false);
 
     // ── MOBILE: Card/Stack Layout (Zero Horizontal Overflow, 100% Responsive) ──
     if (!isTablet) {
       return Column(
         children: [
-          ...List.generate(visibleItems.length, (idx) {
+          for (var idx = 0; idx < visibleItems.length; idx++) ...[
+            if (_shouldShowChecklistSectionHeader(visibleItems, idx))
+              _buildChecklistSectionHeader(visibleItems[idx].section),
+            () {
             final item = visibleItems[idx];
           final status = _checklistStatus[item.key];
           final remarksCtrl = _remarksControllers[item.key]!;
@@ -1678,7 +2120,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 ],
               ),
             );
-          }),
+            }(),
+          ],
           _buildChecklistViewAllFooter(visibleCount, totalCount),
         ],
       );
@@ -1748,8 +2191,14 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               ),
               const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
 
-              // Rows
-              ...List.generate(visibleItems.length, (idx) {
+              // Rows (grouped by template.section)
+              for (var idx = 0; idx < visibleItems.length; idx++) ...[
+                if (_shouldShowChecklistSectionHeader(visibleItems, idx))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                    child: _buildChecklistSectionHeader(visibleItems[idx].section),
+                  ),
+                () {
                 final item = visibleItems[idx];
             final status = _checklistStatus[item.key];
             final remarksCtrl = _remarksControllers[item.key]!;
@@ -1931,7 +2380,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 ],
               ),
             );
-          }),
+                }(),
+              ],
             ],
           ),
         ),
@@ -2038,11 +2488,15 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   Future<void> _pickVisitDate(BuildContext context) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    // Visit date cannot be in the future (governance complete flow only).
+    final initial = _visitDate.isAfter(today) ? today : _visitDate;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _visitDate,
+      initialDate: initial,
       firstDate: DateTime(2020),
-      lastDate: DateTime(2035),
+      lastDate: today,
     );
     if (picked != null) {
       setState(() {
@@ -2637,9 +3091,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       ),
       const SizedBox(height: 16),
 
-      // Field: Body
+      // Field: Body *
       Text(
-        'Body',
+        'Body *',
         style: GoogleFonts.outfit(
           fontSize: 13,
           fontWeight: FontWeight.w600,
@@ -2663,11 +3117,21 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           contentPadding: const EdgeInsets.all(12),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: _kBorderColor),
+            borderSide: BorderSide(
+              color: _emailFormError != null &&
+                      _bodyController.text.trim().isEmpty
+                  ? const Color(0xFFEF4444)
+                  : _kBorderColor,
+            ),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: _kBorderColor),
+            borderSide: BorderSide(
+              color: _emailFormError != null &&
+                      _bodyController.text.trim().isEmpty
+                  ? const Color(0xFFEF4444)
+                  : _kBorderColor,
+            ),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
@@ -2687,6 +3151,26 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (_emailFormError != null) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFFECACA)),
+            ),
+            child: Text(
+              _emailFormError!,
+              style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFFB91C1C),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         ..._buildEmailRecipientAndBodyFields(act, site),
         const SizedBox(height: 16),
 
@@ -3086,6 +3570,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             children: List.generate(points.length, (idx) {
               final p = points[idx];
               final isDone = p.isDone;
+              final isUpdating = _isMomPointUpdating(p.id);
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -3204,126 +3689,138 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                           ),
                         ),
                         const Spacer(),
-                        // Pending Button
-                        InkWell(
-                          onTap: isDone
-                              ? () {
-                                  widget.bloc.add(
-                                    UpdateMomPointStatus(
+                        if (isUpdating) ...[
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: _kPrimary,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Updating...',
+                            style: GoogleFonts.outfit(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _kPrimary,
+                            ),
+                          ),
+                        ] else ...[
+                          // Pending Button
+                          InkWell(
+                            onTap: isDone
+                                ? () => _updateMomPointStatus(
                                       activityId: act.id,
                                       pointId: p.id,
                                       status: 'OPEN',
-                                    ),
-                                  );
-                                }
-                              : null,
-                          borderRadius: BorderRadius.circular(8),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: !isDone
-                                  ? const Color(0xFFFEF3C7)
-                                  : const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: !isDone
-                                    ? const Color(0xFFD97706)
-                                    : const Color(0xFFE2E8F0),
-                                width: !isDone ? 1.5 : 1,
+                                    )
+                                : null,
+                            borderRadius: BorderRadius.circular(8),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
                               ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.access_time_rounded,
-                                  size: 13,
+                              decoration: BoxDecoration(
+                                color: !isDone
+                                    ? const Color(0xFFFEF3C7)
+                                    : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
                                   color: !isDone
                                       ? const Color(0xFFD97706)
-                                      : _kTextSecondary,
+                                      : const Color(0xFFE2E8F0),
+                                  width: !isDone ? 1.5 : 1,
                                 ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  'Pending',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 11.5,
-                                    fontWeight: !isDone
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.access_time_rounded,
+                                    size: 13,
                                     color: !isDone
                                         ? const Color(0xFFD97706)
                                         : _kTextSecondary,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'Pending',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 11.5,
+                                      fontWeight: !isDone
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: !isDone
+                                          ? const Color(0xFFD97706)
+                                          : _kTextSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
+                          const SizedBox(width: 8),
 
-                        // Completed Button
-                        InkWell(
-                          onTap: !isDone
-                              ? () {
-                                  widget.bloc.add(
-                                    UpdateMomPointStatus(
+                          // Completed Button
+                          InkWell(
+                            onTap: !isDone
+                                ? () => _updateMomPointStatus(
                                       activityId: act.id,
                                       pointId: p.id,
                                       status: 'DONE',
-                                    ),
-                                  );
-                                }
-                              : null,
-                          borderRadius: BorderRadius.circular(8),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDone
-                                  ? const Color(0xFFDCFCE7)
-                                  : const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: isDone
-                                    ? const Color(0xFF16A34A)
-                                    : const Color(0xFFE2E8F0),
-                                width: isDone ? 1.5 : 1,
+                                    )
+                                : null,
+                            borderRadius: BorderRadius.circular(8),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
                               ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 13,
+                              decoration: BoxDecoration(
+                                color: isDone
+                                    ? const Color(0xFFDCFCE7)
+                                    : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
                                   color: isDone
                                       ? const Color(0xFF16A34A)
-                                      : _kTextSecondary,
+                                      : const Color(0xFFE2E8F0),
+                                  width: isDone ? 1.5 : 1,
                                 ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  'Completed',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 11.5,
-                                    fontWeight: isDone
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.check_circle_rounded,
+                                    size: 13,
                                     color: isDone
                                         ? const Color(0xFF16A34A)
                                         : _kTextSecondary,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'Completed',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 11.5,
+                                      fontWeight: isDone
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: isDone
+                                          ? const Color(0xFF16A34A)
+                                          : _kTextSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ],
@@ -3426,6 +3923,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 ...List.generate(points.length, (idx) {
                   final p = points[idx];
                   final isDone = p.isDone;
+                  final isUpdating = _isMomPointUpdating(p.id);
 
                   return Container(
                     padding: const EdgeInsets.symmetric(
@@ -3511,129 +4009,146 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         // Status Toggle Buttons: [ Pending ]  [ Completed ]
                         SizedBox(
                           width: 190,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // Pending Button
-                              InkWell(
-                                onTap: isDone
-                                    ? () {
-                                        widget.bloc.add(
-                                          UpdateMomPointStatus(
-                                            activityId: act.id,
-                                            pointId: p.id,
-                                            status: 'OPEN',
-                                          ),
-                                        );
-                                      }
-                                    : null,
-                                borderRadius: BorderRadius.circular(6),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: !isDone
-                                        ? const Color(0xFFFEF3C7)
-                                        : Colors.white,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: !isDone
-                                          ? const Color(0xFFD97706)
-                                          : const Color(0xFFE2E8F0),
-                                      width: !isDone ? 1.5 : 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.access_time_rounded,
-                                        size: 12,
-                                        color: !isDone
-                                            ? const Color(0xFFD97706)
-                                            : _kTextSecondary,
+                          child: isUpdating
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: _kPrimary,
                                       ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        'Pending',
-                                        style: GoogleFonts.outfit(
-                                          fontSize: 11,
-                                          fontWeight: !isDone
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Updating...',
+                                      style: GoogleFonts.outfit(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: _kPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    // Pending Button
+                                    InkWell(
+                                      onTap: isDone
+                                          ? () => _updateMomPointStatus(
+                                                activityId: act.id,
+                                                pointId: p.id,
+                                                status: 'OPEN',
+                                              )
+                                          : null,
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
                                           color: !isDone
-                                              ? const Color(0xFFD97706)
-                                              : _kTextSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-
-                              // Completed Button
-                              InkWell(
-                                onTap: !isDone
-                                    ? () {
-                                        widget.bloc.add(
-                                          UpdateMomPointStatus(
-                                            activityId: act.id,
-                                            pointId: p.id,
-                                            status: 'DONE',
+                                              ? const Color(0xFFFEF3C7)
+                                              : Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: !isDone
+                                                ? const Color(0xFFD97706)
+                                                : const Color(0xFFE2E8F0),
+                                            width: !isDone ? 1.5 : 1,
                                           ),
-                                        );
-                                      }
-                                    : null,
-                                borderRadius: BorderRadius.circular(6),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isDone
-                                        ? const Color(0xFFDCFCE7)
-                                        : Colors.white,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: isDone
-                                          ? const Color(0xFF16A34A)
-                                          : const Color(0xFFE2E8F0),
-                                      width: isDone ? 1.5 : 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.check_circle_rounded,
-                                        size: 12,
-                                        color: isDone
-                                            ? const Color(0xFF16A34A)
-                                            : _kTextSecondary,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        'Completed',
-                                        style: GoogleFonts.outfit(
-                                          fontSize: 11,
-                                          fontWeight: isDone
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          color: isDone
-                                              ? const Color(0xFF16A34A)
-                                              : _kTextSecondary,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.access_time_rounded,
+                                              size: 12,
+                                              color: !isDone
+                                                  ? const Color(0xFFD97706)
+                                                  : _kTextSecondary,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              'Pending',
+                                              style: GoogleFonts.outfit(
+                                                fontSize: 11,
+                                                fontWeight: !isDone
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                                color: !isDone
+                                                    ? const Color(0xFFD97706)
+                                                    : _kTextSecondary,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                    ],
-                                  ),
+                                    ),
+                                    const SizedBox(width: 8),
+
+                                    // Completed Button
+                                    InkWell(
+                                      onTap: !isDone
+                                          ? () => _updateMomPointStatus(
+                                                activityId: act.id,
+                                                pointId: p.id,
+                                                status: 'DONE',
+                                              )
+                                          : null,
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: isDone
+                                              ? const Color(0xFFDCFCE7)
+                                              : Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: isDone
+                                                ? const Color(0xFF16A34A)
+                                                : const Color(0xFFE2E8F0),
+                                            width: isDone ? 1.5 : 1,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.check_circle_rounded,
+                                              size: 12,
+                                              color: isDone
+                                                  ? const Color(0xFF16A34A)
+                                                  : _kTextSecondary,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              'Completed',
+                                              style: GoogleFonts.outfit(
+                                                fontSize: 11,
+                                                fontWeight: isDone
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                                color: isDone
+                                                    ? const Color(0xFF16A34A)
+                                                    : _kTextSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ),
-                            ],
-                          ),
                         ),
                       ],
                     ),
@@ -4640,51 +5155,30 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       _hasAttemptedSubmit = true;
     });
 
+    // Checklist is optional — unanswered items are auto-marked NA on complete.
+    // Only require remarks when user explicitly marked an item as "No".
     final act = widget.activityDetail.activity;
-
-    // Every checklist item must be explicitly answered by the user.
-    final unanswered = <String>[];
-    int? firstUnansweredIndex;
-    for (var i = 0; i < act.template.length; i++) {
-      final item = act.template[i];
-      final status = _checklistStatus[item.key];
-      if (status == null || status.isEmpty) {
-        unanswered.add(item.title);
-        firstUnansweredIndex ??= i;
-      }
-    }
-
-    if (unanswered.isNotEmpty) {
-      final firstMissingIdx = firstUnansweredIndex;
-      if (firstMissingIdx != null &&
-          firstMissingIdx >= _visibleChecklistCount) {
-        setState(() {
-          _visibleChecklistCount =
-              ((firstMissingIdx ~/ _checklistPageSize) + 1) *
-              _checklistPageSize;
-        });
-      }
-      final firstName = unanswered.first;
-      final extra = unanswered.length - 1;
-      final errorMsg = extra > 0
-          ? 'Please select Yes, No, or NA for "$firstName" and $extra other item(s).'
-          : 'Please select Yes, No, or NA for "$firstName".';
-
-      AppSnackBar.warning(
-        context,
-        title: 'Checklist Incomplete',
-        message: errorMsg,
-      );
-      return;
-    }
-
-    // Check checklist items: if status == 'ISSUE' (i.e. 'No'), remarks are mandatory!
+    final site = widget.activityDetail.site;
     final missingRemarks = <String>[];
-    for (final item in act.template) {
-      final status = _checklistStatus[item.key];
-      final remarks = _remarksControllers[item.key]?.text.trim() ?? '';
-      if (status == 'ISSUE' && remarks.isEmpty) {
-        missingRemarks.add(item.title);
+
+    if (act.template.isNotEmpty) {
+      for (final item in act.template) {
+        final status = _checklistStatus[item.key];
+        final remarks = _remarksControllers[item.key]?.text.trim() ?? '';
+        if (status == 'ISSUE' && remarks.isEmpty) {
+          missingRemarks.add(item.title);
+        }
+      }
+    }
+
+    if (act.isMachineTechnician) {
+      for (final m in site.ppmMachinery) {
+        final key = ActivityItemDetailModel.machineryAnswerKey(m);
+        final status = _checklistStatus[key];
+        final remarks = _remarksControllers[key]?.text.trim() ?? '';
+        if (status == 'ISSUE' && remarks.isEmpty) {
+          missingRemarks.add(m.name.isNotEmpty ? m.name : key);
+        }
       }
     }
 
@@ -4695,7 +5189,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           ? 'Remarks are mandatory for "$firstName" and $extra other item(s) marked as "No".'
           : 'Remarks are mandatory for "$firstName" because it is marked as "No".';
 
-      AppSnackBar.error(context, title: 'Remarks Required', message: errorMsg);
+      AppSnackBar.error(
+        context,
+        title: 'Remarks Required',
+        message: errorMsg,
+      );
       return;
     }
 
@@ -4943,11 +5441,61 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     String noteText,
   ) {
     final act = widget.activityDetail.activity;
-    final answersPayload = act.template.map((t) {
-      final status = _checklistStatus[t.key] ?? '';
-      final remarks = _remarksControllers[t.key]?.text.trim() ?? '';
-      return {'key': t.key, 'status': status, 'remarks': remarks};
-    }).toList();
+    final site = widget.activityDetail.site;
+    final hasWalkAround = act.template.isNotEmpty;
+    final machines =
+        act.isMachineTechnician ? site.ppmMachinery : const <MachineryItemModel>[];
+    final hasEquipmentPpm = machines.isNotEmpty;
+
+    // Same complete API: answers[{key,status,remarks}] + findings for ISSUE.
+    // Unanswered → NA so complete / MOM are not blocked.
+    final answersPayload = <Map<String, dynamic>>[];
+    final findingsPayload = <Map<String, dynamic>>[];
+
+    if (hasWalkAround) {
+      for (final t in act.template) {
+        final raw = _checklistStatus[t.key] ?? '';
+        final status = raw.isEmpty ? 'NA' : raw;
+        final remarks = _remarksControllers[t.key]?.text.trim() ?? '';
+        answersPayload.add({
+          'key': t.key,
+          'status': status,
+          'remarks': remarks,
+        });
+        if (status == 'ISSUE') {
+          findingsPayload.add({
+            'title': t.title,
+            'description': remarks,
+            'ownerId': act.assignedToId ?? HiveStorage.userId ?? '',
+            'dueDate': visitDateStr,
+            'priority': 'MEDIUM',
+          });
+        }
+      }
+    }
+
+    if (hasEquipmentPpm) {
+      for (final m in machines) {
+        final key = ActivityItemDetailModel.machineryAnswerKey(m);
+        final raw = _checklistStatus[key] ?? '';
+        final status = raw.isEmpty ? 'NA' : raw;
+        final remarks = _remarksControllers[key]?.text.trim() ?? '';
+        answersPayload.add({
+          'key': key,
+          'status': status,
+          'remarks': remarks,
+        });
+        if (status == 'ISSUE') {
+          findingsPayload.add({
+            'title': m.name.isNotEmpty ? m.name : key,
+            'description': remarks,
+            'ownerId': act.assignedToId ?? HiveStorage.userId ?? '',
+            'dueDate': visitDateStr,
+            'priority': 'MEDIUM',
+          });
+        }
+      }
+    }
 
     widget.bloc.add(
       SubmitActivityVisit(
@@ -4956,7 +5504,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         clientMet: clientMetVal,
         note: noteText,
         answers: answersPayload,
-        findings: const [],
+        findings: findingsPayload,
       ),
     );
   }
@@ -5126,27 +5674,70 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   void _sendMom() {
-    HiveStorage.saveRecipientEmails([..._toList, ..._ccList]);
+    final to = List<String>.from(_toList);
+    final cc = List<String>.from(_ccList);
+    final subject = _subjectController.text.trim();
+    final body = _bodyController.text.trim();
+    final closing = _closingController.text.trim().isNotEmpty
+        ? _closingController.text.trim()
+        : _defaultClosingRemarks();
 
-    final pointsPayload = _points.map((p) {
-      final rawDept = p['department'] ?? 'Operations';
-      final deptVal = (rawDept == 'L&D') ? 'LD' : rawDept;
-      return {
-        'point': p['point'] ?? '',
-        'targetDate': p['targetDate'] ?? '',
-        'department': deptVal,
-      };
-    }).toList();
+    if (to.isEmpty) {
+      setState(() => _emailFormError = 'Add at least one To email');
+      AppSnackBar.warning(context, message: 'Add at least one To email');
+      return;
+    }
+    if (subject.length < 3) {
+      setState(() => _emailFormError = 'Enter a subject');
+      AppSnackBar.warning(context, message: 'Enter a subject');
+      return;
+    }
+    if (body.isEmpty) {
+      setState(() => _emailFormError = 'Enter MOM body text');
+      AppSnackBar.warning(context, message: 'Enter MOM body text');
+      return;
+    }
 
-    final payload = {
-      'to': _toList,
-      'cc': _ccList,
-      'subject': _subjectController.text.trim(),
-      'body': _bodyController.text.trim(),
+    // Drop incomplete action points (empty text fails API validation).
+    final pointsPayload = _points
+        .map((p) {
+          final pointText = (p['point'] ?? '').trim();
+          final rawDept = (p['department'] ?? '').trim();
+          final deptVal = (rawDept == 'L&D') ? 'LD' : rawDept;
+          return <String, dynamic>{
+            'point': pointText,
+            'targetDate': (p['targetDate'] ?? '').trim(),
+            if (deptVal.isNotEmpty) 'department': deptVal,
+          };
+        })
+        .where((p) => (p['point'] as String).isNotEmpty)
+        .toList();
+
+    for (final p in pointsPayload) {
+      final target = (p['targetDate'] as String?) ?? '';
+      if (target.isEmpty) {
+        AppSnackBar.warning(
+          context,
+          title: 'Action Point Incomplete',
+          message: 'Each action point needs a target date.',
+        );
+        return;
+      }
+    }
+
+    setState(() => _emailFormError = null);
+    HiveStorage.saveRecipientEmails([...to, ...cc]);
+
+    // Match web POST /activities/{id}/mom body exactly.
+    final payload = <String, dynamic>{
+      'to': to,
+      'cc': cc,
+      'subject': subject,
+      'body': body,
       'meetingAttendees': _meetingAttendeesController.text.trim(),
       'clientAttendees': _clientAttendeesController.text.trim(),
       'points': pointsPayload,
-      'closing': _closingController.text.trim(),
+      'closing': closing,
     };
 
     widget.bloc.add(

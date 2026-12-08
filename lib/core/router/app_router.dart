@@ -28,7 +28,7 @@ class AppRoutes {
 /// GoRouter instance with redirect logic:
 ///   - First launch  → onboarding → login
 ///   - Token exists  → dashboard
-///   - No token      → login
+///   - No token      → login (only after onboarding has been seen)
 final GoRouter appRouter = GoRouter(
   initialLocation: AppRoutes.splash,
   debugLogDiagnostics: true,
@@ -37,20 +37,26 @@ final GoRouter appRouter = GoRouter(
 
     // Let splash handle its own navigation
     if (location == AppRoutes.splash) return null;
-    // Let onboarding through freely
-    if (location == AppRoutes.onboarding) return null;
 
     final hasSession = HiveStorage.isLoggedIn;
+    final seenOnboarding = HiveStorage.isOnboardingSeen;
 
-    // If session exists and user tries to visit login/onboarding → dashboard
-    if (hasSession &&
-        (location == AppRoutes.login || location == AppRoutes.onboarding)) {
-      return AppRoutes.dashboard;
+    // Logged-in users skip auth/onboarding surfaces
+    if (hasSession) {
+      if (location == AppRoutes.login || location == AppRoutes.onboarding) {
+        return AppRoutes.dashboard;
+      }
+      return null;
     }
 
-    // If no session and user tries to visit dashboard → login
-    if (!hasSession && location == AppRoutes.dashboard) {
-      return AppRoutes.login;
+    // First-time (or new story version): always show onboarding before login
+    if (!seenOnboarding && location != AppRoutes.onboarding) {
+      return AppRoutes.onboarding;
+    }
+
+    // No session — protect app shell
+    if (location == AppRoutes.dashboard) {
+      return seenOnboarding ? AppRoutes.login : AppRoutes.onboarding;
     }
 
     return null;

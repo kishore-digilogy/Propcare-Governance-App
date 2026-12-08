@@ -16,6 +16,9 @@ class LoadActivities extends ActivitiesEvent {
   final String? siteId;
   final String? status;
   final String? role;
+  final String? dueFrom;
+  final String? dueTo;
+  final bool ops;
   final int offset;
   final int limit;
   final bool isRefresh;
@@ -26,13 +29,17 @@ class LoadActivities extends ActivitiesEvent {
     this.siteId,
     this.status,
     this.role,
+    this.dueFrom,
+    this.dueTo,
+    this.ops = false,
     this.offset = 0,
     this.limit = 10,
     this.isRefresh = false,
   });
 
   @override
-  List<Object?> get props => [view, kind, siteId, status, role, offset, limit, isRefresh];
+  List<Object?> get props =>
+      [view, kind, siteId, status, role, dueFrom, dueTo, ops, offset, limit, isRefresh];
 }
 
 class ChangeActivitiesSiteFilter extends ActivitiesEvent {
@@ -122,6 +129,7 @@ class ApplyActivitiesFilters extends ActivitiesEvent {
   final String? clientType;
   final String? dueFrom;
   final String? dueTo;
+  final bool? ops;
 
   const ApplyActivitiesFilters({
     this.siteId,
@@ -132,11 +140,12 @@ class ApplyActivitiesFilters extends ActivitiesEvent {
     this.clientType,
     this.dueFrom,
     this.dueTo,
+    this.ops,
   });
 
   @override
   List<Object?> get props =>
-      [siteId, zoneId, clusterId, status, role, clientType, dueFrom, dueTo];
+      [siteId, zoneId, clusterId, status, role, clientType, dueFrom, dueTo, ops];
 }
 
 class SearchActivitiesQueryChanged extends ActivitiesEvent {

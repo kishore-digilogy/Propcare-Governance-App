@@ -34,20 +34,23 @@ class _SplashPageState extends State<SplashPage> {
     await Future.delayed(const Duration(milliseconds: 2200));
     if (!mounted) return;
 
-    try {
-      final isLoggedIn = HiveStorage.isLoggedIn;
-      final seenOnboarding = HiveStorage.isOnboardingSeen;
+    final isLoggedIn = HiveStorage.isLoggedIn;
+    final seenOnboarding = HiveStorage.isOnboardingSeen;
 
-      if (isLoggedIn) {
-        context.go(AppRoutes.dashboard);
-      } else if (!seenOnboarding) {
-        context.go(AppRoutes.onboarding);
-      } else {
-        context.go(AppRoutes.login);
-      }
+    final next = isLoggedIn
+        ? AppRoutes.dashboard
+        : (!seenOnboarding ? AppRoutes.onboarding : AppRoutes.login);
+
+    try {
+      context.go(next);
     } catch (_) {
-      // Storage/router edge case — always land somewhere usable.
-      if (mounted) context.go(AppRoutes.login);
+      // Router edge case — still prefer story for first-time users.
+      if (!mounted) return;
+      context.go(
+        isLoggedIn
+            ? AppRoutes.dashboard
+            : (!seenOnboarding ? AppRoutes.onboarding : AppRoutes.login),
+      );
     }
   }
 

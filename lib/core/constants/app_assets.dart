@@ -2,8 +2,9 @@
 class AppAssets {
   AppAssets._();
 
-  // Onboarding illustrations
-  static const String onboarding1 = 'assets/images/onboarding_1.jpg';
+  // Onboarding / story illustrations
+  /// Screen 1 uses the app icon (About PropCare).
+  static const String onboarding1 = 'assets/icons/app_icon.png';
   static const String onboarding2 = 'assets/images/onboarding_2.jpg';
   static const String onboarding3 = 'assets/images/onboarding_3.jpg';
 
@@ -19,4 +20,7 @@ class AppAssets {
       'assets/images/dashboard_hero_buildings.png';
   static const String governanceClipboard =
       'assets/images/governance_clipboard.png';
+  static const String attendanceHeaderIllustration =
+      'assets/images/attendance_header_illustration.jpg';
+  static const String youAreHere = 'assets/icons/you_are_here.png';
 }

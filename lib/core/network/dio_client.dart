@@ -34,10 +34,12 @@ class DioClient {
         receiveTimeout: const Duration(seconds: 30),
         validateStatus: (status) =>
             status != null && status >= 200 && status < 400,
-        headers: const {
+        headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-          'X-PropCare-Request': '1', // Required by backend API
+          // Required by API (same key as Postman / native clients)
+          'X-PropCare-Request': '1',
+          'Origin': AppConfig.appOrigin,
         },
       ),
     );

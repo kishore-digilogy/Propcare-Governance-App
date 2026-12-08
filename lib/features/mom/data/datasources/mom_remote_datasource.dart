@@ -11,7 +11,7 @@ abstract class MomRemoteDataSource {
   Future<MomBySiteModel> getMomBySite();
   Future<List<MomActivityModel>> getGovernanceActivities();
   Future<List<MomActivityModel>> getSiteMomActivities({required String siteId});
-  Future<bool> sendMomEmail({
+  Future<MomActivityModel> sendMomEmail({
     required String activityId,
     required Map<String, dynamic> payload,
   });
@@ -49,9 +49,11 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
 
   @override
   Future<List<MomActivityModel>> getGovernanceActivities() async {
-    const path = '/activities';
+    // MOM & Email list must use /activities/mom — same as web.
+    // /activities?kind=GOVERNANCE also returns open visits that are not
+    // MOM-eligible, which inflated All/Pending counts (e.g. 4 vs API total 3).
+    const path = '/activities/mom';
     final queryParams = {
-      'kind': 'GOVERNANCE',
       'limit': 200,
       'offset': 0,
       '_t': DateTime.now().millisecondsSinceEpoch,
@@ -63,7 +65,7 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
       },
     );
 
-    developer.log('🌐 Fetching governance activities → $path', name: 'MOM');
+    developer.log('🌐 Fetching MOM activities → $path', name: 'MOM');
 
     try {
       final response = await _dio.get(
@@ -73,53 +75,26 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
       );
 
       final rawItems = _extractRawItems(response.data);
-      if (rawItems.isNotEmpty) {
-        final list = <MomActivityModel>[];
-        for (final item in rawItems) {
-          if (item is Map) {
-            try {
-              list.add(
-                MomActivityModel.fromJson(Map<String, dynamic>.from(item)),
-              );
-            } catch (e, st) {
-              developer.log(
-                'Error parsing MomActivityModel: $e',
-                error: e,
-                stackTrace: st,
-                name: 'MOM',
-              );
-            }
+      if (rawItems.isEmpty) return [];
+
+      final list = <MomActivityModel>[];
+      for (final item in rawItems) {
+        if (item is Map) {
+          try {
+            list.add(
+              MomActivityModel.fromJson(Map<String, dynamic>.from(item)),
+            );
+          } catch (e, st) {
+            developer.log(
+              'Error parsing MomActivityModel: $e',
+              error: e,
+              stackTrace: st,
+              name: 'MOM',
+            );
           }
         }
-        if (list.isNotEmpty) return list;
       }
-
-      // If kind=GOVERNANCE yielded 0, retry without kind filter to check if activities are under another kind
-      try {
-        final broadResponse = await _dio.get(
-          path,
-          queryParameters: {
-            'limit': 200,
-            'offset': 0,
-            '_t': DateTime.now().millisecondsSinceEpoch,
-          },
-          options: options,
-        );
-        final broadItems = _extractRawItems(broadResponse.data);
-        final broadList = <MomActivityModel>[];
-        for (final item in broadItems) {
-          if (item is Map) {
-            try {
-              broadList.add(
-                MomActivityModel.fromJson(Map<String, dynamic>.from(item)),
-              );
-            } catch (_) {}
-          }
-        }
-        if (broadList.isNotEmpty) return broadList;
-      } catch (_) {}
-
-      return [];
+      return list;
     } on DioException catch (e) {
       developer.log('❌ getGovernanceActivities error: ${e.message}', name: 'MOM');
       return [];
@@ -228,11 +203,12 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
   Future<List<MomActivityModel>> getSiteMomActivities({
     required String siteId,
   }) async {
-    const path = '/activities';
+    // Prefer /activities/mom filtered by site — do not use /activities which
+    // includes open visits that are not MOM-eligible.
+    const path = '/activities/mom';
     final queryParams = {
-      'kind': 'GOVERNANCE',
       'siteId': siteId,
-      'limit': 100,
+      'limit': 200,
       'offset': 0,
       '_t': DateTime.now().millisecondsSinceEpoch,
     };
@@ -259,54 +235,28 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
       );
 
       final rawItems = _extractRawItems(response.data);
-      if (rawItems.isNotEmpty) {
-        final list = <MomActivityModel>[];
-        for (final item in rawItems) {
-          if (item is Map) {
-            try {
-              list.add(
-                MomActivityModel.fromJson(Map<String, dynamic>.from(item)),
-              );
-            } catch (e, st) {
-              developer.log(
-                'Error parsing MomActivityModel: $e',
-                error: e,
-                stackTrace: st,
-                name: 'MOM',
-              );
+      final list = <MomActivityModel>[];
+      for (final item in rawItems) {
+        if (item is Map) {
+          try {
+            final act = MomActivityModel.fromJson(
+              Map<String, dynamic>.from(item),
+            );
+            // Some backends ignore siteId on /mom — filter client-side.
+            if (act.siteId == siteId || siteId.isEmpty) {
+              list.add(act);
             }
+          } catch (e, st) {
+            developer.log(
+              'Error parsing MomActivityModel: $e',
+              error: e,
+              stackTrace: st,
+              name: 'MOM',
+            );
           }
         }
-        if (list.isNotEmpty) return list;
       }
-
-      // Retry without kind filter if kind=GOVERNANCE yielded nothing
-      try {
-        final broadResponse = await _dio.get(
-          path,
-          queryParameters: {
-            'siteId': siteId,
-            'limit': 100,
-            'offset': 0,
-            '_t': DateTime.now().millisecondsSinceEpoch,
-          },
-          options: options,
-        );
-        final broadRaw = _extractRawItems(broadResponse.data);
-        final broadList = <MomActivityModel>[];
-        for (final item in broadRaw) {
-          if (item is Map) {
-            try {
-              broadList.add(
-                MomActivityModel.fromJson(Map<String, dynamic>.from(item)),
-              );
-            } catch (_) {}
-          }
-        }
-        if (broadList.isNotEmpty) return broadList;
-      } catch (_) {}
-
-      return [];
+      return list;
     } on DioException catch (e) {
       developer.log('❌ Site MOM Activities error: ${e.message}', name: 'MOM');
       return [];
@@ -317,37 +267,51 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
   }
 
   @override
-  Future<bool> sendMomEmail({
+  Future<MomActivityModel> sendMomEmail({
     required String activityId,
     required Map<String, dynamic> payload,
   }) async {
-    developer.log('📧 Sending MOM email for activity $activityId:\n$payload', name: 'MOM');
+    // Same contract as Governance MOM:
+    // POST /activities/{id}/mom with
+    // { to, cc, subject, body, meetingAttendees, clientAttendees, points, closing }
+    developer.log(
+      '📧 Sending MOM email for activity $activityId:\n$payload',
+      name: 'MOM',
+    );
 
-    // Attempt primary POST /activities/{id}/mom
     final primaryPath = '/activities/$activityId/mom';
+    Response response;
     try {
-      final response = await _dio.post(primaryPath, data: payload);
-      developer.log('✅ Send MOM response [${response.statusCode}]: ${response.data}', name: 'MOM');
-      return true;
+      response = await _dio.post(primaryPath, data: payload);
     } on DioException catch (e) {
-      developer.log('⚠️ Primary send MOM endpoint failed: ${e.message}, trying fallback...', name: 'MOM');
-      try {
-        final fallbackResponse = await _dio.put(primaryPath, data: payload);
-        developer.log('✅ Fallback PUT Send MOM response [${fallbackResponse.statusCode}]', name: 'MOM');
-        return true;
-      } catch (_) {
-        try {
-          final postActivitiesMom = await _dio.post('/activities/mom', data: {
-            'activityId': activityId,
-            ...payload,
-          });
-          developer.log('✅ Fallback /activities/mom response [${postActivitiesMom.statusCode}]', name: 'MOM');
-          return true;
-        } catch (_) {
-          rethrow;
-        }
+      final code = e.response?.statusCode;
+      // Some environments only expose PUT for MOM send.
+      if (code == 404 || code == 405) {
+        response = await _dio.put(primaryPath, data: payload);
+      } else {
+        rethrow;
       }
     }
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      dynamic data = response.data;
+      if (data is String && data.trim().startsWith('{')) {
+        try {
+          data = jsonDecode(data);
+        } catch (_) {}
+      }
+      // Web returns the activity object at the root (with mom.sentAt).
+      if (data is Map && data['activity'] is Map) {
+        return MomActivityModel.fromJson(
+          Map<String, dynamic>.from(data['activity'] as Map),
+        );
+      }
+      if (data is Map && data['id'] != null) {
+        return MomActivityModel.fromJson(Map<String, dynamic>.from(data));
+      }
+      throw Exception('Invalid response format for sendMomEmail');
+    }
+    throw Exception('Failed to send MOM email (HTTP ${response.statusCode})');
   }
 
   @override

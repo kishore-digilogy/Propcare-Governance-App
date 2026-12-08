@@ -16,8 +16,8 @@ class LoggingInterceptor extends Interceptor {
       ..writeln('  URL     : ${options.uri}')
       ..writeln('  Headers :');
     options.headers.forEach((k, v) {
-      // Mask cookie value for security in logs
-      if (k.toLowerCase() == 'cookie') {
+      final key = k.toLowerCase();
+      if (key == 'cookie' || key == 'authorization') {
         log.writeln('    $k: [masked]');
       } else {
         log.writeln('    $k: $v');

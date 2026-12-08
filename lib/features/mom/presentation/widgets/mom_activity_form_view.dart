@@ -7,6 +7,7 @@ import '../../data/models/mom_activity_model.dart';
 import '../../data/models/mom_by_site_model.dart';
 import '../bloc/mom_bloc.dart';
 import '../bloc/mom_event.dart';
+import '../bloc/mom_state.dart';
 import 'multi_email_chip_input.dart';
 
 const _kBlue = Color(0xFF1A73E8);
@@ -16,8 +17,18 @@ const _kAmber = Color(0xFFD97706);
 const _kGreen = Color(0xFF16A34A);
 const _kDarkText = Color(0xFF0F172A);
 
-const _kDefaultClosingText =
-    'Next governance visit will follow the scheduled frequency. Action points are tracked in PropCare with owners and TAT.';
+String _defaultClosingRemarks() {
+  final name = HiveStorage.userName?.trim();
+  if (name != null && name.isNotEmpty) {
+    return 'Regards,\n$name';
+  }
+  final profile = HiveStorage.userProfile;
+  final profileName = profile?['name']?.toString().trim();
+  if (profileName != null && profileName.isNotEmpty) {
+    return 'Regards,\n$profileName';
+  }
+  return 'Regards,\nGovernance Team';
+}
 
 const List<String> _kMomDepartments = [
   'Operations',
@@ -116,7 +127,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     _meetingAttendeesController.text = act.mom.meetingAttendees;
     _clientAttendeesController.text = act.mom.clientAttendees;
     _closingController.text =
-        act.mom.closing.isNotEmpty ? act.mom.closing : _kDefaultClosingText;
+        act.mom.closing.isNotEmpty ? act.mom.closing : _defaultClosingRemarks();
 
     for (final p in _points) {
       p.dispose();
@@ -147,7 +158,15 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
   }
 
   void _sendMomEmail() {
-    if (_toList.isEmpty) {
+    final to = List<String>.from(_toList);
+    final cc = List<String>.from(_ccList);
+    final subject = _subjectController.text.trim();
+    final body = _bodyController.text.trim();
+    final closing = _closingController.text.trim().isNotEmpty
+        ? _closingController.text.trim()
+        : _defaultClosingRemarks();
+
+    if (to.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please add at least one recipient in "To".'),
@@ -156,15 +175,33 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       );
       return;
     }
+    if (subject.length < 3) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a subject.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    if (body.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter MOM body text.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
 
-    HiveStorage.saveRecipientEmails([..._toList, ..._ccList]);
-
+    // Same payload shape as Governance MOM send.
     final pointsPayload = _points
         .map((p) {
+          final pointText = p.pointController.text.trim();
           final rawDept = p.department.trim();
           final deptVal = (rawDept == 'L&D') ? 'LD' : rawDept;
-          return {
-            'point': p.pointController.text.trim(),
+          return <String, dynamic>{
+            'point': pointText,
             'targetDate': p.targetDate.trim(),
             if (deptVal.isNotEmpty) 'department': deptVal,
           };
@@ -172,15 +209,30 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         .where((p) => (p['point'] as String).isNotEmpty)
         .toList();
 
-    final payload = {
-      'to': List<String>.from(_toList),
-      'cc': List<String>.from(_ccList),
-      'subject': _subjectController.text.trim(),
-      'body': _bodyController.text.trim(),
+    for (final p in pointsPayload) {
+      final target = (p['targetDate'] as String?) ?? '';
+      if (target.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Each action point needs a target date.'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+        return;
+      }
+    }
+
+    HiveStorage.saveRecipientEmails([...to, ...cc]);
+
+    final payload = <String, dynamic>{
+      'to': to,
+      'cc': cc,
+      'subject': subject,
+      'body': body,
       'meetingAttendees': _meetingAttendeesController.text.trim(),
       'clientAttendees': _clientAttendeesController.text.trim(),
       'points': pointsPayload,
-      'closing': _closingController.text.trim(),
+      'closing': closing,
     };
 
     context.read<MomBloc>().add(
@@ -1261,7 +1313,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           controller: _closingController,
           isReadonly: isSent,
           maxLines: 3,
-          hint: _kDefaultClosingText,
+          hint: _defaultClosingRemarks(),
         ),
         const SizedBox(height: 22),
 
@@ -2512,43 +2564,48 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                         // Status Toggle Buttons: [ Pending ] [ Completed ]
                         SizedBox(
                           width: 250,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _statusToggleButton(
-                                label: 'Pending',
-                                isActive: !isDone,
-                                activeColor: _kAmber,
-                                onTap: isDone
-                                    ? () {
-                                        context.read<MomBloc>().add(
-                                              UpdateMomPointStatusAction(
-                                                activityId: act.id,
-                                                pointId: p.id,
-                                                status: 'OPEN',
-                                              ),
-                                            );
-                                      }
-                                    : null,
-                              ),
-                              const SizedBox(width: 6),
-                              _statusToggleButton(
-                                label: 'Completed',
-                                isActive: isDone,
-                                activeColor: _kGreen,
-                                onTap: !isDone
-                                    ? () {
-                                        context.read<MomBloc>().add(
-                                              UpdateMomPointStatusAction(
-                                                activityId: act.id,
-                                                pointId: p.id,
-                                                status: 'DONE',
-                                              ),
-                                            );
-                                      }
-                                    : null,
-                              ),
-                            ],
+                          child: Builder(
+                            builder: (context) {
+                              final updatingId = _momUpdatingPointId(context);
+                              final isUpdating =
+                                  updatingId != null && updatingId == p.id;
+                              if (isUpdating) {
+                                return Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: _momPointStatusLoader(),
+                                );
+                              }
+                              return Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _statusToggleButton(
+                                    label: 'Pending',
+                                    isActive: !isDone,
+                                    activeColor: _kAmber,
+                                    onTap: isDone
+                                        ? () => _requestMomPointStatusUpdate(
+                                              activityId: act.id,
+                                              pointId: p.id,
+                                              status: 'OPEN',
+                                            )
+                                        : null,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  _statusToggleButton(
+                                    label: 'Completed',
+                                    isActive: isDone,
+                                    activeColor: _kGreen,
+                                    onTap: !isDone
+                                        ? () => _requestMomPointStatusUpdate(
+                                              activityId: act.id,
+                                              pointId: p.id,
+                                              status: 'DONE',
+                                            )
+                                        : null,
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -2565,15 +2622,71 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
 );
   }
 
+  String? _momUpdatingPointId(BuildContext context) {
+    final state = context.watch<MomBloc>().state;
+    if (state is! MomLoaded) return null;
+    final id = state.updatingMomPointId;
+    if (id == null || id.isEmpty) return null;
+    return id;
+  }
+
+  void _requestMomPointStatusUpdate({
+    required String activityId,
+    required String pointId,
+    required String status,
+  }) {
+    final state = context.read<MomBloc>().state;
+    if (state is MomLoaded &&
+        state.updatingMomPointId != null &&
+        state.updatingMomPointId!.isNotEmpty) {
+      return;
+    }
+    context.read<MomBloc>().add(
+          UpdateMomPointStatusAction(
+            activityId: activityId,
+            pointId: pointId,
+            status: status,
+          ),
+        );
+  }
+
+  Widget _momPointStatusLoader() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: _kBlue,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          'Updating...',
+          style: GoogleFonts.outfit(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: _kBlue,
+          ),
+        ),
+      ],
+    );
+  }
+
   // ── Mobile Responsive Action Point Cards ──────────────────────────────────
   Widget _buildActionPointsMobileCards(
     MomActivityModel act,
     List<MomPointModel> points,
   ) {
+    final updatingId = _momUpdatingPointId(context);
+
     return Column(
       children: List.generate(points.length, (idx) {
         final p = points[idx];
         final isDone = p.isDone;
+        final isUpdating = updatingId != null && updatingId == p.id;
 
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -2686,39 +2799,35 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                   const Spacer(),
-                  _statusToggleButton(
-                    label: 'Pending',
-                    isActive: !isDone,
-                    activeColor: _kAmber,
-                    onTap: isDone
-                        ? () {
-                            context.read<MomBloc>().add(
-                                  UpdateMomPointStatusAction(
-                                    activityId: act.id,
-                                    pointId: p.id,
-                                    status: 'OPEN',
-                                  ),
-                                );
-                          }
-                        : null,
-                  ),
-                  const SizedBox(width: 8),
-                  _statusToggleButton(
-                    label: 'Completed',
-                    isActive: isDone,
-                    activeColor: _kGreen,
-                    onTap: !isDone
-                        ? () {
-                            context.read<MomBloc>().add(
-                                  UpdateMomPointStatusAction(
-                                    activityId: act.id,
-                                    pointId: p.id,
-                                    status: 'DONE',
-                                  ),
-                                );
-                          }
-                        : null,
-                  ),
+                  if (isUpdating)
+                    _momPointStatusLoader()
+                  else ...[
+                    _statusToggleButton(
+                      label: 'Pending',
+                      isActive: !isDone,
+                      activeColor: _kAmber,
+                      onTap: isDone
+                          ? () => _requestMomPointStatusUpdate(
+                                activityId: act.id,
+                                pointId: p.id,
+                                status: 'OPEN',
+                              )
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    _statusToggleButton(
+                      label: 'Completed',
+                      isActive: isDone,
+                      activeColor: _kGreen,
+                      onTap: !isDone
+                          ? () => _requestMomPointStatusUpdate(
+                                activityId: act.id,
+                                pointId: p.id,
+                                status: 'DONE',
+                              )
+                          : null,
+                    ),
+                  ],
                 ],
               ),
             ],

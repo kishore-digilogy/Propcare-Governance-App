@@ -1,6 +1,7 @@
 import 'dart:developer' as developer;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/services/dashboard_period_store.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../data/datasources/dashboard_remote_datasource.dart';
@@ -69,6 +70,9 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
       dueFrom = range.$1;
       dueTo = range.$2;
     }
+
+    // Push period to Governance pages (one-way: dashboard → governance).
+    DashboardPeriodStore.instance.setPeriod(dueFrom, dueTo);
 
     emit(DashboardLoading(
       previousData: currentData,

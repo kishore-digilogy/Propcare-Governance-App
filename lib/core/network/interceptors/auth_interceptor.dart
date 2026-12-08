@@ -5,13 +5,12 @@ import '../../router/app_router.dart';
 import '../../storage/hive_storage.dart';
 import '../../utils/app_logger.dart';
 
-/// Common interceptor that manages:
-/// 1. Attaching `Cookie: pc_session=...` to all outgoing requests.
-/// 2. Attaching `X-CSRF-Token` for mutating requests (POST, PUT, PATCH, DELETE).
-/// 3. Attaching `X-PropCare-Request: 1` header.
-/// 4. Attaching `Origin` header matching APP_ORIGIN.
-/// 5. Capturing `set-cookie` from responses and storing `pc_session` in Hive.
-/// 6. Capturing `csrfToken` and user details from responses.
+/// Common interceptor that manages auth headers.
+///
+/// Matches Postman login headers:
+/// - `X-PropCare-Request: 1` (required — without it API returns 403)
+/// - `Origin` from [AppConfig.appOrigin]
+/// Bearer is attached after login. Cookie/CSRF stay off for now.
 class AuthInterceptor extends Interceptor {
   final String? Function()? tokenProvider;
 
@@ -19,31 +18,18 @@ class AuthInterceptor extends Interceptor {
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    // 1. Mandatory application header for Digilogy PropCare API
+    // Exact Postman / native header name. Dio header maps are case-insensitive —
+    // never remove this key after setting it (remove would wipe the value).
     options.headers['X-PropCare-Request'] = '1';
-
-    // 2. Mandatory origin header for CORS/CSRF validation
     options.headers['Origin'] = AppConfig.appOrigin;
+    options.headers['Accept'] ??= 'application/json';
+    options.headers['Content-Type'] ??= 'application/json';
 
-    // 3. Attach session cookie if present
-    final sessionCookie = HiveStorage.sessionCookie;
-    if (sessionCookie != null && sessionCookie.isNotEmpty) {
-      final cookieHeader = sessionCookie.startsWith('pc_session=')
-          ? sessionCookie
-          : 'pc_session=$sessionCookie';
-      options.headers['Cookie'] = cookieHeader;
-    }
+    // Avoid stale Cookie/CSRF colliding with Bearer auth.
+    options.headers.remove('Cookie');
+    options.headers.remove('X-CSRF-Token');
 
-    // 3. Attach CSRF token for mutating requests (POST, PUT, DELETE, PATCH)
-    final method = options.method.toUpperCase();
-    if (!['GET', 'HEAD', 'OPTIONS'].contains(method)) {
-      final csrfToken = HiveStorage.csrfToken;
-      if (csrfToken != null && csrfToken.isNotEmpty) {
-        options.headers['X-CSRF-Token'] = csrfToken;
-      }
-    }
-
-    // 4. Attach Bearer token fallback if present
+    // Bearer token (same as Postman Authorization → Bearer Token)
     final bearerToken = tokenProvider?.call() ?? HiveStorage.authToken;
     if (bearerToken != null &&
         bearerToken.isNotEmpty &&

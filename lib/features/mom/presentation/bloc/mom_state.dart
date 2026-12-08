@@ -35,6 +35,8 @@ class MomLoaded extends MomState {
   final bool momSendSuccess;
   final String? actionMessage;
   final String? actionError;
+  /// Point id while Pending/Completed status API is in flight.
+  final String? updatingMomPointId;
 
   const MomLoaded({
     required this.data,
@@ -49,6 +51,7 @@ class MomLoaded extends MomState {
     this.momSendSuccess = false,
     this.actionMessage,
     this.actionError,
+    this.updatingMomPointId,
   });
 
   /// Total count across all activities
@@ -143,6 +146,7 @@ class MomLoaded extends MomState {
     bool? momSendSuccess,
     String? Function()? actionMessage,
     String? Function()? actionError,
+    String? Function()? updatingMomPointId,
   }) {
     return MomLoaded(
       data: data ?? this.data,
@@ -162,6 +166,9 @@ class MomLoaded extends MomState {
           actionMessage != null ? actionMessage() : this.actionMessage,
       actionError:
           actionError != null ? actionError() : this.actionError,
+      updatingMomPointId: updatingMomPointId != null
+          ? updatingMomPointId()
+          : this.updatingMomPointId,
     );
   }
 
@@ -178,6 +185,7 @@ class MomLoaded extends MomState {
         isSendingMom,
         momSendSuccess,
         actionMessage,
+        updatingMomPointId,
         actionError,
       ];
 }

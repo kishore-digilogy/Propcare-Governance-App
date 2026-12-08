@@ -148,6 +148,8 @@ class ReportsBloc extends Bloc<ReportsEvent, ReportsState> {
     emit(current.copyWith(
       isRunningReport: true,
       runningExportKind: () => event.exportKind,
+      downloadedCsvContent: () => null,
+      downloadedReportTitle: () => null,
       downloadError: () => null,
     ));
 

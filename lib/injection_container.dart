@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:get_it/get_it.dart';
 
 import 'core/network/dio_client.dart';
@@ -81,7 +83,12 @@ Future<void> initDependencies() async {
   sl.registerLazySingleton<NetworkInfo>(() => _NetworkInfoImpl());
 
   // ══ TRACKING feature ══════════════════════════════════════════════════════
-  sl.registerLazySingleton<AppController>(() => AppController());
+  sl.registerLazySingleton<AppController>(() {
+    final controller = AppController();
+    // Start warm-up as soon as the controller is first resolved (often splash).
+    unawaited(controller.bootstrap());
+    return controller;
+  });
 }
 
 /// Resume duty tracking after first frame — must not block [runApp].
@@ -91,6 +98,10 @@ Future<void> resumeTrackingInBackground() async {
   } catch (_) {
     // Non-fatal: app should still open; tracking resumes later if needed.
   }
+  try {
+    // Kick tracking engine bootstrap early so dashboard is not waiting.
+    unawaited(sl<AppController>().bootstrap());
+  } catch (_) {}
 }
 
 /// Minimal NetworkInfo implementation.

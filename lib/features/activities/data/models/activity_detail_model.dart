@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../sites/data/models/site_model.dart';
+
 class EmailAttachmentModel extends Equatable {
   final String id;
   final String name;
@@ -88,11 +90,13 @@ class EmailRecipientModel extends Equatable {
 class ActivityTemplateItemModel extends Equatable {
   final String key;
   final String title;
+  final String section;
   final int sortOrder;
 
   const ActivityTemplateItemModel({
     required this.key,
     required this.title,
+    this.section = '',
     this.sortOrder = 0,
   });
 
@@ -100,6 +104,7 @@ class ActivityTemplateItemModel extends Equatable {
     return ActivityTemplateItemModel(
       key: json['key']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
+      section: json['section']?.toString() ?? '',
       sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
     );
   }
@@ -107,11 +112,12 @@ class ActivityTemplateItemModel extends Equatable {
   Map<String, dynamic> toJson() => {
         'key': key,
         'title': title,
+        if (section.isNotEmpty) 'section': section,
         'sortOrder': sortOrder,
       };
 
   @override
-  List<Object?> get props => [key, title, sortOrder];
+  List<Object?> get props => [key, title, section, sortOrder];
 }
 
 class ActivityAnswerItemModel extends Equatable {
@@ -304,6 +310,16 @@ class ActivityItemDetailModel extends Equatable {
 
   bool get isMmrMisActivity => isEmailOnlyActivity && !isRrActivity;
 
+  bool get isMachineTechnician =>
+      role.trim().toUpperCase() == 'MACHINE_TECHNICIAN';
+
+  /// Stable checklist answer key for a site machinery row.
+  static String machineryAnswerKey(MachineryItemModel m) {
+    if (m.masterId.trim().isNotEmpty) return m.masterId.trim();
+    if (m.code.trim().isNotEmpty) return 'MACHINE:${m.code.trim()}';
+    return 'MACHINE:${m.name.trim()}';
+  }
+
   String get emailActivityTypeLabel {
     if (isMmrMisActivity) return 'MMR / MIS Activity';
     if (isRrActivity) return 'R&R Activity';
@@ -482,6 +498,8 @@ class ActivitySiteDetailModel extends Equatable {
   final String status;
   final List<EmailRecipientModel> contactEmails;
   final List<EmailRecipientModel> ccEmails;
+  /// Site machinery — used for Machine Technician Equipment / PPM checklist.
+  final List<MachineryItemModel> machinery;
 
   const ActivitySiteDetailModel({
     required this.id,
@@ -500,7 +518,14 @@ class ActivitySiteDetailModel extends Equatable {
     required this.status,
     this.contactEmails = const [],
     this.ccEmails = const [],
+    this.machinery = const [],
   });
+
+  /// PPM-applicable machines (falls back to all when none flagged).
+  List<MachineryItemModel> get ppmMachinery {
+    final ppm = machinery.where((m) => m.ppmApplicable).toList();
+    return ppm.isNotEmpty ? ppm : machinery;
+  }
 
   factory ActivitySiteDetailModel.fromJson(Map<String, dynamic> json) {
     final contacts = <EmailRecipientModel>[];
@@ -530,6 +555,17 @@ class ActivitySiteDetailModel extends Equatable {
       }
     }
 
+    final machineryList = <MachineryItemModel>[];
+    if (json['machinery'] is List) {
+      for (final m in json['machinery'] as List) {
+        if (m is Map) {
+          machineryList.add(
+            MachineryItemModel.fromJson(Map<String, dynamic>.from(m)),
+          );
+        }
+      }
+    }
+
     return ActivitySiteDetailModel(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
@@ -547,6 +583,7 @@ class ActivitySiteDetailModel extends Equatable {
       status: json['status']?.toString() ?? 'LIVE',
       contactEmails: contacts,
       ccEmails: ccs,
+      machinery: machineryList,
     );
   }
 
@@ -561,6 +598,7 @@ class ActivitySiteDetailModel extends Equatable {
         zoneId,
         contactEmails,
         ccEmails,
+        machinery,
       ];
 }
 

@@ -165,6 +165,7 @@ class _RrPageState extends State<RrPage> {
           activityDetail: state.selectedActivityDetail!,
           isSubmittingVisit: state.isSubmittingVisit,
           isSendingMom: state.isSendingMom,
+          updatingMomPointId: state.updatingMomPointId,
           bloc: _bloc,
           onBack: () {
             _bloc.add(const CloseActivityDetail());

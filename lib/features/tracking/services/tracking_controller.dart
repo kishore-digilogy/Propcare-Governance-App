@@ -145,6 +145,7 @@ class AppController extends ChangeNotifier {
   bool _refreshingToday = false;
   bool _disposed = false;
   bool isLocatingPosition = false;
+  Future<void>? _bootstrapFuture;
 
   // ── Getters ──────────────────────────────────────────────────────────────
   bool get isMobile => _location.isMobile;
@@ -195,17 +196,41 @@ class AppController extends ChangeNotifier {
       todayStationary.where((e) => e.durationSeconds >= 20).length;
 
   // ── Boot ─────────────────────────────────────────────────────────────────
-  Future<void> bootstrap() async {
+  /// Warm local tracking state. Safe to call multiple times — only runs once.
+  ///
+  /// UI is unblocked immediately. First cold start used to wait on SQLite seed,
+  /// permissions, battery, employee restore, and native queue drain — that made
+  /// "Initializing Field Tracking Engine..." feel stuck on real devices.
+  Future<void> bootstrap() {
+    return _bootstrapFuture ??= _runBootstrap();
+  }
+
+  Future<void> _runBootstrap() async {
+    // Show dashboard check-in card right away; finish engine warm-up in background.
+    if (booting) {
+      booting = false;
+      _safeNotify();
+    }
+
     try {
       onboardingSeen = await _store.onboardingSeen();
-      office = await _configRepo.office();
-      sites = await _configRepo.sites();
+
+      // Independent I/O in parallel (was sequential before).
+      final parallel = await Future.wait<Object?>([
+        _configRepo.office(),
+        _configRepo.sites(),
+        _batteryService.refresh(),
+        _location.checkPermissions(),
+      ]);
+      office = parallel[0] as OfficeConfig?;
+      sites = (parallel[1] as List<Site>?) ?? _defaultSites;
+      battery = (parallel[2] as int?) ?? battery;
+      permissions = parallel[3] as PermissionReport?;
+
       if (office != null) {
         GeoAddressService.instance.registerOffice(office!);
       }
       GeoAddressService.instance.registerSites(sites);
-      battery = await _batteryService.refresh();
-      permissions = await _location.checkPermissions();
 
       final storedId = await _store.employeeId();
       if (storedId != null) {
@@ -242,7 +267,10 @@ class AppController extends ChangeNotifier {
             final db = await _db.database;
             await db.insert('employees', {
               ...seededEmp.toMap(),
-              'password_hash': AppDatabase.hashPassword(seededEmp.code, AppConfig.demoPassword),
+              'password_hash': AppDatabase.hashPassword(
+                seededEmp.code,
+                AppConfig.demoPassword,
+              ),
             }, conflictAlgorithm: ConflictAlgorithm.replace);
           } catch (_) {}
           employee = seededEmp;
@@ -251,7 +279,8 @@ class AppController extends ChangeNotifier {
         }
       }
 
-      await _drainQueue();
+      // Queue drain can be slow on first open — never block UI for it.
+      unawaited(_drainQueue());
       if (position == null && hasLocationPermission) {
         unawaited(refreshCurrentPosition(silent: true));
       }

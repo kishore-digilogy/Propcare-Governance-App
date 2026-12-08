@@ -165,7 +165,8 @@ class MomDetailInfoModel {
         if (messageId != null) 'messageId': messageId,
       };
 
-  bool get isSent => sentAt != null || (to.isNotEmpty && points.isNotEmpty);
+  /// Sent only when the server recorded a send timestamp.
+  bool get isSent => sentAt != null && sentAt!.trim().isNotEmpty;
 
   MomDetailInfoModel copyWith({
     List<String>? to,
@@ -286,14 +287,16 @@ class MomActivityModel {
   int get completedPoints => mom.points.where((p) => p.isDone).length;
   int get pendingPoints => mom.points.where((p) => !p.isDone).length;
 
-  /// Whether MOM is completed / sent
-  bool get isSent =>
-      mom.sentAt != null ||
-      mom.isSent ||
-      statusLabel.toLowerCase() == 'sent' ||
-      status.toUpperCase() == 'COMPLETED';
+  /// Whether MOM mail was sent (visit COMPLETED ≠ MOM sent).
+  bool get isSent {
+    final sentAt = mom.sentAt?.trim() ?? '';
+    if (sentAt.isNotEmpty) return true;
+    if (mom.isSent) return true;
+    final label = statusLabel.trim().toLowerCase();
+    return label == 'sent' || label == 'closed';
+  }
 
-  /// Whether MOM is pending
+  /// Whether MOM is pending (visit done / listed on MOM page, mail not sent)
   bool get isPending => !isSent;
 
   /// Formatted sent at string e.g. "25 Nov 2026, 10:49 Am"

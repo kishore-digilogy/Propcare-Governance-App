@@ -24,6 +24,7 @@ class ActivitiesLoaded extends ActivitiesState {
   final SiteActivitiesResponseModel activitiesResponse;
   final String? view; // 'mine' or 'below' or null
   final String? kind; // e.g. 'MIS,MMR'
+  final bool ops; // Overall Governance Operations flag (`ops=1`)
   final String? selectedSiteId;
   final String? selectedZoneId;
   final String? selectedClusterId;
@@ -42,6 +43,8 @@ class ActivitiesLoaded extends ActivitiesState {
   final bool isLoadingActivity;
   final bool isSubmittingVisit;
   final bool isSendingMom;
+  /// Point id currently being updated via Pending/Completed toggle.
+  final String? updatingMomPointId;
   final String? actionSuccessMessage;
   final String? actionErrorMessage;
 
@@ -77,6 +80,7 @@ class ActivitiesLoaded extends ActivitiesState {
     ),
     this.view,
     this.kind,
+    this.ops = false,
     this.selectedSiteId,
     this.selectedZoneId,
     this.selectedClusterId,
@@ -95,6 +99,7 @@ class ActivitiesLoaded extends ActivitiesState {
     this.isLoadingActivity = false,
     this.isSubmittingVisit = false,
     this.isSendingMom = false,
+    this.updatingMomPointId,
     this.actionSuccessMessage,
     this.actionErrorMessage,
   });
@@ -104,6 +109,7 @@ class ActivitiesLoaded extends ActivitiesState {
     SiteActivitiesResponseModel? activitiesResponse,
     String? Function()? view,
     String? Function()? kind,
+    bool? ops,
     String? Function()? selectedSiteId,
     String? Function()? selectedZoneId,
     String? Function()? selectedClusterId,
@@ -122,6 +128,7 @@ class ActivitiesLoaded extends ActivitiesState {
     bool? isLoadingActivity,
     bool? isSubmittingVisit,
     bool? isSendingMom,
+    String? Function()? updatingMomPointId,
     String? Function()? actionSuccessMessage,
     String? Function()? actionErrorMessage,
   }) {
@@ -130,6 +137,7 @@ class ActivitiesLoaded extends ActivitiesState {
       activitiesResponse: activitiesResponse ?? this.activitiesResponse,
       view: view != null ? view() : this.view,
       kind: kind != null ? kind() : this.kind,
+      ops: ops ?? this.ops,
       selectedSiteId: selectedSiteId != null ? selectedSiteId() : this.selectedSiteId,
       selectedZoneId: selectedZoneId != null ? selectedZoneId() : this.selectedZoneId,
       selectedClusterId: selectedClusterId != null ? selectedClusterId() : this.selectedClusterId,
@@ -149,6 +157,8 @@ class ActivitiesLoaded extends ActivitiesState {
       isLoadingActivity: isLoadingActivity ?? this.isLoadingActivity,
       isSubmittingVisit: isSubmittingVisit ?? this.isSubmittingVisit,
       isSendingMom: isSendingMom ?? this.isSendingMom,
+      updatingMomPointId:
+          updatingMomPointId != null ? updatingMomPointId() : this.updatingMomPointId,
       actionSuccessMessage: actionSuccessMessage != null ? actionSuccessMessage() : this.actionSuccessMessage,
       actionErrorMessage: actionErrorMessage != null ? actionErrorMessage() : this.actionErrorMessage,
     );
@@ -227,6 +237,7 @@ class ActivitiesLoaded extends ActivitiesState {
         activitiesResponse,
         view,
         kind,
+        ops,
         selectedSiteId,
         selectedZoneId,
         selectedClusterId,
@@ -245,6 +256,7 @@ class ActivitiesLoaded extends ActivitiesState {
         isLoadingActivity,
         isSubmittingVisit,
         isSendingMom,
+        updatingMomPointId,
         actionSuccessMessage,
         actionErrorMessage,
       ];

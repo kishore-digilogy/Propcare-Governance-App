@@ -309,11 +309,23 @@ class HiveStorage {
 
   // ── App State Flags ────────────────────────────────────────────────────────
 
-  static bool get isOnboardingSeen =>
-      getBool(StorageKeys.isOnboardingSeen);
+  /// Current PropCare About / Vision / Mission story.
+  /// Bump when story content or illustrations change meaningfully.
+  static const int currentOnboardingVersion = 2;
 
-  static Future<void> markOnboardingSeen() =>
-      put(StorageKeys.isOnboardingSeen, true);
+  /// True only after the user finishes/skips the current story version.
+  static bool get isOnboardingSeen {
+    final stored = get<dynamic>(StorageKeys.onboardingVersion);
+    final version = stored is int
+        ? stored
+        : int.tryParse(stored?.toString() ?? '') ?? 0;
+    return version >= currentOnboardingVersion;
+  }
+
+  static Future<void> markOnboardingSeen() async {
+    await put(StorageKeys.onboardingVersion, currentOnboardingVersion);
+    await put(StorageKeys.isOnboardingSeen, true);
+  }
 
   // ── Recent Emails (Max 5, Unique) ──────────────────────────────────────────
 

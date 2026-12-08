@@ -354,10 +354,25 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
     String actionLabel = 'check in',
     bool checkAlways = true,
   }) async {
+    if (_controller.isMobile && checkAlways) {
+      final permission = await Geolocator.checkPermission();
+      final needsPrompt = permission == LocationPermission.denied ||
+          permission == LocationPermission.whileInUse;
+      if (needsPrompt) {
+        if (!mounted) return false;
+        final accepted = await showBackgroundLocationDisclosureDialog(context);
+        if (!accepted || !mounted) return false;
+      }
+    }
+
+    if (!mounted) return false;
     final ready = await ensureGpsEnabledForDuty(
       context,
       actionLabel: actionLabel,
       requireMobile: _controller.isMobile,
+      // Disclosure already shown above — skip nested disclosure in ensureGps
+      requestBackgroundPermission: false,
+      showDisclosure: false,
     );
     if (!ready || !checkAlways || !_controller.isMobile) return ready;
 
@@ -1088,6 +1103,9 @@ class _LocationFieldTileState extends State<_LocationFieldTile> {
   bool _isRequestingPermission = false;
 
   Future<void> _handlePermissionRequest() async {
+    final accepted = await showBackgroundLocationDisclosureDialog(context);
+    if (!accepted || !mounted) return;
+
     setState(() => _isRequestingPermission = true);
     try {
       final report = await widget.controller.requestPermissions();

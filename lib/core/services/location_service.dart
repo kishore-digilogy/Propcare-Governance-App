@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:developer' as developer;
+
 import 'package:battery_plus/battery_plus.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -117,15 +119,36 @@ class LocationService {
       );
     }
 
-    // 3. Obtain current position
+    // 3. Prefer a recent last-known fix (huge win on first open / cold GPS)
+    Position? lastKnown;
+    try {
+      lastKnown = await Geolocator.getLastKnownPosition();
+    } catch (_) {}
+    if (lastKnown != null) {
+      final age = DateTime.now().difference(lastKnown.timestamp);
+      if (age < const Duration(minutes: 2)) {
+        final battery = await _readBatteryPercent();
+        return LocationResult(
+          latitude: lastKnown.latitude,
+          longitude: lastKnown.longitude,
+          accuracy: lastKnown.accuracy,
+          capturedAt: DateTime.now().toUtc().toIso8601String(),
+          batteryPercent: battery,
+          isMock: lastKnown.isMocked,
+        );
+      }
+    }
+
+    // 4. Fresh fix — high accuracy with a hard Dart timeout (OEM timeLimit alone can hang)
+    const timeout = Duration(seconds: 8);
     Position position;
     try {
       position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
+          timeLimit: timeout,
         ),
-      );
+      ).timeout(timeout + const Duration(seconds: 1));
     } catch (e) {
       developer.log(
         'getCurrentPosition timed out or failed, falling back to last known position: $e',
@@ -137,13 +160,17 @@ class LocationService {
           'Location services are disabled on your device. Please turn on GPS.',
         );
       }
-      final lastKnown = await Geolocator.getLastKnownPosition();
       if (lastKnown != null) {
         position = lastKnown;
       } else {
-        throw Exception(
-          'Unable to acquire GPS coordinates. Please ensure you have a clear GPS signal and try again.',
-        );
+        final fallback = await Geolocator.getLastKnownPosition();
+        if (fallback != null) {
+          position = fallback;
+        } else {
+          throw Exception(
+            'Unable to acquire GPS coordinates. Please ensure you have a clear GPS signal and try again.',
+          );
+        }
       }
     }
 

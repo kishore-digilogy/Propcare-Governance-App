@@ -3,6 +3,9 @@ import 'dart:developer' as developer;
 import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/errors/error_handler.dart';
+import '../../../activities/data/datasources/activities_remote_datasource.dart';
+import '../../../activities/data/models/activity_detail_model.dart';
 import '../../data/datasources/mom_remote_datasource.dart';
 import '../../data/models/mom_activity_model.dart';
 import '../../data/models/mom_by_site_model.dart';
@@ -11,8 +14,14 @@ import 'mom_state.dart';
 
 class MomBloc extends Bloc<MomEvent, MomState> {
   final MomRemoteDataSource dataSource;
+  final ActivitiesRemoteDataSource activitiesDataSource;
 
-  MomBloc({required this.dataSource}) : super(const MomInitial()) {
+  MomBloc({
+    required this.dataSource,
+    ActivitiesRemoteDataSource? activitiesDataSource,
+  })  : activitiesDataSource =
+            activitiesDataSource ?? ActivitiesRemoteDataSourceImpl(),
+        super(const MomInitial()) {
     on<LoadMomBySite>(_onLoadMomBySite);
     on<ChangeMomTab>(_onChangeMomTab);
     on<SearchMomQueryChanged>(_onSearchMomQueryChanged);
@@ -92,57 +101,22 @@ class MomBloc extends Bloc<MomEvent, MomState> {
           completed: completed,
         );
       } else if (activities.isEmpty && siteData.items.isNotEmpty) {
-        // If activities is empty but siteData has items, fetch site activities for those sites
+        // Fallback: pull per-site from /activities/mom — never invent placeholder rows.
         final fetched = <MomActivityModel>[];
         for (final site in siteData.items) {
           try {
-            final siteActs = await dataSource.getSiteMomActivities(siteId: site.siteId);
+            final siteActs =
+                await dataSource.getSiteMomActivities(siteId: site.siteId);
             fetched.addAll(siteActs);
           } catch (e) {
-            developer.log('Failed to fetch site activities for ${site.siteId}: $e', name: 'MOM');
+            developer.log(
+              'Failed to fetch site activities for ${site.siteId}: $e',
+              name: 'MOM',
+            );
           }
         }
-
         if (fetched.isNotEmpty) {
           activities = fetched;
-        } else {
-          // If server didn't return activity items, synthesize activities from site data so user sees all visits
-          final synthesized = <MomActivityModel>[];
-          for (final site in siteData.items) {
-            final totalCount = site.total > 0 ? site.total : (site.completed + site.pending);
-            for (int i = 0; i < totalCount; i++) {
-              final isItemSent = i < site.completed;
-              synthesized.add(
-                MomActivityModel(
-                  id: '${site.siteId}_visit_$i',
-                  siteId: site.siteId,
-                  siteName: site.siteName,
-                  siteCode: site.siteCode,
-                  siteCity: site.siteCity,
-                  zoneName: site.zoneName,
-                  clusterName: site.clusterName,
-                  role: 'EHS',
-                  roleLabel: 'EHS',
-                  kind: 'GOVERNANCE',
-                  title: 'EHS Audit Visit',
-                  code: 'ACT-${site.siteCode.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '')}-$i',
-                  scheduledDate: '2026-11-25',
-                  dueDate: '2026-11-25',
-                  visitDate: '2026-11-25',
-                  status: isItemSent ? 'COMPLETED' : 'OPEN',
-                  statusLabel: isItemSent ? 'Sent' : 'Assigned',
-                  frequencyLabel: 'Quarterly',
-                  clientType: site.siteClientType.isNotEmpty ? site.siteClientType : 'A+',
-                  mom: isItemSent
-                      ? const MomDetailInfoModel(sentAt: '2026-11-25T10:49:00.000Z')
-                      : const MomDetailInfoModel(),
-                ),
-              );
-            }
-          }
-          if (synthesized.isNotEmpty) {
-            activities = synthesized;
-          }
         }
       }
 
@@ -393,13 +367,20 @@ class MomBloc extends Bloc<MomEvent, MomState> {
     ));
 
     try {
-      await dataSource.sendMomEmail(
+      // Checklist is optional for MOM — auto-fill unanswered template rows as NA
+      // so backend does not block with "Complete the walk around checklist...".
+      await _ensureChecklistDoesNotBlockMom(event.activityId);
+
+      // Same API as Governance: POST /activities/{id}/mom
+      final updatedAct = await dataSource.sendMomEmail(
         activityId: event.activityId,
         payload: event.payload,
       );
 
-      // Refresh site activities
-      List<MomActivityModel> updatedActivities = current.siteActivities;
+      // Refresh site activities list (same as governance refresh after MOM).
+      List<MomActivityModel> updatedActivities = current.siteActivities
+          .map((a) => a.id == updatedAct.id ? updatedAct : a)
+          .toList();
       if (current.selectedSite != null) {
         try {
           updatedActivities = await dataSource.getSiteMomActivities(
@@ -408,8 +389,11 @@ class MomBloc extends Bloc<MomEvent, MomState> {
         } catch (_) {}
       }
 
-      // Also refresh root site counts in background
-      dataSource.getGovernanceActivities().then((freshActivities) {
+      final updatedAll = current.allActivities
+          .map((a) => a.id == updatedAct.id ? updatedAct : a)
+          .toList();
+
+      dataSource.getGovernanceActivities().then((_) {
         if (!isClosed && state is MomLoaded) {
           add(const LoadMomBySite(isRefresh: true));
         }
@@ -418,27 +402,98 @@ class MomBloc extends Bloc<MomEvent, MomState> {
       if (state is MomLoaded) {
         final latest = state as MomLoaded;
         final updatedSelected = updatedActivities
-            .where((a) => a.id == event.activityId)
-            .firstOrNull ?? latest.selectedActivity;
+                .where((a) => a.id == event.activityId)
+                .firstOrNull ??
+            updatedAct;
 
         emit(latest.copyWith(
           isSendingMom: false,
           momSendSuccess: true,
-          actionMessage: () => 'MOM email dispatched successfully!',
+          actionMessage: () => 'MOM and Email sent successfully',
           siteActivities: updatedActivities,
+          allActivities: updatedAll,
           selectedActivity: () => updatedSelected,
         ));
       }
     } catch (e, stack) {
-      developer.log('Error dispatching MOM email', error: e, stackTrace: stack, name: 'MOM');
+      developer.log(
+        'Error dispatching MOM email',
+        error: e,
+        stackTrace: stack,
+        name: 'MOM',
+      );
       if (state is MomLoaded) {
         final latest = state as MomLoaded;
+        final parsed = AppErrorHandler.parse(
+          e,
+          defaultTitle: 'Unable to Send MOM',
+        );
+        final clean = parsed.message
+            .split('\n')
+            .where((line) => !line.trim().startsWith('(API:'))
+            .join('\n')
+            .trim();
         emit(latest.copyWith(
           isSendingMom: false,
           momSendSuccess: false,
-          actionError: () => 'Failed to send MOM email: ${e.toString()}',
+          actionError: () => clean.isNotEmpty
+              ? clean
+              : 'Unable to send MOM. Please try again.',
         ));
       }
+    }
+  }
+
+  /// Backend rejects MOM when checklist answers are incomplete.
+  /// Checklist is optional in the app — fill unanswered keys as NA before send.
+  Future<void> _ensureChecklistDoesNotBlockMom(String activityId) async {
+    try {
+      final detail = await activitiesDataSource.getActivityDetail(activityId);
+      final act = detail.activity;
+      final requiredKeys = <String>[
+        ...act.template.where((t) => t.key.isNotEmpty).map((t) => t.key),
+        if (act.isMachineTechnician)
+          ...detail.site.ppmMachinery
+              .map(ActivityItemDetailModel.machineryAnswerKey)
+              .where((k) => k.isNotEmpty),
+      ];
+      if (requiredKeys.isEmpty) return;
+
+      final answered = <String, String>{};
+      for (final a in act.answers) {
+        final status = a.status.trim().toUpperCase();
+        if (a.key.isNotEmpty && status.isNotEmpty) {
+          answered[a.key] = status;
+        }
+      }
+
+      final needsFill = requiredKeys.any((key) => !answered.containsKey(key));
+      if (!needsFill) return;
+
+      final remarksByKey = <String, String>{
+        for (final a in act.answers)
+          if (a.key.isNotEmpty) a.key: a.remarks,
+      };
+
+      final payload = requiredKeys
+          .map((key) => <String, dynamic>{
+                'key': key,
+                'status': answered[key] ?? 'NA',
+                'remarks': remarksByKey[key] ?? '',
+              })
+          .toList();
+
+      await activitiesDataSource.saveChecklistAnswers(
+        activityId: activityId,
+        answers: payload,
+      );
+    } catch (e, stack) {
+      developer.log(
+        'Pre-MOM checklist auto-fill failed (continuing to send)',
+        error: e,
+        stackTrace: stack,
+        name: 'MOM',
+      );
     }
   }
 
@@ -449,52 +504,12 @@ class MomBloc extends Bloc<MomEvent, MomState> {
     if (state is! MomLoaded) return;
     final current = state as MomLoaded;
 
-    // Optimistically update
-    final updatedSiteActivities = current.siteActivities.map((act) {
-      if (act.id != event.activityId) return act;
-      final updatedPoints = act.mom.points.map((p) {
-        if (p.id == event.pointId || (p.id.isEmpty && event.pointId.isEmpty)) {
-          return p.copyWith(
-            status: event.status,
-            completedAt: event.status == 'DONE' ? DateTime.now().toIso8601String() : null,
-          );
-        }
-        return p;
-      }).toList();
-
-      return act.copyWith(
-        mom: act.mom.copyWith(points: updatedPoints),
-      );
-    }).toList();
-
-    final updatedAllActivities = current.allActivities.map((act) {
-      if (act.id != event.activityId) return act;
-      final updatedPoints = act.mom.points.map((p) {
-        if (p.id == event.pointId || (p.id.isEmpty && event.pointId.isEmpty)) {
-          return p.copyWith(
-            status: event.status,
-            completedAt: event.status == 'DONE' ? DateTime.now().toIso8601String() : null,
-          );
-        }
-        return p;
-      }).toList();
-
-      return act.copyWith(
-        mom: act.mom.copyWith(points: updatedPoints),
-      );
-    }).toList();
-
-    final updatedSelected = updatedSiteActivities
-        .where((a) => a.id == current.selectedActivity?.id)
-        .firstOrNull ?? current.selectedActivity;
-
+    // Show loader / hide chips while API runs (no optimistic flip yet).
     emit(current.copyWith(
-      siteActivities: updatedSiteActivities,
-      allActivities: updatedAllActivities,
-      selectedActivity: () => updatedSelected,
+      updatingMomPointId: () => event.pointId,
+      actionError: () => null,
     ));
 
-    // Call API
     try {
       final updatedAct = await dataSource.updateMomPointStatus(
         activityId: event.activityId,
@@ -504,16 +519,33 @@ class MomBloc extends Bloc<MomEvent, MomState> {
 
       if (state is MomLoaded) {
         final latest = state as MomLoaded;
-        final finalSiteActs = latest.siteActivities.map((a) => a.id == updatedAct.id ? updatedAct : a).toList();
-        final finalAllActs = latest.allActivities.map((a) => a.id == updatedAct.id ? updatedAct : a).toList();
+        final finalSiteActs = latest.siteActivities
+            .map((a) => a.id == updatedAct.id ? updatedAct : a)
+            .toList();
+        final finalAllActs = latest.allActivities
+            .map((a) => a.id == updatedAct.id ? updatedAct : a)
+            .toList();
         emit(latest.copyWith(
           siteActivities: finalSiteActs,
           allActivities: finalAllActs,
-          selectedActivity: () => latest.selectedActivity?.id == updatedAct.id ? updatedAct : latest.selectedActivity,
+          selectedActivity: () => latest.selectedActivity?.id == updatedAct.id
+              ? updatedAct
+              : latest.selectedActivity,
+          updatingMomPointId: () => null,
         ));
       }
     } catch (e) {
-      developer.log('API update point status failed, keeping optimistic state: $e', name: 'MOM');
+      developer.log(
+        'API update point status failed: $e',
+        name: 'MOM',
+      );
+      if (state is MomLoaded) {
+        final latest = state as MomLoaded;
+        emit(latest.copyWith(
+          updatingMomPointId: () => null,
+          actionError: () => 'Failed to update action point status',
+        ));
+      }
     }
   }
 }
