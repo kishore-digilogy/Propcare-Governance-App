@@ -70,6 +70,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
         child: RefreshIndicator(
           onRefresh: _load,
           child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
             children: [
               Text(
@@ -128,13 +129,16 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.only(top: 80),
-                  child: ConnectedNodesLoader(message: 'Loading reports...'),
+                  child: ConnectedNodesLoader(
+                    message: 'Loading reports...',
+                    fullScreen: false,
+                  ),
                 )
               else if (_error != null)
                 _EmptyCard(
                   icon: Icons.error_outline_rounded,
                   title: 'Unable to load',
-                  subtitle: _error!,
+                  subtitle: _error ?? 'Something went wrong',
                   actionLabel: 'Retry',
                   onAction: _load,
                 )

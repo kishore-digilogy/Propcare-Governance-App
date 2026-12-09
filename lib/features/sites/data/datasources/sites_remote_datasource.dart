@@ -16,6 +16,8 @@ abstract class SitesRemoteDataSource {
     String? status,
     String? search,
     String? tab,
+    String? transition,
+    String? industryTypeId,
   });
 
   Future<RenewalSitesResponseModel> getRenewalSites({
@@ -92,6 +94,8 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
     String? status,
     String? search,
     String? tab,
+    String? transition,
+    String? industryTypeId,
   }) async {
     const path = '/sites';
     final queryParams = <String, dynamic>{
@@ -120,6 +124,16 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
     if (tab != null && tab.isNotEmpty && tab != 'All') {
       queryParams['tab'] = tab;
     }
+    if (transition != null &&
+        transition.isNotEmpty &&
+        transition.toUpperCase() != 'ALL') {
+      queryParams['transition'] = transition.toUpperCase();
+    }
+    if (industryTypeId != null &&
+        industryTypeId.isNotEmpty &&
+        industryTypeId != 'ALL') {
+      queryParams['industryTypeId'] = industryTypeId;
+    }
 
     final response = await _dio.get(
       path,
@@ -134,13 +148,14 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
       return const SitesResponseModel(
         items: [],
         total: 0,
-        tabCounts: SiteTabCountsModel(
+        tabCounts: const SiteTabCountsModel(
           all: 0,
           draft: 0,
           live: 0,
           transition: 0,
           delayed: 0,
           special: 0,
+          lost: 0,
         ),
       );
     } else {

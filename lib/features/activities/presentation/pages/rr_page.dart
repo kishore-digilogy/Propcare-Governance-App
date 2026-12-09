@@ -4,9 +4,11 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/models/meta_model.dart';
+import '../../../../core/services/dashboard_period_store.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/widgets/custom_dropdown_button2.dart';
 import '../../../../core/widgets/app_shimmer.dart';
+import '../../../../core/widgets/period_preset_chips.dart';
 import '../../data/datasources/activities_remote_datasource.dart';
 import '../../data/models/site_activity_item_model.dart';
 import '../bloc/activities_bloc.dart';
@@ -16,10 +18,18 @@ import '../widgets/activity_execution_view.dart';
 
 class RrPage extends StatefulWidget {
   final ActivitiesBloc? bloc;
+  /// Snapshot from dashboard period (same as governance).
+  final String? initialDueFrom;
+  final String? initialDueTo;
+  /// From dashboard metric tap: completed | pending | due (null = all).
+  final String? initialStatus;
 
   const RrPage({
     super.key,
     this.bloc,
+    this.initialDueFrom,
+    this.initialDueTo,
+    this.initialStatus,
   });
 
   @override
@@ -31,6 +41,38 @@ class _RrPageState extends State<RrPage> {
   late final TextEditingController _searchController;
   final bool _ownsBloc = false;
   bool _isTableView = false;
+  /// Metric card counts from unfiltered (or first) load — stay stable on status tap.
+  SiteActivityCountsModel? _stickyCounts;
+
+  (String? from, String? to) _resolvedPeriod() {
+    final from = widget.initialDueFrom?.trim();
+    final to = widget.initialDueTo?.trim();
+    final hasSnap = (from != null && from.isNotEmpty) ||
+        (to != null && to.isNotEmpty);
+    if (hasSnap) {
+      return (
+        (from != null && from.isNotEmpty) ? from : null,
+        (to != null && to.isNotEmpty) ? to : null,
+      );
+    }
+    final store = DashboardPeriodStore.instance;
+    store.ensureDefaultThisMonth();
+    return (store.dueFrom, store.dueTo);
+  }
+
+  String _formatDueLabel(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    final d = DateTime.tryParse(iso);
+    if (d == null) return iso;
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${d.day} ${months[d.month - 1]} ${d.year}';
+  }
+
+  String _toApiDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   @override
   void initState() {
@@ -41,12 +83,34 @@ class _RrPageState extends State<RrPage> {
         );
     _searchController = TextEditingController();
 
-    _bloc.add(const LoadActivities(
+    final period = _resolvedPeriod();
+    final status = widget.initialStatus?.trim().isEmpty == true
+        ? null
+        : widget.initialStatus?.toLowerCase();
+    _bloc.add(LoadActivities(
       kind: 'RR',
       limit: 10,
+      status: status,
+      dueFrom: period.$1,
+      dueTo: period.$2,
     ));
 
     _searchController.addListener(_onSearchChanged);
+  }
+
+  bool _isStatusSelected(String? selected, String? target) {
+    if (target == null) return selected == null || selected!.isEmpty;
+    return selected?.toLowerCase() == target.toLowerCase();
+  }
+
+  void _applyStatusFilter(ActivitiesLoaded state, String? status) {
+    final next = _isStatusSelected(state.selectedStatus, status) ? null : status;
+    _bloc.add(ApplyActivitiesFilters(
+      siteId: state.selectedSiteId,
+      status: next,
+      dueFrom: state.dueFrom,
+      dueTo: state.dueTo,
+    ));
   }
 
   void _onSearchChanged() {
@@ -135,9 +199,12 @@ class _RrPageState extends State<RrPage> {
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: () {
-                  _bloc.add(const LoadActivities(
+                  final period = _resolvedPeriod();
+                  _bloc.add(LoadActivities(
                     kind: 'RR',
                     limit: 10,
+                    dueFrom: period.$1,
+                    dueTo: period.$2,
                     isRefresh: true,
                   ));
                 },
@@ -184,6 +251,8 @@ class _RrPageState extends State<RrPage> {
                 limit: 10,
                 siteId: state.selectedSiteId,
                 status: state.selectedStatus,
+                dueFrom: state.dueFrom,
+                dueTo: state.dueTo,
                 isRefresh: true,
               ));
             },
@@ -200,12 +269,12 @@ class _RrPageState extends State<RrPage> {
                   _buildHeader(context, state),
                   const SizedBox(height: 14),
 
-                  // 2. Top Metric Cards (Total Activity, Completed, Pending, Due)
-                  _buildTopStatCards(state),
+                  // 2. Filters at top (search, site, status, due from/to)
+                  _buildFilterBar(context, state),
                   const SizedBox(height: 14),
 
-                  // 3. Search and Quick Filters
-                  _buildFilterBar(context, state),
+                  // 3. Top Metric Cards (Total Activity, Completed, Pending, Due)
+                  _buildTopStatCards(state),
                   const SizedBox(height: 14),
 
                   // 4. Section Header with Cards / Table toggle
@@ -282,8 +351,13 @@ class _RrPageState extends State<RrPage> {
   }
 
   Widget _buildTopStatCards(ActivitiesLoaded state) {
-    final counts = state.activitiesResponse.counts;
-    final total = state.activitiesResponse.total;
+    final selected = state.selectedStatus?.toLowerCase();
+    final hasStatus = selected != null && selected.isNotEmpty;
+    // Refresh sticky baseline when showing all; keep prior when status-filtered.
+    if (!hasStatus || _stickyCounts == null) {
+      _stickyCounts = state.activitiesResponse.counts;
+    }
+    final counts = _stickyCounts ?? state.activitiesResponse.counts;
     final completed = counts.completed;
     final pending = counts.summaryPending > 0
         ? counts.summaryPending
@@ -291,6 +365,10 @@ class _RrPageState extends State<RrPage> {
     final due = counts.summaryOverdue > 0
         ? counts.summaryOverdue
         : counts.overdue;
+    // Keep Total stable when a status filter is applied (not response.total).
+    final total = counts.summaryTotal > 0
+        ? counts.summaryTotal
+        : (counts.all > 0 ? counts.all : (completed + pending + due));
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -306,6 +384,13 @@ class _RrPageState extends State<RrPage> {
           bgTint: Colors.white,
           borderColor: const Color(0xFFE2E8F0),
           isCompact: isNarrow,
+          // Total never shows a selected border highlight.
+          isSelected: false,
+          onTap: () {
+            if (selected != null && selected.isNotEmpty) {
+              _applyStatusFilter(state, null);
+            }
+          },
         );
 
         final cardCompleted = _buildCountCard(
@@ -318,6 +403,8 @@ class _RrPageState extends State<RrPage> {
           bgTint: const Color(0xFFF0FDF4),
           borderColor: const Color(0xFFBBF7D0),
           isCompact: isNarrow,
+          isSelected: _isStatusSelected(selected, 'completed'),
+          onTap: () => _applyStatusFilter(state, 'completed'),
         );
 
         final cardPending = _buildCountCard(
@@ -330,6 +417,8 @@ class _RrPageState extends State<RrPage> {
           bgTint: const Color(0xFFF8FAFC),
           borderColor: const Color(0xFFDBEAFE),
           isCompact: isNarrow,
+          isSelected: _isStatusSelected(selected, 'pending'),
+          onTap: () => _applyStatusFilter(state, 'pending'),
         );
 
         final cardDue = _buildCountCard(
@@ -343,6 +432,8 @@ class _RrPageState extends State<RrPage> {
           borderColor: due > 0 ? const Color(0xFFFECACA) : const Color(0xFFE2E8F0),
           isAlert: due > 0,
           isCompact: isNarrow,
+          isSelected: _isStatusSelected(selected, 'due'),
+          onTap: () => _applyStatusFilter(state, 'due'),
         );
 
         if (isNarrow) {
@@ -393,75 +484,99 @@ class _RrPageState extends State<RrPage> {
     required Color borderColor,
     bool isAlert = false,
     bool isCompact = false,
+    bool isSelected = false,
+    VoidCallback? onTap,
   }) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isCompact ? 10 : 14,
-        vertical: isCompact ? 6 : 8,
-      ),
-      decoration: BoxDecoration(
-        color: bgTint,
+    final selectedBorder =
+        isAlert ? const Color(0xFFDC2626) : iconColor;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: borderColor),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x04000000),
-            blurRadius: 3,
-            offset: Offset(0, 1),
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompact ? 10 : 14,
+            vertical: isCompact ? 6 : 8,
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.outfit(
-                    fontSize: isCompact ? 11 : 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: isAlert ? const Color(0xFFB91C1C) : const Color(0xFF64748B),
-                  ),
-                ),
-              ),
-              Container(
-                width: isCompact ? 22 : 28,
-                height: isCompact ? 22 : 28,
-                decoration: BoxDecoration(
-                  color: iconBgColor,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Icon(icon, size: isCompact ? 12 : 15, color: iconColor),
+          decoration: BoxDecoration(
+            color: bgTint,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected ? selectedBorder : borderColor,
+              width: isSelected ? 2 : 1,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x04000000),
+                blurRadius: 3,
+                offset: Offset(0, 1),
               ),
             ],
           ),
-          SizedBox(height: isCompact ? 2 : 4),
-          Text(
-            '$count',
-            style: GoogleFonts.outfit(
-              fontSize: isCompact ? 17 : 22,
-              fontWeight: FontWeight.w800,
-              color: isAlert ? const Color(0xFF991B1B) : const Color(0xFF0F172A),
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        fontSize: isCompact ? 11 : 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: isAlert
+                            ? const Color(0xFFB91C1C)
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    width: isCompact ? 22 : 28,
+                    height: isCompact ? 22 : 28,
+                    decoration: BoxDecoration(
+                      color: iconBgColor,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Icon(
+                      icon,
+                      size: isCompact ? 12 : 15,
+                      color: iconColor,
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: isCompact ? 2 : 4),
+              Text(
+                '$count',
+                style: GoogleFonts.outfit(
+                  fontSize: isCompact ? 17 : 22,
+                  fontWeight: FontWeight.w800,
+                  color: isAlert
+                      ? const Color(0xFF991B1B)
+                      : const Color(0xFF0F172A),
+                ),
+              ),
+              SizedBox(height: isCompact ? 1 : 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  fontSize: isCompact ? 9.5 : 10.5,
+                  fontWeight: FontWeight.w500,
+                  color: isAlert
+                      ? const Color(0xFFDC2626)
+                      : const Color(0xFF94A3B8),
+                ),
+              ),
+            ],
           ),
-          SizedBox(height: isCompact ? 1 : 2),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.outfit(
-              fontSize: isCompact ? 9.5 : 10.5,
-              fontWeight: FontWeight.w500,
-              color: isAlert ? const Color(0xFFDC2626) : const Color(0xFF94A3B8),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -474,18 +589,13 @@ class _RrPageState extends State<RrPage> {
       ...state.knownSites.map((s) => DropdownItemOption(value: s.siteId, label: s.siteName)),
     ];
 
-    final statusOptions = const <DropdownItemOption<String?>>[
-      DropdownItemOption(value: null, label: 'Status'),
-      DropdownItemOption(value: 'completed', label: 'Completed'),
-      DropdownItemOption(value: 'pending', label: 'Pending'),
-      DropdownItemOption(value: 'due', label: 'Due'),
-    ];
-
     int activeCount = 0;
     if (state.selectedSiteId != null) activeCount++;
     if (state.selectedStatus != null) activeCount++;
     if (state.selectedZoneId != null) activeCount++;
     if (state.selectedClusterId != null) activeCount++;
+    if (state.dueFrom != null && state.dueFrom!.isNotEmpty) activeCount++;
+    if (state.dueTo != null && state.dueTo!.isNotEmpty) activeCount++;
 
     final searchField = Container(
       height: 40,
@@ -586,15 +696,24 @@ class _RrPageState extends State<RrPage> {
       },
     );
 
-    final statusDropdown = CustomDropdownButton2<String?>(
-      selectedValue: state.selectedStatus?.toLowerCase(),
-      options: statusOptions,
-      placeholder: 'Status',
-      buttonHeight: 38,
-      onSelect: (val) {
-        _bloc.add(ChangeActivitiesStatusFilter(val));
-      },
-    );
+    Future<void> pickDueDate({required bool isFrom}) async {
+      final current = isFrom ? state.dueFrom : state.dueTo;
+      final initial = DateTime.tryParse(current ?? '') ?? DateTime.now();
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: initial,
+        firstDate: DateTime(2020),
+        lastDate: DateTime(2035),
+      );
+      if (picked == null) return;
+      final value = _toApiDate(picked);
+      _bloc.add(ApplyActivitiesFilters(
+        siteId: state.selectedSiteId,
+        status: state.selectedStatus,
+        dueFrom: isFrom ? value : state.dueFrom,
+        dueTo: isFrom ? state.dueTo : value,
+      ));
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -607,11 +726,51 @@ class _RrPageState extends State<RrPage> {
           ],
         ),
         const SizedBox(height: 10),
+        siteDropdown,
+        const SizedBox(height: 10),
+        PeriodPresetChips(
+          dueFrom: state.dueFrom,
+          dueTo: state.dueTo,
+          onPeriodSelected: (from, to) {
+            _stickyCounts = null;
+            _bloc.add(ApplyActivitiesFilters(
+              siteId: state.selectedSiteId,
+              status: state.selectedStatus,
+              dueFrom: from,
+              dueTo: to,
+            ));
+          },
+        ),
+        const SizedBox(height: 10),
         Row(
           children: [
-            Expanded(child: siteDropdown),
+            Expanded(
+              child: _dateFilterTile(
+                label: 'Due From',
+                value: state.dueFrom,
+                onTap: () => pickDueDate(isFrom: true),
+                onClear: () => _bloc.add(ApplyActivitiesFilters(
+                  siteId: state.selectedSiteId,
+                  status: state.selectedStatus,
+                  dueFrom: null,
+                  dueTo: state.dueTo,
+                )),
+              ),
+            ),
             const SizedBox(width: 10),
-            Expanded(child: statusDropdown),
+            Expanded(
+              child: _dateFilterTile(
+                label: 'Due To',
+                value: state.dueTo,
+                onTap: () => pickDueDate(isFrom: false),
+                onClear: () => _bloc.add(ApplyActivitiesFilters(
+                  siteId: state.selectedSiteId,
+                  status: state.selectedStatus,
+                  dueFrom: state.dueFrom,
+                  dueTo: null,
+                )),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 10),
@@ -689,7 +848,8 @@ class _RrPageState extends State<RrPage> {
   }
 
   Widget _buildSectionHeader(ActivitiesLoaded state) {
-    final count = state.filteredActivities.length;
+    // API total for current filters — not the current page slice.
+    final count = state.activitiesResponse.total;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1153,7 +1313,67 @@ class _RrPageState extends State<RrPage> {
     );
   }
 
+  Widget _dateFilterTile({
+    required String label,
+    required String? value,
+    required VoidCallback onTap,
+    required VoidCallback onClear,
+  }) {
+    final hasValue = value != null && value.isNotEmpty;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: hasValue ? const Color(0xFFEFF6FF) : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: hasValue
+                ? AppColors.primary.withValues(alpha: 0.45)
+                : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.calendar_today_rounded,
+              size: 16,
+              color: hasValue ? AppColors.primary : const Color(0xFF94A3B8),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                hasValue ? _formatDueLabel(value) : label,
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: hasValue ? FontWeight.w600 : FontWeight.w500,
+                  color: hasValue
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFF94A3B8),
+                ),
+              ),
+            ),
+            if (hasValue)
+              InkWell(
+                onTap: onClear,
+                borderRadius: BorderRadius.circular(10),
+                child: const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(Icons.close_rounded, size: 16, color: Color(0xFF94A3B8)),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showFilterBottomSheet(BuildContext context, ActivitiesLoaded state, MetaDataModel meta) {
+    String? draftDueFrom = state.dueFrom;
+    String? draftDueTo = state.dueTo;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
@@ -1162,60 +1382,150 @@ class _RrPageState extends State<RrPage> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (bottomSheetContext) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(bottomSheetContext).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            Future<void> pickDueDate({required bool isFrom}) async {
+              final initial = DateTime.tryParse(
+                    isFrom ? (draftDueFrom ?? '') : (draftDueTo ?? ''),
+                  ) ??
+                  DateTime.now();
+              final picked = await showDatePicker(
+                context: ctx,
+                initialDate: initial,
+                firstDate: DateTime(2020),
+                lastDate: DateTime(2035),
+              );
+              if (picked == null) return;
+              setSheetState(() {
+                if (isFrom) {
+                  draftDueFrom = _toApiDate(picked);
+                } else {
+                  draftDueTo = _toApiDate(picked);
+                }
+              });
+            }
+
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Filter R&R',
+                        style: GoogleFonts.outfit(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF0F172A),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          final snap = _resolvedPeriod();
+                          _bloc.add(ApplyActivitiesFilters(
+                            siteId: null,
+                            status: null,
+                            dueFrom: snap.$1,
+                            dueTo: snap.$2,
+                          ));
+                          Navigator.of(ctx).pop();
+                        },
+                        child: Text(
+                          'Reset All',
+                          style: GoogleFonts.outfit(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  PeriodPresetChips(
+                    dueFrom: draftDueFrom,
+                    dueTo: draftDueTo,
+                    onPeriodSelected: (from, to) {
+                      setSheetState(() {
+                        draftDueFrom = from;
+                        draftDueTo = to;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 14),
                   Text(
-                    'Filter R&R',
+                    'Due Date Range',
                     style: GoogleFonts.outfit(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF0F172A),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF475569),
                     ),
                   ),
-                  TextButton(
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _dateFilterTile(
+                          label: 'Due From',
+                          value: draftDueFrom,
+                          onTap: () => pickDueDate(isFrom: true),
+                          onClear: () {
+                            setSheetState(() => draftDueFrom = null);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _dateFilterTile(
+                          label: 'Due To',
+                          value: draftDueTo,
+                          onTap: () => pickDueDate(isFrom: false),
+                          onClear: () {
+                            setSheetState(() => draftDueTo = null);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(double.infinity, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
                     onPressed: () {
-                      _bloc.add(const ResetActivitiesFilters());
-                      Navigator.of(bottomSheetContext).pop();
+                      Navigator.of(ctx).pop();
+                      _bloc.add(ApplyActivitiesFilters(
+                        siteId: state.selectedSiteId,
+                        status: state.selectedStatus,
+                        dueFrom: draftDueFrom,
+                        dueTo: draftDueTo,
+                      ));
                     },
                     child: Text(
-                      'Reset All',
+                      'Apply Filters',
                       style: GoogleFonts.outfit(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 44),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: () => Navigator.of(bottomSheetContext).pop(),
-                child: Text(
-                  'Apply Filters',
-                  style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );

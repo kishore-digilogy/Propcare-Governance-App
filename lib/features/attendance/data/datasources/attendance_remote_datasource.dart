@@ -776,9 +776,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     double? heading,
   }) async {
     const path = '/attendance/checkout';
-    // Stage /checkout rejects odometer keys (422 Unrecognized key).
-    // Keep capture/upload on the client for now; do not send these fields.
-    // final safeUploadId = _sanitizeOdometerUploadId(odometerUploadId);
+    final safeUploadId = _sanitizeOdometerUploadId(odometerUploadId);
     final payload = <String, dynamic>{
       'geo': _geoPayload(
         latitude: latitude,
@@ -791,8 +789,8 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         gpsEnabled: gpsEnabled,
       ),
       'gpsEnabled': gpsEnabled,
-      // if (odometerReading != null) 'odometerReading': odometerReading,
-      // if (safeUploadId != null) 'odometerUploadId': safeUploadId,
+      if (odometerReading != null) 'odometerReading': odometerReading,
+      if (safeUploadId != null) 'odometerUploadId': safeUploadId,
       if (device != null && device.isNotEmpty) 'device': device,
     };
 

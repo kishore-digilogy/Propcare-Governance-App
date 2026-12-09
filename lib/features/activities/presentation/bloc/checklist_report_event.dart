@@ -9,10 +9,30 @@ abstract class ChecklistReportEvent extends Equatable {
 
 class LoadChecklistReport extends ChecklistReportEvent {
   final bool isRefresh;
-  const LoadChecklistReport({this.isRefresh = false});
+  final int offset;
+  final int limit;
+
+  const LoadChecklistReport({
+    this.isRefresh = false,
+    this.offset = 0,
+    this.limit = 10,
+  });
 
   @override
-  List<Object?> get props => [isRefresh];
+  List<Object?> get props => [isRefresh, offset, limit];
+}
+
+class LoadChecklistReportPage extends ChecklistReportEvent {
+  final int offset;
+  final int limit;
+
+  const LoadChecklistReportPage({
+    required this.offset,
+    this.limit = 10,
+  });
+
+  @override
+  List<Object?> get props => [offset, limit];
 }
 
 class SearchChecklistReport extends ChecklistReportEvent {

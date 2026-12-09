@@ -217,6 +217,25 @@ class HiveStorage {
         upper.contains('CLUSTER LEAD');
   }
 
+  /// Whether the logged-in user specifically has a Zonal Head role.
+  static bool get isZonalHead {
+    final raw = userRole;
+    if (raw == null || raw.trim().isEmpty) return false;
+    final upper = raw.trim().toUpperCase();
+    return upper == 'ZONAL_HEAD' ||
+        upper == 'ZONAL HEAD' ||
+        upper.contains('ZONAL_HEAD') ||
+        upper.contains('ZONAL HEAD');
+  }
+
+  /// MMR / MIS Quick Action: CRRM, COO, Cluster Lead.
+  static bool get canAccessMmrMis =>
+      isSuperAdmin || isCoo || isClusterLead;
+
+  /// R&R Quick Action: CRRM, COO, Zonal Head.
+  static bool get canAccessRr =>
+      isSuperAdmin || isCoo || isZonalHead;
+
   /// Whether the logged-in user specifically has a Cluster Head role.
   static bool get isClusterHead {
     final raw = userRole;

@@ -26,6 +26,8 @@ class MockSitesRemoteDataSource implements SitesRemoteDataSource {
     String? status,
     String? search,
     String? tab,
+    String? transition,
+    String? industryTypeId,
   }) async {
     lastStatusPassed = status;
     return response;

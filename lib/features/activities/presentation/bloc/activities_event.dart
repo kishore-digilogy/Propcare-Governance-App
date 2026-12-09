@@ -16,9 +16,12 @@ class LoadActivities extends ActivitiesEvent {
   final String? siteId;
   final String? status;
   final String? role;
+  final String? zoneId;
+  final String? clusterId;
   final String? dueFrom;
   final String? dueTo;
   final bool ops;
+  final bool includeTraining;
   final int offset;
   final int limit;
   final bool isRefresh;
@@ -29,17 +32,34 @@ class LoadActivities extends ActivitiesEvent {
     this.siteId,
     this.status,
     this.role,
+    this.zoneId,
+    this.clusterId,
     this.dueFrom,
     this.dueTo,
     this.ops = false,
+    this.includeTraining = false,
     this.offset = 0,
     this.limit = 10,
     this.isRefresh = false,
   });
 
   @override
-  List<Object?> get props =>
-      [view, kind, siteId, status, role, dueFrom, dueTo, ops, offset, limit, isRefresh];
+  List<Object?> get props => [
+        view,
+        kind,
+        siteId,
+        status,
+        role,
+        zoneId,
+        clusterId,
+        dueFrom,
+        dueTo,
+        ops,
+        includeTraining,
+        offset,
+        limit,
+        isRefresh,
+      ];
 }
 
 class ChangeActivitiesSiteFilter extends ActivitiesEvent {

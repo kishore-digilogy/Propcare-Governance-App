@@ -76,7 +76,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
   // 0: Dashboard
   // 1: All Sites
   // 2: Renewal Sites
-  // 3: Draft Sites (AllSitesPage(initialStatus: 'DRAFT'))
+  // 3: Lost Sites (AllSitesPage(initialTab: 'Lost'))
   // 4: Transition & Start-Up
   // 5: Overall Governance (ActivitiesPage(isOverall: true))
   // 6: My Governance (ActivitiesPage(isTeam: false))
@@ -196,7 +196,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
           NavItemData(
             label: 'Sites',
             icon: Icons.apartment_rounded,
-            // Sites pages: 1 All, 2 Renewal, 3 Draft, 4 Transition
+            // Sites pages: 1 All, 2 Renewal, 3 Lost, 4 Transition
             isSelected: _activePageIndex >= 1 && _activePageIndex <= 4,
             onTap: () => _onSelectMainItem(1),
           ),
@@ -264,8 +264,8 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
           ),
           if (isSuperAdminOrCoo) ...[
             NavItemData(
-              label: 'Draft Sites',
-              icon: Icons.edit_note_rounded,
+              label: 'Lost Sites',
+              icon: Icons.block_rounded,
               isSelected: _activePageIndex == 3,
               onTap: () => setState(() => _activePageIndex = 3),
             ),
@@ -354,7 +354,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
           const DashboardPage(), // 0
           const AllSitesPage(), // 1
           const RenewalSitesPage(), // 2
-          const AllSitesPage(initialStatus: 'DRAFT'), // 3
+          const AllSitesPage(initialTab: 'Lost'), // 3
           const TransitionSitesPage(), // 4
           const ActivitiesPage(isTeam: false, isOverall: true), // 5 Overall Governance
           const ActivitiesPage(isTeam: false), // 6
@@ -827,11 +827,8 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
                         badgeTextColor: const Color(0xFFD97706),
                       ),
                       _buildSidebarChildTile(
-                        label: 'Draft Sites',
+                        label: 'Lost Sites',
                         pageIndex: 3,
-                        badge: '5',
-                        badgeColor: const Color(0xFFFEF3C7),
-                        badgeTextColor: const Color(0xFFD97706),
                       ),
                     ],
                   ),

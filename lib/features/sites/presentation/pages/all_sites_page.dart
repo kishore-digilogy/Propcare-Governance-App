@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/models/industry_type_model.dart';
 import '../../../../core/models/meta_model.dart';
+import '../../../../core/services/industry_type_service.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/custom_dropdown_button2.dart';
@@ -29,6 +32,8 @@ class AllSitesPage extends StatelessWidget {
   final String? initialZoneId;
   final String? initialClusterId;
   final String? initialStatus;
+  /// Metric tab: All | LIVE | Special | Lost
+  final String? initialTab;
 
   const AllSitesPage({
     super.key,
@@ -36,6 +41,7 @@ class AllSitesPage extends StatelessWidget {
     this.initialZoneId,
     this.initialClusterId,
     this.initialStatus,
+    this.initialTab,
   });
 
   @override
@@ -53,6 +59,7 @@ class AllSitesPage extends StatelessWidget {
           initialZoneId: initialZoneId,
           initialClusterId: initialClusterId,
           initialStatus: initialStatus,
+          initialTab: initialTab,
         )),
       child: const _AllSitesView(),
     );
@@ -68,11 +75,54 @@ class _AllSitesView extends StatefulWidget {
 
 class _AllSitesViewState extends State<_AllSitesView> {
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _metricsScrollController = ScrollController();
+  final Map<String, GlobalKey> _metricKeys = {
+    'All': GlobalKey(),
+    'LIVE': GlobalKey(),
+    'Special': GlobalKey(),
+    'Lost': GlobalKey(),
+  };
+  String? _lastScrolledTab;
+  Timer? _searchDebounce;
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
+    _metricsScrollController.dispose();
     super.dispose();
+  }
+
+  void _scrollSelectedMetricIntoView(String tab, {bool force = false}) {
+    if (!force && _lastScrolledTab == tab) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final key = _metricKeys[tab];
+      final ctx = key?.currentContext;
+      if (ctx == null) {
+        // Cards not laid out yet (e.g. still loading) — retry once.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final retryCtx = _metricKeys[tab]?.currentContext;
+          if (retryCtx == null) return;
+          _lastScrolledTab = tab;
+          Scrollable.ensureVisible(
+            retryCtx,
+            alignment: 0.5,
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+          );
+        });
+        return;
+      }
+      _lastScrolledTab = tab;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   @override
@@ -81,7 +131,16 @@ class _AllSitesViewState extends State<_AllSitesView> {
       backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
         child: BlocConsumer<SitesBloc, SitesState>(
-          listener: (context, state) {},
+          listenWhen: (prev, next) {
+            if (next is! SitesLoaded) return false;
+            if (prev is! SitesLoaded) return true;
+            return prev.selectedTab != next.selectedTab;
+          },
+          listener: (context, state) {
+            if (state is SitesLoaded) {
+              _scrollSelectedMetricIntoView(state.selectedTab, force: true);
+            }
+          },
           builder: (context, state) {
             if (state is SitesLoading || state is SitesInitial) {
               return const ShimmerListLoading();
@@ -144,7 +203,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
               },
             ),
 
-          // ── Pagination Bar (Hidden during loading, show only if total > 10) ──
+          // ── Pagination (tab/filter count, not overall sites total) ──
           if (!state.isLoadingPage && state.totalCount > 10) ...[
             const SizedBox(height: 16),
             _buildPaginationBar(context, state),
@@ -161,210 +220,246 @@ class _AllSitesViewState extends State<_AllSitesView> {
     if (state.selectedClusterId != null) count++;
     if (state.selectedClientType != null) count++;
     if (state.selectedMode != null) count++;
+    if (state.selectedTransition != null) count++;
+    if (state.selectedIndustryTypeId != null) count++;
     return count;
   }
 
-  // ── Header (All Sites + Subtitle + Filter button with active count) ────────
+  // ── Header (title + filter; active = blue + badge, label stays "Filter") ──
   Widget _buildHeader(BuildContext context, SitesLoaded state, MetaDataModel meta) {
     final activeCount = _activeSitesFiltersCount(state);
     final canPop = SafeNav.canPopRoute(context);
+    final filterActive = activeCount > 0;
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (canPop) ...[
-          InkWell(
-            onTap: () => SafeNav.popIfCurrent(context),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              margin: const EdgeInsets.only(right: 10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.arrow_back_rounded, size: 16, color: _kBlue),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Back',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: _kBlue,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'All Sites',
-                style: GoogleFonts.outfit(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF0F172A),
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                'Site master · access is filtered to your geography scope',
-                style: GoogleFonts.outfit(
-                  fontSize: 12.5,
-                  color: _kSlate,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        InkWell(
-          onTap: () => _openFilterBottomSheet(context, state, meta),
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-              color: activeCount > 0 ? const Color(0xFFEFF6FF) : Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: activeCount > 0 ? _kBlue : const Color(0xFFCBD5E1),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.tune_rounded,
-                  size: 16,
-                  color: activeCount > 0 ? _kBlue : const Color(0xFF334155),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'Filter',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: activeCount > 0 ? _kBlue : const Color(0xFF334155),
-                  ),
-                ),
-                if (activeCount > 0) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+        Row(
+          children: [
+            if (canPop) ...[
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => SafeNav.popIfCurrent(context),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: 40,
+                    height: 40,
                     decoration: BoxDecoration(
-                      color: _kBlue,
-                      borderRadius: BorderRadius.circular(10),
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: _kBorder),
                     ),
-                    child: Text(
-                      '$activeCount',
-                      style: GoogleFonts.outfit(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
+                    child: const Icon(
+                      Icons.arrow_back_rounded,
+                      size: 20,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'All Sites',
+                    style: GoogleFonts.outfit(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0F172A),
+                      letterSpacing: -0.4,
+                      height: 1.15,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Site master · your geography scope',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      color: _kSlate,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],
-              ],
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => _openFilterBottomSheet(context, state, meta),
+                borderRadius: BorderRadius.circular(12),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: filterActive ? _kBlue : Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: filterActive ? _kBlue : _kBorder,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.tune_rounded,
+                        size: 18,
+                        color: filterActive
+                            ? Colors.white
+                            : const Color(0xFF334155),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Filter',
+                        style: GoogleFonts.outfit(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: filterActive
+                              ? Colors.white
+                              : const Color(0xFF334155),
+                        ),
+                      ),
+                      if (filterActive) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          constraints: const BoxConstraints(minWidth: 20),
+                          height: 20,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '$activeCount',
+                            style: GoogleFonts.outfit(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: _kBlue,
+                              height: 1,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
-  // ── 5 Metric Cards (All, Live, Transition, Special Attention, Draft) ───────
+  // ── Metric Cards (All, Live, Special, Lost) ───────────────────────────────
   Widget _buildMetricCards(
     BuildContext context,
     SitesLoaded state,
     SiteTabCountsModel counts,
   ) {
+    // Keep selected metric visible after first paint / tab change.
+    _scrollSelectedMetricIntoView(state.selectedTab);
+
     return LayoutBuilder(
       builder: (ctx, constraints) {
         final isWide = constraints.maxWidth >= 800;
-
-        final cards = [
-          _MetricCardItem(
-            title: 'All Sites',
-            count: counts.all,
-            subtitle: 'In your allocation',
-            icon: Icons.apartment_rounded,
-            isSelected: state.selectedTab == 'All',
-            activeColor: _kBlue,
-            onTap: () => context.read<SitesBloc>().add(const ChangeSitesTab('All')),
+        // Counts come from API tabCounts only (no frontend recalculation).
+        final cards = <(String tab, _MetricCardItem card)>[
+          (
+            'All',
+            _MetricCardItem(
+              title: 'All Sites',
+              count: counts.all,
+              subtitle: 'In your allocation',
+              icon: Icons.apartment_rounded,
+              isSelected: state.selectedTab == 'All',
+              activeColor: _kBlue,
+              onTap: () =>
+                  context.read<SitesBloc>().add(const ChangeSitesTab('All')),
+            ),
           ),
-          _MetricCardItem(
-            title: 'Live Sites',
-            count: counts.live,
-            subtitle: 'Operational · live',
-            icon: Icons.check_circle_outline_rounded,
-            isSelected: state.selectedTab == 'LIVE',
-            activeColor: _kGreen,
-            onTap: () => context.read<SitesBloc>().add(const ChangeSitesTab('LIVE')),
+          (
+            'LIVE',
+            _MetricCardItem(
+              title: 'Live Sites',
+              count: counts.live,
+              subtitle: 'Operational · live',
+              icon: Icons.check_circle_outline_rounded,
+              isSelected: state.selectedTab == 'LIVE',
+              activeColor: _kGreen,
+              onTap: () =>
+                  context.read<SitesBloc>().add(const ChangeSitesTab('LIVE')),
+            ),
           ),
-          _MetricCardItem(
-            title: 'Transition',
-            count: counts.transition,
-            subtitle: 'In transition pipeline',
-            icon: Icons.swap_horiz_rounded,
-            isSelected: state.selectedTab == 'Transition',
-            activeColor: _kAmber,
-            onTap: () => context.read<SitesBloc>().add(const ChangeSitesTab('Transition')),
+          (
+            'Special',
+            _MetricCardItem(
+              title: 'Special attention',
+              count: counts.special,
+              subtitle: 'Needs attention',
+              icon: Icons.flag_outlined,
+              isSelected: state.selectedTab == 'Special',
+              activeColor: _kRed,
+              onTap: () => context
+                  .read<SitesBloc>()
+                  .add(const ChangeSitesTab('Special')),
+            ),
           ),
-          _MetricCardItem(
-            title: 'Special attention',
-            count: counts.special,
-            subtitle: 'Needs attention',
-            icon: Icons.flag_outlined,
-            isSelected: state.selectedTab == 'Special',
-            activeColor: _kRed,
-            onTap: () => context.read<SitesBloc>().add(const ChangeSitesTab('Special')),
-          ),
-          _MetricCardItem(
-            title: 'Draft',
-            count: counts.draft,
-            subtitle: 'Not yet live',
-            icon: Icons.description_outlined,
-            isSelected: state.selectedTab == 'Draft',
-            activeColor: _kSlate,
-            onTap: () => context.read<SitesBloc>().add(const ChangeSitesTab('Draft')),
+          (
+            'Lost',
+            _MetricCardItem(
+              title: 'Lost Sites',
+              count: counts.lost,
+              subtitle: 'Inactive · lost',
+              icon: Icons.block_rounded,
+              isSelected: state.selectedTab == 'Lost',
+              activeColor: _kSlate,
+              onTap: () =>
+                  context.read<SitesBloc>().add(const ChangeSitesTab('Lost')),
+            ),
           ),
         ];
 
         if (isWide) {
           return Row(
             children: cards
-                .map((c) => Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: c,
-                      ),
-                    ))
+                .map(
+                  (c) => Expanded(
+                    child: Padding(
+                      key: _metricKeys[c.$1],
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: c.$2,
+                    ),
+                  ),
+                )
                 .toList(),
           );
         }
 
         // Horizontal scrollable on compact mobile screens
         return SingleChildScrollView(
+          controller: _metricsScrollController,
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
           child: Row(
             children: cards
-                .map((c) => Container(
-                      width: 156,
-                      margin: const EdgeInsets.only(right: 8),
-                      child: c,
-                    ))
+                .map(
+                  (c) => Container(
+                    key: _metricKeys[c.$1],
+                    width: 156,
+                    margin: const EdgeInsets.only(right: 8),
+                    child: c.$2,
+                  ),
+                )
                 .toList(),
           ),
         );
@@ -389,7 +484,12 @@ class _AllSitesViewState extends State<_AllSitesView> {
             child: TextField(
               controller: _searchController,
               onChanged: (val) {
-                context.read<SitesBloc>().add(SearchQueryChanged(val));
+                setState(() {}); // refresh clear icon
+                _searchDebounce?.cancel();
+                _searchDebounce = Timer(const Duration(milliseconds: 400), () {
+                  if (!mounted) return;
+                  context.read<SitesBloc>().add(SearchQueryChanged(val));
+                });
               },
               style: GoogleFonts.outfit(fontSize: 13),
               decoration: InputDecoration(
@@ -402,8 +502,12 @@ class _AllSitesViewState extends State<_AllSitesView> {
                     ? IconButton(
                         icon: const Icon(Icons.clear_rounded, size: 16, color: _kSlate),
                         onPressed: () {
+                          _searchDebounce?.cancel();
                           _searchController.clear();
-                          context.read<SitesBloc>().add(const SearchQueryChanged(''));
+                          setState(() {});
+                          context
+                              .read<SitesBloc>()
+                              .add(const SearchQueryChanged(''));
                         },
                       )
                     : null,
@@ -478,8 +582,16 @@ class _AllSitesViewState extends State<_AllSitesView> {
     }
 
     if (state.selectedStatus != null) {
+      final su = state.selectedStatus!.toUpperCase();
+      final statusLabel = su == 'INACTIVE' || su == 'LOST'
+          ? 'Lost Sites'
+          : su == 'LIVE'
+              ? 'Live Sites'
+              : su == 'TRANSITION'
+                  ? 'Transition Sites'
+                  : state.selectedStatus!;
       chips.add(_buildFilterChip(
-        label: 'Status: ${state.selectedStatus}',
+        label: 'Status: $statusLabel',
         onClear: () {
           context.read<SitesBloc>().add(const ChangeStatusFilter(null));
         },
@@ -491,6 +603,33 @@ class _AllSitesViewState extends State<_AllSitesView> {
         label: 'Type: ${state.selectedClientType}',
         onClear: () {
           context.read<SitesBloc>().add(const ChangeClientTypeFilter(null));
+        },
+      ));
+    }
+
+    if (state.selectedTransition != null) {
+      final t = state.selectedTransition!.toUpperCase();
+      final transitionLabel = t == 'PENDING'
+          ? 'Transition Pending'
+          : t == 'COMPLETE' || t == 'COMPLETED'
+              ? 'Transition Complete'
+              : 'Transition: ${state.selectedTransition}';
+      chips.add(_buildFilterChip(
+        label: transitionLabel,
+        onClear: () {
+          context.read<SitesBloc>().add(const ChangeTransitionFilter(null));
+        },
+      ));
+    }
+
+    if (state.selectedIndustryTypeId != null) {
+      final name = IndustryTypeService.instance
+              .nameForId(state.selectedIndustryTypeId) ??
+          'Industry';
+      chips.add(_buildFilterChip(
+        label: name,
+        onClear: () {
+          context.read<SitesBloc>().add(const ChangeIndustryTypeFilter(null));
         },
       ));
     }
@@ -531,9 +670,9 @@ class _AllSitesViewState extends State<_AllSitesView> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFFEFF6FF),
+        color: _kBlue.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFBFDBFE)),
+        border: Border.all(color: _kBlue.withValues(alpha: 0.45)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -542,7 +681,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
             label,
             style: GoogleFonts.outfit(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: _kBlue,
             ),
           ),
@@ -566,240 +705,33 @@ class _AllSitesViewState extends State<_AllSitesView> {
     SitesLoaded state,
     MetaDataModel meta,
   ) {
+    final bloc = context.read<SitesBloc>();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return BlocProvider.value(
-          value: context.read<SitesBloc>(),
-          child: BlocBuilder<SitesBloc, SitesState>(
-            builder: (bottomSheetContext, bottomSheetState) {
-              if (bottomSheetState is! SitesLoaded) return const SizedBox.shrink();
-              final currentActiveCount = _activeSitesFiltersCount(bottomSheetState);
-
-              final statusOptions = const <DropdownItemOption<String?>>[
-                DropdownItemOption(value: null, label: 'All Statuses'),
-                DropdownItemOption(value: 'LIVE', label: 'Live'),
-                DropdownItemOption(value: 'INACTIVE', label: 'Inactive'),
-                DropdownItemOption(value: 'DRAFT', label: 'Draft'),
-                DropdownItemOption(value: 'PRE_TRANSITION', label: 'Pre-Transition'),
-                DropdownItemOption(value: 'POST_TRANSITION', label: 'Post-Transition'),
-                DropdownItemOption(value: 'READY', label: 'Ready'),
-              ];
-
-              final zoneOptions = <DropdownItemOption<String?>>[
-                const DropdownItemOption(value: null, label: 'All Zones'),
-                ...meta.zones.map((z) => DropdownItemOption(value: z.id, label: z.name)),
-              ];
-
-              final clusterOptions = <DropdownItemOption<String?>>[
-                const DropdownItemOption(value: null, label: 'All Clusters'),
-                ...meta
-                    .clustersForZone(bottomSheetState.selectedZoneId)
-                    .map((c) => DropdownItemOption(value: c.id, label: c.name)),
-              ];
-
-              final clientTypeOptions = const <DropdownItemOption<String?>>[
-                DropdownItemOption(value: null, label: 'All Types'),
-                DropdownItemOption(value: 'A+', label: 'A+'),
-                DropdownItemOption(value: 'A', label: 'A'),
-                DropdownItemOption(value: 'B', label: 'B'),
-                DropdownItemOption(value: 'C', label: 'C'),
-              ];
-
-              final modeOptions = const <DropdownItemOption<String?>>[
-                DropdownItemOption(value: null, label: 'All Modes'),
-                DropdownItemOption(value: 'ORGANIC', label: 'Organic'),
-                DropdownItemOption(value: 'NEW', label: 'New'),
-              ];
-
-              return Container(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
-                ),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                ),
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  12,
-                  20,
-                  MediaQuery.viewInsetsOf(ctx).bottom + 20,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Handle
-                    Center(
-                      child: Container(
-                        width: 38,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFCBD5E1),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Header Row
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.tune_rounded, size: 20, color: _kBlue),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Filter Sites',
-                              style: GoogleFonts.outfit(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF0F172A),
-                              ),
-                            ),
-                            if (currentActiveCount > 0) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFEFF6FF),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: const Color(0xFFBFDBFE)),
-                                ),
-                                child: Text(
-                                  '$currentActiveCount active',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: _kBlue,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            if (currentActiveCount > 0)
-                              TextButton(
-                                onPressed: () {
-                                  bottomSheetContext.read<SitesBloc>().add(const ResetSitesFilters());
-                                },
-                                style: TextButton.styleFrom(
-                                  foregroundColor: const Color(0xFFEF4444),
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                ),
-                                child: Text(
-                                  'Reset',
-                                  style: GoogleFonts.outfit(fontSize: 13, fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                            IconButton(
-                              icon: const Icon(Icons.close_rounded, size: 20),
-                              color: const Color(0xFF64748B),
-                              onPressed: () => Navigator.of(ctx).pop(),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                    const SizedBox(height: 14),
-
-                    // Filter Fields
-                    Flexible(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            CustomDropdownButton2<String?>(
-                              label: 'Status',
-                              selectedValue: bottomSheetState.selectedStatus,
-                              options: statusOptions,
-                              maxHeight: 260,
-                              enableSearch: true,
-                              onSelect: (val) {
-                                bottomSheetContext.read<SitesBloc>().add(ChangeStatusFilter(val));
-                              },
-                            ),
-                            const SizedBox(height: 12),
-                            CustomDropdownButton2<String?>(
-                              label: 'Zone',
-                              selectedValue: bottomSheetState.selectedZoneId,
-                              options: zoneOptions,
-                              maxHeight: 260,
-                              enableSearch: true,
-                              onSelect: (val) {
-                                bottomSheetContext.read<SitesBloc>().add(ChangeZoneFilter(val));
-                              },
-                            ),
-                            const SizedBox(height: 12),
-                            CustomDropdownButton2<String?>(
-                              label: 'Cluster',
-                              selectedValue: bottomSheetState.selectedClusterId,
-                              options: clusterOptions,
-                              maxHeight: 260,
-                              enableSearch: true,
-                              onSelect: (val) {
-                                bottomSheetContext.read<SitesBloc>().add(ChangeClusterFilter(val));
-                              },
-                            ),
-                            const SizedBox(height: 12),
-                            CustomDropdownButton2<String?>(
-                              label: 'Client Type',
-                              selectedValue: bottomSheetState.selectedClientType,
-                              options: clientTypeOptions,
-                              maxHeight: 260,
-                              enableSearch: true,
-                              onSelect: (val) {
-                                bottomSheetContext.read<SitesBloc>().add(ChangeClientTypeFilter(val));
-                              },
-                            ),
-                            const SizedBox(height: 12),
-                            CustomDropdownButton2<String?>(
-                              label: 'Client Status / Mode',
-                              selectedValue: bottomSheetState.selectedMode,
-                              options: modeOptions,
-                              maxHeight: 260,
-                              placeholder: 'Client status',
-                              enableSearch: true,
-                              onSelect: (val) {
-                                bottomSheetContext.read<SitesBloc>().add(ChangeModeFilter(val));
-                              },
-                            ),
-                            const SizedBox(height: 20),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    // Apply Button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 46,
-                      child: ElevatedButton(
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _kBlue,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: Text(
-                          'Apply Filters',
-                          style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+        return _SitesFilterSheet(
+          initialState: state,
+          meta: meta,
+          onApply: (filters) {
+            Navigator.of(ctx).pop();
+            bloc.add(ApplySitesFilters(
+              zoneId: filters.zoneId,
+              clusterId: filters.clusterId,
+              status: filters.status,
+              clientType: filters.clientType,
+              mode: filters.mode,
+              transition: filters.transition,
+              industryTypeId: filters.industryTypeId,
+            ));
+          },
+          onReset: () {
+            Navigator.of(ctx).pop();
+            _searchDebounce?.cancel();
+            _searchController.clear();
+            bloc.add(const ResetSitesFilters());
+          },
         );
       },
     );
@@ -1440,19 +1372,23 @@ class _AllSitesViewState extends State<_AllSitesView> {
     );
   }
 
-  // ── Pagination Bar (Show only if total > 10 and not loading) ─────────────
+  // ── Pagination Bar (uses selected tab / filter count) ───────────────────
   Widget _buildPaginationBar(BuildContext context, SitesLoaded state) {
     if (state.isLoadingPage) {
       return const SizedBox.shrink();
     }
+    // total / pages / items all from API for the active status+filters request.
     final total = state.totalCount;
     if (total <= 10) {
       return const SizedBox.shrink();
     }
-    final current = state.currentPage;
+    final current = state.currentPage.clamp(1, state.totalPages);
     final totalPages = state.totalPages;
-    final start = total == 0 ? 0 : (current - 1) * state.pageSize + 1;
-    final end = math.min(current * state.pageSize, total);
+    final visible = state.displayItems.length;
+    final start = visible == 0 ? 0 : (current - 1) * state.pageSize + 1;
+    final end = visible == 0
+        ? 0
+        : math.min((current - 1) * state.pageSize + visible, total);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1464,16 +1400,23 @@ class _AllSitesViewState extends State<_AllSitesView> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            'Showing $start–$end of $total Sites',
-            style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
+          Flexible(
+            child: Text(
+              visible == 0
+                  ? 'Showing 0 of $total Sites'
+                  : 'Showing $start–$end of $total Sites',
+              style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
           Row(
             children: [
               IconButton(
                 icon: const Icon(Icons.chevron_left_rounded, size: 20),
                 onPressed: current > 1
-                    ? () => context.read<SitesBloc>().add(ChangeSitesPage(current - 1))
+                    ? () => context
+                        .read<SitesBloc>()
+                        .add(ChangeSitesPage(current - 1))
                     : null,
                 tooltip: 'Previous page',
               ),
@@ -1488,7 +1431,9 @@ class _AllSitesViewState extends State<_AllSitesView> {
               IconButton(
                 icon: const Icon(Icons.chevron_right_rounded, size: 20),
                 onPressed: current < totalPages
-                    ? () => context.read<SitesBloc>().add(ChangeSitesPage(current + 1))
+                    ? () => context
+                        .read<SitesBloc>()
+                        .add(ChangeSitesPage(current + 1))
                     : null,
                 tooltip: 'Next page',
               ),
@@ -1652,6 +1597,337 @@ class _AllSitesViewState extends State<_AllSitesView> {
 }
 
 // ── Metric Card Widget ───────────────────────────────────────────────────────
+class _SitesFilterDraft {
+  String? zoneId;
+  String? clusterId;
+  String? status;
+  String? clientType;
+  String? mode;
+  String? transition;
+  String? industryTypeId;
+
+  _SitesFilterDraft({
+    this.zoneId,
+    this.clusterId,
+    this.status,
+    this.clientType,
+    this.mode,
+    this.transition,
+    this.industryTypeId,
+  });
+
+  int get activeCount {
+    int n = 0;
+    if (status != null) n++;
+    if (zoneId != null) n++;
+    if (clusterId != null) n++;
+    if (clientType != null) n++;
+    if (mode != null) n++;
+    if (transition != null) n++;
+    if (industryTypeId != null) n++;
+    return n;
+  }
+}
+
+class _SitesFilterSheet extends StatefulWidget {
+  final SitesLoaded initialState;
+  final MetaDataModel meta;
+  final void Function(_SitesFilterDraft filters) onApply;
+  final VoidCallback onReset;
+
+  const _SitesFilterSheet({
+    required this.initialState,
+    required this.meta,
+    required this.onApply,
+    required this.onReset,
+  });
+
+  @override
+  State<_SitesFilterSheet> createState() => _SitesFilterSheetState();
+}
+
+class _SitesFilterSheetState extends State<_SitesFilterSheet> {
+  late final _SitesFilterDraft _draft;
+  List<IndustryTypeModel> _industryTypes = const [];
+  bool _loadingIndustryTypes = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.initialState;
+    _draft = _SitesFilterDraft(
+      zoneId: s.selectedZoneId,
+      clusterId: s.selectedClusterId,
+      status: s.selectedStatus,
+      clientType: s.selectedClientType,
+      mode: s.selectedMode,
+      transition: s.selectedTransition,
+      industryTypeId: s.selectedIndustryTypeId,
+    );
+    _industryTypes = IndustryTypeService.instance.activeItems;
+    _loadingIndustryTypes = !IndustryTypeService.instance.isLoaded;
+    IndustryTypeService.instance.fetch().then((items) {
+      if (!mounted) return;
+      setState(() {
+        _industryTypes = items.where((e) => e.active).toList();
+        _loadingIndustryTypes = false;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeCount = _draft.activeCount;
+
+    const statusOptions = <DropdownItemOption<String?>>[
+      DropdownItemOption(value: null, label: 'All Statuses'),
+      DropdownItemOption(value: 'LIVE', label: 'Live Sites'),
+      DropdownItemOption(value: 'TRANSITION', label: 'Transition Sites'),
+      DropdownItemOption(value: 'INACTIVE', label: 'Lost Sites'),
+    ];
+
+    const transitionOptions = <DropdownItemOption<String?>>[
+      DropdownItemOption(value: null, label: 'All Transitions'),
+      DropdownItemOption(value: 'PENDING', label: 'Transition Pending'),
+      DropdownItemOption(value: 'COMPLETE', label: 'Transition Complete'),
+    ];
+
+    final industryOptions = <DropdownItemOption<String?>>[
+      const DropdownItemOption(value: null, label: 'All Industry Types'),
+      ..._industryTypes.map(
+        (e) => DropdownItemOption(value: e.id, label: e.name),
+      ),
+    ];
+
+    final zoneOptions = <DropdownItemOption<String?>>[
+      const DropdownItemOption(value: null, label: 'All Zones'),
+      ...widget.meta.zones
+          .map((z) => DropdownItemOption(value: z.id, label: z.name)),
+    ];
+
+    final clusterOptions = <DropdownItemOption<String?>>[
+      const DropdownItemOption(value: null, label: 'All Clusters'),
+      ...widget.meta
+          .clustersForZone(_draft.zoneId)
+          .map((c) => DropdownItemOption(value: c.id, label: c.name)),
+    ];
+
+    const clientTypeOptions = <DropdownItemOption<String?>>[
+      DropdownItemOption(value: null, label: 'All Types'),
+      DropdownItemOption(value: 'A+', label: 'A+'),
+      DropdownItemOption(value: 'A', label: 'A'),
+      DropdownItemOption(value: 'B', label: 'B'),
+      DropdownItemOption(value: 'C', label: 'C'),
+    ];
+
+    const modeOptions = <DropdownItemOption<String?>>[
+      DropdownItemOption(value: null, label: 'All Modes'),
+      DropdownItemOption(value: 'ORGANIC', label: 'Organic'),
+      DropdownItemOption(value: 'NEW', label: 'New'),
+    ];
+
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        12,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: const Color(0xFFCBD5E1),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.tune_rounded, size: 20, color: _kBlue),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Filter Sites',
+                    style: GoogleFonts.outfit(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0F172A),
+                    ),
+                  ),
+                  if (activeCount > 0) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: Text(
+                        '$activeCount active',
+                        style: GoogleFonts.outfit(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: _kBlue,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              Row(
+                children: [
+                  if (activeCount > 0)
+                    TextButton(
+                      onPressed: widget.onReset,
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFFEF4444),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                      ),
+                      child: Text(
+                        'Reset',
+                        style: GoogleFonts.outfit(
+                            fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    color: const Color(0xFF64748B),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const Divider(height: 1, color: Color(0xFFE2E8F0)),
+          const SizedBox(height: 14),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CustomDropdownButton2<String?>(
+                    label: 'Status',
+                    selectedValue: _draft.status,
+                    options: statusOptions,
+                    maxHeight: 260,
+                    enableSearch: true,
+                    onSelect: (val) => setState(() => _draft.status = val),
+                  ),
+                  const SizedBox(height: 12),
+                  CustomDropdownButton2<String?>(
+                    label: 'Zone',
+                    selectedValue: _draft.zoneId,
+                    options: zoneOptions,
+                    maxHeight: 260,
+                    enableSearch: true,
+                    onSelect: (val) => setState(() {
+                      _draft.zoneId = val;
+                      _draft.clusterId = null;
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  CustomDropdownButton2<String?>(
+                    label: 'Cluster',
+                    selectedValue: _draft.clusterId,
+                    options: clusterOptions,
+                    maxHeight: 260,
+                    enableSearch: true,
+                    onSelect: (val) =>
+                        setState(() => _draft.clusterId = val),
+                  ),
+                  const SizedBox(height: 12),
+                  CustomDropdownButton2<String?>(
+                    label: 'Client Type',
+                    selectedValue: _draft.clientType,
+                    options: clientTypeOptions,
+                    maxHeight: 260,
+                    enableSearch: true,
+                    onSelect: (val) =>
+                        setState(() => _draft.clientType = val),
+                  ),
+                  const SizedBox(height: 12),
+                  CustomDropdownButton2<String?>(
+                    label: 'Client Status / Mode',
+                    selectedValue: _draft.mode,
+                    options: modeOptions,
+                    maxHeight: 260,
+                    placeholder: 'Client status',
+                    enableSearch: true,
+                    onSelect: (val) => setState(() => _draft.mode = val),
+                  ),
+                  const SizedBox(height: 12),
+                  CustomDropdownButton2<String?>(
+                    label: 'Transition',
+                    selectedValue: _draft.transition,
+                    options: transitionOptions,
+                    maxHeight: 220,
+                    placeholder: 'Transition',
+                    enableSearch: false,
+                    onSelect: (val) =>
+                        setState(() => _draft.transition = val),
+                  ),
+                  const SizedBox(height: 12),
+                  CustomDropdownButton2<String?>(
+                    label: 'Industry Type',
+                    selectedValue: _draft.industryTypeId,
+                    options: industryOptions,
+                    maxHeight: 280,
+                    placeholder: _loadingIndustryTypes
+                        ? 'Loading…'
+                        : 'Industry Type',
+                    enableSearch: true,
+                    onSelect: (val) =>
+                        setState(() => _draft.industryTypeId = val),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: ElevatedButton(
+              onPressed: () => widget.onApply(_draft),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _kBlue,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text(
+                'Apply Filters',
+                style: GoogleFonts.outfit(
+                    fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _MetricCardItem extends StatelessWidget {
   final String title;
   final int count;

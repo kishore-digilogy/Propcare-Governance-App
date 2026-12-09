@@ -195,11 +195,6 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
 
               // Title, Subtitle, and Summary Badges
               _buildTitleSection(activity, siteName, state),
-              const SizedBox(height: 20),
-
-              // Visit Date Tabs
-              if (site != null && site.items.isNotEmpty)
-                _buildVisitDateTabs(site, state),
               const SizedBox(height: 24),
 
               // Responsive Two-Column or Stacked View
@@ -367,81 +362,6 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
           fontWeight: FontWeight.w700,
           color: text,
         ),
-      ),
-    );
-  }
-
-  Widget _buildVisitDateTabs(
-    SiteChecklistDetailResponseModel site,
-    ChecklistReportState state,
-  ) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: site.items.map((item) {
-          final isSelected = item.id == state.selectedActivity?.id;
-          final dateText = item.visitDate.isNotEmpty
-              ? item.visitDate
-              : item.scheduledDate;
-
-          return Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: InkWell(
-              onTap: () {
-                _bloc.add(SelectVisitDate(item.id));
-              },
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: isSelected ? Colors.white : Colors.transparent,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isSelected
-                        ? const Color(0xFF3B82F6)
-                        : const Color(0xFFE2E8F0),
-                    width: isSelected ? 1.5 : 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      dateText,
-                      style: GoogleFonts.outfit(
-                        fontSize: 13,
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w500,
-                        color: isSelected
-                            ? const Color(0xFF2563EB)
-                            : const Color(0xFF64748B),
-                      ),
-                    ),
-                    if (item.pending > 0) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          '${item.pending}',
-                          style: GoogleFonts.outfit(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFFD97706),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          );
-        }).toList(),
       ),
     );
   }

@@ -25,6 +25,7 @@ class ActivitiesLoaded extends ActivitiesState {
   final String? view; // 'mine' or 'below' or null
   final String? kind; // e.g. 'MIS,MMR'
   final bool ops; // Overall Governance Operations flag (`ops=1`)
+  final bool includeTraining; // Compliance taps (`includeTraining=1`)
   final String? selectedSiteId;
   final String? selectedZoneId;
   final String? selectedClusterId;
@@ -81,6 +82,7 @@ class ActivitiesLoaded extends ActivitiesState {
     this.view,
     this.kind,
     this.ops = false,
+    this.includeTraining = false,
     this.selectedSiteId,
     this.selectedZoneId,
     this.selectedClusterId,
@@ -110,6 +112,7 @@ class ActivitiesLoaded extends ActivitiesState {
     String? Function()? view,
     String? Function()? kind,
     bool? ops,
+    bool? includeTraining,
     String? Function()? selectedSiteId,
     String? Function()? selectedZoneId,
     String? Function()? selectedClusterId,
@@ -138,6 +141,7 @@ class ActivitiesLoaded extends ActivitiesState {
       view: view != null ? view() : this.view,
       kind: kind != null ? kind() : this.kind,
       ops: ops ?? this.ops,
+      includeTraining: includeTraining ?? this.includeTraining,
       selectedSiteId: selectedSiteId != null ? selectedSiteId() : this.selectedSiteId,
       selectedZoneId: selectedZoneId != null ? selectedZoneId() : this.selectedZoneId,
       selectedClusterId: selectedClusterId != null ? selectedClusterId() : this.selectedClusterId,
@@ -182,12 +186,14 @@ class ActivitiesLoaded extends ActivitiesState {
 
     if (selectedStatus != null && selectedStatus!.isNotEmpty && selectedStatus != 'ALL') {
       final s = selectedStatus!.toLowerCase();
-      // statusBucket values are already applied server-side — skip local re-filter
-      final isStatusBucket = s == 'pending' ||
+      // statusBucket / Compliance Planned are server-side (or UI-only) — skip local re-filter
+      final isStatusBucket = s.contains(',') ||
+          s == 'pending' ||
           s == 'upcoming' ||
           s == 'completed' ||
           s == 'due' ||
-          s == 'overdue';
+          s == 'overdue' ||
+          s == 'planned';
       if (!isStatusBucket) {
         list = list.where((a) {
           return a.status.toLowerCase() == s || a.statusLabel.toLowerCase() == s;
@@ -238,6 +244,7 @@ class ActivitiesLoaded extends ActivitiesState {
         view,
         kind,
         ops,
+        includeTraining,
         selectedSiteId,
         selectedZoneId,
         selectedClusterId,

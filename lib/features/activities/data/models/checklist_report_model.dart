@@ -7,6 +7,9 @@ class ChecklistReportResponseModel extends Equatable {
   final int completed;
   final int activities;
   final int sites;
+  final int total;
+  final int limit;
+  final int offset;
 
   const ChecklistReportResponseModel({
     required this.items,
@@ -14,6 +17,9 @@ class ChecklistReportResponseModel extends Equatable {
     this.completed = 0,
     this.activities = 0,
     this.sites = 0,
+    this.total = 0,
+    this.limit = 10,
+    this.offset = 0,
   });
 
   int get allCount => completed + pending;
@@ -23,13 +29,18 @@ class ChecklistReportResponseModel extends Equatable {
     final itemsList = rawItems
         .map((e) => ChecklistReportItemModel.fromJson(e as Map<String, dynamic>))
         .toList();
+    final activities = (json['activities'] as num?)?.toInt() ?? itemsList.length;
+    final total = (json['total'] as num?)?.toInt() ?? activities;
 
     return ChecklistReportResponseModel(
       items: itemsList,
       pending: (json['pending'] as num?)?.toInt() ?? 0,
       completed: (json['completed'] as num?)?.toInt() ?? 0,
-      activities: (json['activities'] as num?)?.toInt() ?? itemsList.length,
+      activities: activities,
       sites: (json['sites'] as num?)?.toInt() ?? 0,
+      total: total,
+      limit: (json['limit'] as num?)?.toInt() ?? 10,
+      offset: (json['offset'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -39,10 +50,14 @@ class ChecklistReportResponseModel extends Equatable {
         'completed': completed,
         'activities': activities,
         'sites': sites,
+        'total': total,
+        'limit': limit,
+        'offset': offset,
       };
 
   @override
-  List<Object?> get props => [items, pending, completed, activities, sites];
+  List<Object?> get props =>
+      [items, pending, completed, activities, sites, total, limit, offset];
 }
 
 /// Represents an item in the Checklist Report summary list

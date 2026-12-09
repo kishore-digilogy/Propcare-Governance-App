@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../data/datasources/sites_remote_datasource.dart';
 import '../../data/models/site_detail_model.dart';
 import '../../../activities/presentation/pages/activity_execution_page.dart';
+import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../bloc/site_detail_bloc.dart';
@@ -198,21 +199,25 @@ class _SiteDetailView extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
-            // ── Title Header & Action Buttons (Screenshot 1) ─────────────────
+            // ── Title Header & Action Buttons (CRRM / COO only) ───────────────
             if (isDesktop)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(child: _buildTitleAndChips(site)),
-                  const SizedBox(width: 16),
-                  _buildActionButtons(context, site),
+                  if (HiveStorage.isSuperAdminOrCoo) ...[
+                    const SizedBox(width: 16),
+                    _buildActionButtons(context, site),
+                  ],
                 ],
               )
             else ...[
               _buildTitleAndChips(site),
-              const SizedBox(height: 14),
-              _buildActionButtons(context, site),
+              if (HiveStorage.isSuperAdminOrCoo) ...[
+                const SizedBox(height: 14),
+                _buildActionButtons(context, site),
+              ],
             ],
             const SizedBox(height: 20),
 

@@ -1084,15 +1084,12 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   child: Center(
                     child: step1Done
                         ? const Icon(Icons.check, size: 16, color: Colors.white)
-                        : Text(
-                            '1',
-                            style: GoogleFonts.outfit(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: _currentStep == 0
-                                  ? Colors.white
-                                  : _kTextSecondary,
-                            ),
+                        : Icon(
+                            Icons.assignment_outlined,
+                            size: 15,
+                            color: _currentStep == 0
+                                ? Colors.white
+                                : _kTextSecondary,
                           ),
                   ),
                 ),
@@ -1144,15 +1141,12 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   child: Center(
                     child: step2Done
                         ? const Icon(Icons.check, size: 16, color: Colors.white)
-                        : Text(
-                            '2',
-                            style: GoogleFonts.outfit(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: _currentStep == 1
-                                  ? Colors.white
-                                  : _kTextSecondary,
-                            ),
+                        : Icon(
+                            Icons.mail_outline_rounded,
+                            size: 15,
+                            color: _currentStep == 1
+                                ? Colors.white
+                                : _kTextSecondary,
                           ),
                   ),
                 ),

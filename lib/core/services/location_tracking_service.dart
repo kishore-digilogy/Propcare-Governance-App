@@ -847,6 +847,13 @@ class LocationTrackingService with WidgetsBindingObserver {
   /// including GPS-off heartbeats) and flushes queued points as an `items`
   /// array every ~270s (min 180s).
   Future<void> checkAndSendPing() async {
+    // After clock-out, tracking is stopped — never capture or POST pings.
+    if (!_status.isTracking) {
+      _pingTimer?.cancel();
+      _stopMovementStream();
+      return;
+    }
+
     final activityId =
         _status.activityId ??
         HiveStorage.getString(StorageKeys.activeTrackingActivityId);
@@ -858,10 +865,9 @@ class LocationTrackingService with WidgetsBindingObserver {
     final hasContext = (activityId != null && activityId.isNotEmpty) ||
         (siteId != null && siteId.isNotEmpty) ||
         (sessionId != null && sessionId.isNotEmpty) ||
-        _status.isTracking ||
         (HiveStorage.get<bool>(StorageKeys.isDutyCheckedIn) ?? false);
     if (!hasContext) {
-      if (!_status.isTracking) _pingTimer?.cancel();
+      _pingTimer?.cancel();
       return;
     }
 

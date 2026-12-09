@@ -2,7 +2,6 @@ import 'dart:developer' as developer;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/errors/error_handler.dart';
-import '../../../../core/services/dashboard_period_store.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../data/datasources/activities_remote_datasource.dart';
 import '../../data/models/activity_detail_model.dart';
@@ -75,6 +74,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       view: state.view,
       kind: state.kind,
       ops: state.ops,
+      includeTraining: state.includeTraining,
       siteId: clearSite ? null : (siteId ?? state.selectedSiteId),
       status: clearStatus ? null : (status ?? state.selectedStatus),
       role: clearRole ? null : (role ?? state.selectedRole),
@@ -105,9 +105,12 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         view: event.view,
         kind: event.kind,
         ops: event.ops,
+        includeTraining: event.includeTraining,
         siteId: event.siteId,
         status: event.status,
         role: event.role,
+        zoneId: event.zoneId,
+        clusterId: event.clusterId,
         dueFrom: event.dueFrom,
         dueTo: event.dueTo,
         offset: event.offset,
@@ -143,9 +146,12 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           view: () => event.view,
           kind: () => event.kind ?? currentState.kind,
           ops: event.ops,
+          includeTraining: event.includeTraining,
           selectedSiteId: () => event.siteId,
           selectedStatus: () => event.status,
           selectedRole: () => event.role,
+          selectedZoneId: () => event.zoneId,
+          selectedClusterId: () => event.clusterId,
           dueFrom: () => event.dueFrom,
           dueTo: () => event.dueTo,
           knownSites: discoveredSites,
@@ -157,9 +163,12 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           view: event.view,
           kind: event.kind,
           ops: event.ops,
+          includeTraining: event.includeTraining,
           selectedSiteId: event.siteId,
           selectedStatus: event.status,
           selectedRole: event.role,
+          selectedZoneId: event.zoneId,
+          selectedClusterId: event.clusterId,
           dueFrom: event.dueFrom,
           dueTo: event.dueTo,
           knownSites: discoveredSites,
@@ -349,11 +358,9 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     final currentState = state;
     if (currentState is! ActivitiesLoaded) return;
 
-    // Period stays locked to dashboard; other filters clear.
-    final period = DashboardPeriodStore.instance;
-    period.ensureDefaultThisMonth();
-    final dueFrom = period.dueFrom;
-    final dueTo = period.dueTo;
+    // Keep page-local period; never write DashboardPeriodStore from here.
+    final dueFrom = currentState.dueFrom;
+    final dueTo = currentState.dueTo;
 
     emit(currentState.copyWith(
       selectedSiteId: () => null,
@@ -374,6 +381,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         view: currentState.view,
         kind: currentState.kind,
         ops: false,
+        includeTraining: currentState.includeTraining,
         dueFrom: dueFrom,
         dueTo: dueTo,
         offset: 0,
@@ -393,6 +401,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           dueFrom: () => dueFrom,
           dueTo: () => dueTo,
           ops: false,
+          includeTraining: currentState.includeTraining,
           searchQuery: '',
           isLoadingActivities: false,
         ));
@@ -431,6 +440,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         view: currentState.view,
         kind: currentState.kind,
         ops: nextOps,
+        includeTraining: currentState.includeTraining,
         siteId: event.siteId,
         status: event.status,
         role: event.role,

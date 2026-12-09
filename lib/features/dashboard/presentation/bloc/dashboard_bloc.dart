@@ -61,18 +61,23 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     final isFiltering = currentData != null;
     final roleParam = _currentRoleParam(event.role);
 
-    // Always send a period; default to This Month when none provided.
+    // Default to This Month unless Overall (no date filter) is requested.
     var dueFrom = event.dueFrom;
     var dueTo = event.dueTo;
-    if ((dueFrom == null || dueFrom.isEmpty) &&
-        (dueTo == null || dueTo.isEmpty)) {
-      final range = thisMonthRange();
-      dueFrom = range.$1;
-      dueTo = range.$2;
+    if (event.noDateFilter) {
+      dueFrom = null;
+      dueTo = null;
+      DashboardPeriodStore.instance.setOverall();
+    } else {
+      if ((dueFrom == null || dueFrom.isEmpty) &&
+          (dueTo == null || dueTo.isEmpty)) {
+        final range = thisMonthRange();
+        dueFrom = range.$1;
+        dueTo = range.$2;
+      }
+      // Push period to Governance pages (one-way: dashboard → governance).
+      DashboardPeriodStore.instance.setPeriod(dueFrom, dueTo);
     }
-
-    // Push period to Governance pages (one-way: dashboard → governance).
-    DashboardPeriodStore.instance.setPeriod(dueFrom, dueTo);
 
     emit(DashboardLoading(
       previousData: currentData,

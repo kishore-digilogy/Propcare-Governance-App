@@ -210,7 +210,10 @@ class MockActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
   }
 
   @override
-  Future<ChecklistReportResponseModel> getChecklistBySite() async {
+  Future<ChecklistReportResponseModel> getChecklistBySite({
+    int offset = 0,
+    int limit = 10,
+  }) async {
     return const ChecklistReportResponseModel(items: []);
   }
 
@@ -364,7 +367,10 @@ class DelayActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
   }
 
   @override
-  Future<ChecklistReportResponseModel> getChecklistBySite() async {
+  Future<ChecklistReportResponseModel> getChecklistBySite({
+    int offset = 0,
+    int limit = 10,
+  }) async {
     return const ChecklistReportResponseModel(items: []);
   }
 

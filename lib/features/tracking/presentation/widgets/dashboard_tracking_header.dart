@@ -21,6 +21,17 @@ import '../pages/field_tracking_page.dart';
 import 'activity_picker_bottom_sheet.dart';
 import 'gps_guard_dialog.dart';
 
+/// Broadcasts duty check-in/out so the dashboard header updates immediately
+/// (Clock In page sits above an IndexedStack-mounted header).
+class DutyUiSync {
+  DutyUiSync._();
+  static final ValueNotifier<int> tick = ValueNotifier<int>(0);
+
+  static void notifyChanged() {
+    tick.value++;
+  }
+}
+
 /// Clean & Compact Attendance Duty Card for Dashboard Header.
 /// When user checks in for duty, it starts tracking and opens the dedicated FieldTrackingPage.
 class DashboardTrackingHeader extends StatefulWidget {
@@ -55,14 +66,23 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
         _controller.hasLocationPermission) {
       _controller.refreshCurrentPosition(silent: true);
     }
-    _seedInitialAttendanceState();
+    _applyLocalDutyFromHive();
+    DutyUiSync.tick.addListener(_onDutyUiSync);
     _trackingSub = LocationTrackingService.instance.statusStream.listen((_) {
       if (mounted) setState(() {});
     });
     _checkServerAttendanceStatus();
   }
 
-  void _seedInitialAttendanceState() {
+  void _onDutyUiSync() {
+    if (!mounted) return;
+    _applyLocalDutyFromHive();
+    setState(() {});
+    unawaited(_checkServerAttendanceStatus());
+  }
+
+  /// Prefer Hive + live tracking over stale static cache so CTA flips immediately.
+  void _applyLocalDutyFromHive() {
     final currentUserId = HiveStorage.userId;
     if (_cachedUserId != currentUserId) {
       _cachedUserId = currentUserId;
@@ -71,14 +91,35 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
       _cachedServerCheckInAt = null;
     }
 
+    final storedCheckedIn =
+        HiveStorage.get<bool>(StorageKeys.isDutyCheckedIn) ?? false;
+    final isTracking = LocationTrackingService.instance.isTracking;
     final savedActivityId =
         LocationTrackingService.instance.activeActivityId ??
             HiveStorage.getString(StorageKeys.activeTrackingActivityId);
+    final startRaw = HiveStorage.getString(StorageKeys.activeTrackingStartTime);
+    final localCheckInAt = _parseApiCheckInAt(startRaw);
 
-    // Seed only from last API-confirmed cache — not Hive duty flags.
-    _isServerCheckedIn = _cachedServerCheckedIn;
-    _serverCheckedInActivityId = _cachedServerActivityId ?? savedActivityId;
-    _serverCheckInAt = _cachedServerCheckInAt;
+    if (storedCheckedIn || isTracking) {
+      _isServerCheckedIn = true;
+      _cachedServerCheckedIn = true;
+      _serverCheckedInActivityId =
+          (savedActivityId != null &&
+                  savedActivityId.isNotEmpty &&
+                  savedActivityId != 'duty_tracking')
+              ? savedActivityId
+              : _cachedServerActivityId;
+      _cachedServerActivityId = _serverCheckedInActivityId;
+      _serverCheckInAt = localCheckInAt ?? _cachedServerCheckInAt;
+      _cachedServerCheckInAt = _serverCheckInAt;
+    } else {
+      _isServerCheckedIn = false;
+      _cachedServerCheckedIn = false;
+      _serverCheckedInActivityId = null;
+      _cachedServerActivityId = null;
+      _serverCheckInAt = null;
+      _cachedServerCheckInAt = null;
+    }
   }
 
   DateTime? _parseApiCheckInAt(String? raw) {
@@ -105,8 +146,19 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
                         savedActivityId != 'duty_tracking')
                     ? savedActivityId
                     : null;
+            final startRaw =
+                HiveStorage.getString(StorageKeys.activeTrackingStartTime);
+            _serverCheckInAt =
+                _parseApiCheckInAt(startRaw) ?? _serverCheckInAt;
           });
         }
+      } else if (mounted) {
+        // Reflect checkout immediately while /attendance/active loads.
+        setState(() {
+          _isServerCheckedIn = false;
+          _serverCheckedInActivityId = null;
+          _serverCheckInAt = null;
+        });
       }
 
       final ds = AttendanceRemoteDataSourceImpl();
@@ -234,6 +286,11 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
       }
     } catch (e) {
       developer.log('Check server attendance notice: $e', name: 'Dashboard');
+      // Keep Hive/local duty UI if the active API call fails.
+      if (mounted) {
+        _applyLocalDutyFromHive();
+        setState(() {});
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -245,6 +302,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
 
   @override
   void dispose() {
+    DutyUiSync.tick.removeListener(_onDutyUiSync);
     _trackingSub?.cancel();
     super.dispose();
   }
@@ -336,10 +394,9 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
     )
         .then((_) async {
       if (!mounted) return;
-      _seedInitialAttendanceState();
-      if (mounted) setState(() {});
-      // Re-sync silently in background so clock-out restores "Ready to start your day?"
-      // without flickering the CTA button into a loading spinner.
+      // Immediate CTA flip from local duty flags, then confirm with API.
+      _applyLocalDutyFromHive();
+      setState(() {});
       await _checkServerAttendanceStatus();
     });
   }

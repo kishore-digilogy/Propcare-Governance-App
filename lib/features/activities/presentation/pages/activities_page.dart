@@ -12,6 +12,7 @@ import '../../../../core/widgets/custom_dropdown_button2.dart';
 import '../../../../core/widgets/connected_nodes_loader.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
+import '../../../../core/widgets/period_preset_chips.dart';
 import '../../data/datasources/activities_remote_datasource.dart';
 import '../../data/models/activity_site_summary_model.dart';
 import '../../data/models/site_activity_item_model.dart';
@@ -30,18 +31,25 @@ class ActivitiesPage extends StatefulWidget {
   final String? initialStatus;
   /// Web Operations / Site Visits filter (`ops=1`).
   final bool initialOps;
+  /// Web Governance Compliance taps (`includeTraining=1`).
+  final bool initialIncludeTraining;
   /// Optional role filter (e.g. HR, EHS, CRRM).
   final String? initialRole;
   /// Optional kind filter (e.g. MIS,MMR / RR / TRAINING).
   final String? initialKind;
   final String? initialDueFrom;
   final String? initialDueTo;
+  final String? initialZoneId;
+  final String? initialClusterId;
   /// When true, omit `view` query (Training Activities web parity).
   final bool omitView;
   /// Open activity detail as read-only (Training for L&D Head).
   final bool viewOnlyDetail;
   final String? titleOverride;
   final String? subtitleOverride;
+  /// When true (e.g. pushed from dashboard), always show Back even if this
+  /// page is also embedded in bottom nav without a back affordance.
+  final bool showBackButton;
 
   const ActivitiesPage({
     super.key,
@@ -50,14 +58,18 @@ class ActivitiesPage extends StatefulWidget {
     this.bloc,
     this.initialStatus,
     this.initialOps = false,
+    this.initialIncludeTraining = false,
     this.initialRole,
     this.initialKind,
     this.initialDueFrom,
     this.initialDueTo,
+    this.initialZoneId,
+    this.initialClusterId,
     this.omitView = false,
     this.viewOnlyDetail = false,
     this.titleOverride,
     this.subtitleOverride,
+    this.showBackButton = false,
   });
 
   @override
@@ -82,10 +94,22 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   bool get _isTrainingKind =>
       (widget.initialKind ?? '').toUpperCase().contains('TRAINING');
 
-  /// Training list uses the same summary cards as Overall Governance.
-  bool get _summaryStyle => widget.isOverall || _isTrainingKind;
+  /// Same metric / filter UI for Overall, My, and Team Governance.
+  bool get _summaryStyle => true;
+
+  /// Pushed from dashboard with a filter snapshot — don't sync/write store.
+  bool get _isolateFromDashboard => widget.showBackButton;
 
   (String? from, String? to) _resolvedPeriod() {
+    if (_isolateFromDashboard) {
+      // Snapshot only (Overall = both null — do not force This Month).
+      final from = widget.initialDueFrom?.trim();
+      final to = widget.initialDueTo?.trim();
+      return (
+        (from != null && from.isNotEmpty) ? from : null,
+        (to != null && to.isNotEmpty) ? to : null,
+      );
+    }
     final store = DashboardPeriodStore.instance;
     store.ensureDefaultThisMonth();
     final from = (widget.initialDueFrom != null &&
@@ -100,7 +124,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   }
 
   void _onDashboardPeriodChanged() {
-    if (!mounted) return;
+    if (!mounted || _isolateFromDashboard) return;
     final store = DashboardPeriodStore.instance;
     final from = store.dueFrom;
     final to = store.dueTo;
@@ -137,13 +161,24 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     final kind = widget.initialKind?.trim().isEmpty == true
         ? null
         : widget.initialKind;
+    final zoneId = widget.initialZoneId?.trim().isEmpty == true
+        ? null
+        : widget.initialZoneId;
+    final clusterId = widget.initialClusterId?.trim().isEmpty == true
+        ? null
+        : widget.initialClusterId;
     _fromDashboardStatus = status != null ||
         widget.initialOps ||
         role != null ||
-        kind != null;
+        kind != null ||
+        zoneId != null ||
+        clusterId != null ||
+        _isolateFromDashboard;
 
     final period = _resolvedPeriod();
-    DashboardPeriodStore.instance.addListener(_onDashboardPeriodChanged);
+    if (!_isolateFromDashboard) {
+      DashboardPeriodStore.instance.addListener(_onDashboardPeriodChanged);
+    }
 
     _bloc.add(LoadActivities(
       view: _view,
@@ -151,6 +186,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
       role: role,
       kind: kind,
       ops: widget.initialOps,
+      includeTraining: widget.initialIncludeTraining,
+      zoneId: zoneId,
+      clusterId: clusterId,
       dueFrom: period.$1,
       dueTo: period.$2,
     ));
@@ -208,6 +246,8 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
       _bloc.add(LoadActivities(
         view: _view,
         kind: widget.initialKind,
+        ops: widget.initialOps,
+        includeTraining: widget.initialIncludeTraining,
         dueFrom: period.$1,
         dueTo: period.$2,
       ));
@@ -264,11 +304,17 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                 customTitle: 'Failed to Load Activities',
                 onRetry: () {
                   final period = _resolvedPeriod();
+                  final cur = _bloc.state;
+                  final loaded = cur is ActivitiesLoaded ? cur : null;
                   _bloc.add(LoadActivities(
                     view: _view,
-                    kind: widget.initialKind,
-                    dueFrom: period.$1,
-                    dueTo: period.$2,
+                    kind: loaded?.kind ?? widget.initialKind,
+                    status: loaded?.selectedStatus ?? widget.initialStatus,
+                    ops: loaded?.ops ?? widget.initialOps,
+                    includeTraining:
+                        loaded?.includeTraining ?? widget.initialIncludeTraining,
+                    dueFrom: loaded?.dueFrom ?? period.$1,
+                    dueTo: loaded?.dueTo ?? period.$2,
                     isRefresh: true,
                   ));
                 },
@@ -431,54 +477,75 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             ? 'Site Visits: My + Team In Your Allocation'
             : '$roleLabel · Governance Activities');
     final canPop = SafeNav.canPopRoute(context);
+    final showBack = widget.showBackButton || canPop;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (canPop) ...[
-          InkWell(
-            onTap: () => SafeNav.popIfCurrent(context),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (showBack) ...[
+              InkWell(
+                onTap: () {
+                  if (canPop) {
+                    SafeNav.popIfCurrent(context);
+                  } else {
+                    Navigator.of(context).maybePop();
+                  }
+                },
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.arrow_back_rounded, size: 16, color: AppColors.primary),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Back',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primary,
-                    ),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
-                ],
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.arrow_back_rounded,
+                          size: 16, color: AppColors.primary),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Back',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF0F172A),
+                ),
               ),
             ),
-          ),
-        ],
-        Text(
-          title,
-          style: GoogleFonts.outfit(
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFF0F172A),
-          ),
+          ],
         ),
         const SizedBox(height: 4),
-        Text(
-          subtitle,
-          style: GoogleFonts.outfit(
-            fontSize: 13,
-            color: const Color(0xFF64748B),
+        Padding(
+          padding: EdgeInsets.only(left: showBack ? 0 : 0),
+          child: Text(
+            subtitle,
+            style: GoogleFonts.outfit(
+              fontSize: 13,
+              color: const Color(0xFF64748B),
+            ),
           ),
         ),
       ],
@@ -496,8 +563,12 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
   String _statusLabel(String? status) {
     switch ((status ?? '').toLowerCase()) {
+      case 'planned':
+        return 'Planned';
       case 'pending':
         return _summaryStyle ? 'Upcoming' : 'Pending';
+      case 'pending,due':
+        return 'Pending';
       case 'upcoming':
         return 'Upcoming';
       case 'completed':
@@ -512,9 +583,13 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
   Color _statusAccent(String? status) {
     switch ((status ?? '').toLowerCase()) {
+      case 'planned':
+        return const Color(0xFFEA580C);
       case 'pending':
       case 'upcoming':
         return const Color(0xFFD97706);
+      case 'pending,due':
+        return const Color(0xFF2563EB);
       case 'completed':
         return const Color(0xFF16A34A);
       case 'due':
@@ -529,7 +604,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     if (status == null || status.isEmpty) return null;
     final s = status.toLowerCase();
     if (s == 'overdue') return 'due';
-    if (_summaryStyle && s == 'pending') return 'upcoming';
+    // Overall "Upcoming" uses API statusBucket=pending (not upcoming).
+    if (_summaryStyle && s == 'upcoming') return 'pending';
+    // Compliance Pending → pending,due (keep comma bucket).
     return s;
   }
 
@@ -565,7 +642,8 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             ),
           ),
           Text(
-            '${state.filteredActivities.length}',
+            // API overall total for the active filters (not current page size).
+            '${state.activitiesResponse.total}',
             style: GoogleFonts.outfit(
               fontSize: 14,
               fontWeight: FontWeight.w800,
@@ -579,17 +657,27 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
   Widget _buildTopStatCards(ActivitiesLoaded state) {
     final counts = state.activitiesResponse.counts;
-    final total = _summaryStyle && counts.summaryTotal > 0
-        ? counts.summaryTotal
-        : state.activitiesResponse.total;
+    // Match web My / Team / Overall: use summary* (incl. 0). Do not fall back
+    // to upcoming/overdue when summaryPending/summaryOverdue are 0.
+    final int total;
+    final int pending;
+    final int due;
     final completed = counts.completed;
-    final pending = counts.summaryPending > 0
-        ? counts.summaryPending
-        : (counts.scheduled + counts.assigned);
-    final due = counts.summaryOverdue > 0
-        ? counts.summaryOverdue
-        : counts.overdue;
-    final upcomingBucket = _summaryStyle ? 'upcoming' : 'pending';
+    if (_summaryStyle) {
+      total = counts.summaryTotal;
+      pending = counts.summaryPending;
+      due = counts.summaryOverdue;
+    } else {
+      total = state.activitiesResponse.total;
+      pending = counts.summaryPending > 0
+          ? counts.summaryPending
+          : (counts.scheduled + counts.assigned);
+      due = counts.summaryOverdue > 0
+          ? counts.summaryOverdue
+          : counts.overdue;
+    }
+    // Upcoming → API statusBucket=pending; Overdue → due
+    final upcomingBucket = 'pending';
     final overdueBucket = 'due';
 
     return LayoutBuilder(
@@ -597,18 +685,17 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         final isNarrow = constraints.maxWidth < 640;
 
         final cardTotal = _buildCountCard(
-          title: widget.isOverall && !_isTrainingKind
-              ? 'Total Site Visiting'
-              : 'Total',
+          title: _isTrainingKind ? 'Total' : 'Total Sites',
           count: total,
-          subtitle: _summaryStyle ? 'In your allocation' : 'All activities',
+          subtitle: 'In your allocation',
           icon: Icons.apartment_outlined,
           iconColor: const Color(0xFF2563EB),
           iconBgColor: const Color(0xFFDBEAFE),
           bgTint: Colors.white,
           borderColor: const Color(0xFFE2E8F0),
           isCompact: isNarrow,
-          isSelected: _isStatusSelected(state.selectedStatus, null),
+          // Total never shows a selected border highlight.
+          isSelected: false,
           onTap: () => _applyStatusFilter(null),
         );
 
@@ -641,12 +728,10 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
           borderColor: const Color(0xFFFDE68A),
           isCompact: isNarrow,
           isSelected: _isStatusSelected(state.selectedStatus, upcomingBucket) ||
-              (_summaryStyle &&
-                  _isStatusSelected(state.selectedStatus, 'pending')),
+              _isStatusSelected(state.selectedStatus, 'upcoming'),
           onTap: () => _applyStatusFilter(
             _isStatusSelected(state.selectedStatus, upcomingBucket) ||
-                    (_summaryStyle &&
-                        _isStatusSelected(state.selectedStatus, 'pending'))
+                    _isStatusSelected(state.selectedStatus, 'upcoming')
                 ? null
                 : upcomingBucket,
           ),
@@ -882,7 +967,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         decoration: InputDecoration(
           isDense: true,
           filled: false,
-          hintText: widget.isOverall ? 'Site, SF...' : 'Search activity, code, site, role...',
+          hintText: 'Site, SF...',
           hintStyle: GoogleFonts.outfit(fontSize: 13, color: const Color(0xFF94A3B8)),
           prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF94A3B8)),
           suffixIcon: _searchController.text.isNotEmpty
@@ -968,6 +1053,18 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             const SizedBox(width: 8),
             filterButton,
           ],
+        ),
+        const SizedBox(height: 10),
+        PeriodPresetChips(
+          dueFrom: state.dueFrom,
+          dueTo: state.dueTo,
+          onPeriodSelected: (from, to) {
+            _reapplyFilters(
+              state,
+              dueFrom: () => from,
+              dueTo: () => to,
+            );
+          },
         ),
         if (activeCount > 0 || hasPeriod)
           _buildActiveFilterChips(context, state, meta, activeCount),
@@ -1223,7 +1320,6 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     ActivitiesLoaded state,
     MetaDataModel meta,
   ) {
-    String? draftSiteId = state.selectedSiteId;
     String? draftZoneId = state.selectedZoneId;
     String? draftClusterId = state.selectedClusterId;
     String? draftStatus = _normalizeStatusBucket(state.selectedStatus);
@@ -1240,7 +1336,6 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
             int draftActiveCount = 0;
-            if (draftSiteId != null) draftActiveCount++;
             if (draftZoneId != null) draftActiveCount++;
             if (draftClusterId != null) draftActiveCount++;
             if (draftStatus != null) draftActiveCount++;
@@ -1332,12 +1427,6 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
               );
             }
 
-            final siteOptions = <DropdownItemOption<String?>>[
-              const DropdownItemOption(value: null, label: 'All Sites'),
-              ...state.knownSites
-                  .map((s) => DropdownItemOption(value: s.siteId, label: s.siteName)),
-            ];
-
             final roleOptions = <DropdownItemOption<String?>>[
               const DropdownItemOption(value: null, label: 'All Roles'),
             ];
@@ -1372,21 +1461,13 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
               ...sortedTypes.map((t) => DropdownItemOption(value: t, label: t)),
             ];
 
-            final statusOptions = widget.isOverall
-                ? const <DropdownItemOption<String?>>[
-                    DropdownItemOption(value: null, label: 'All Statuses'),
-                    DropdownItemOption(value: 'upcoming', label: 'Upcoming'),
-                    DropdownItemOption(value: 'completed', label: 'Completed'),
-                    DropdownItemOption(value: 'due', label: 'Overdue'),
-                  ]
-                : const <DropdownItemOption<String?>>[
-                    DropdownItemOption(value: null, label: 'All Statuses'),
-                    DropdownItemOption(value: 'pending', label: 'Pending'),
-                    DropdownItemOption(value: 'completed', label: 'Completed'),
-                    DropdownItemOption(value: 'due', label: 'Due'),
-                    DropdownItemOption(value: 'SCHEDULED', label: 'Scheduled'),
-                    DropdownItemOption(value: 'ASSIGNED', label: 'Assigned'),
-                  ];
+            // Same status buckets for Overall / My / Team.
+            const statusOptions = <DropdownItemOption<String?>>[
+              DropdownItemOption(value: null, label: 'All Statuses'),
+              DropdownItemOption(value: 'pending', label: 'Upcoming'),
+              DropdownItemOption(value: 'completed', label: 'Completed'),
+              DropdownItemOption(value: 'due', label: 'Overdue'),
+            ];
 
             return Container(
               constraints: BoxConstraints(
@@ -1438,7 +1519,11 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.isOverall ? 'Filter Overall Governance' : 'Filter Activities',
+                              widget.isOverall
+                                  ? 'Filter Overall Governance'
+                                  : (widget.isTeam
+                                      ? 'Filter Team Governance'
+                                      : 'Filter My Governance'),
                               style: GoogleFonts.outfit(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w700,
@@ -1459,7 +1544,6 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                         TextButton(
                           onPressed: () {
                             setSheetState(() {
-                              draftSiteId = null;
                               draftZoneId = null;
                               draftClusterId = null;
                               draftStatus = null;
@@ -1491,37 +1575,21 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (widget.isOverall) ...[
-                            _filterFieldLabel('Role'),
-                            CustomDropdownButton2<String?>(
-                              selectedValue: draftRole,
-                              options: roleOptions,
-                              placeholder: 'All Roles',
-                              buttonHeight: 42,
-                              maxHeight: 260,
-                              enableSearch: true,
-                              searchHint: 'Search role...',
-                              onSelect: (val) {
-                                setSheetState(() => draftRole = val);
-                              },
-                            ),
-                            const SizedBox(height: 14),
-                          ] else ...[
-                            _filterFieldLabel('Site'),
-                            CustomDropdownButton2<String?>(
-                              selectedValue: draftSiteId,
-                              options: siteOptions,
-                              placeholder: 'All Sites',
-                              buttonHeight: 42,
-                              maxHeight: 260,
-                              enableSearch: true,
-                              searchHint: 'Search site...',
-                              onSelect: (val) {
-                                setSheetState(() => draftSiteId = val);
-                              },
-                            ),
-                            const SizedBox(height: 14),
-                          ],
+                          // Same filter fields for Overall / My / Team.
+                          _filterFieldLabel('Role'),
+                          CustomDropdownButton2<String?>(
+                            selectedValue: draftRole,
+                            options: roleOptions,
+                            placeholder: 'All Roles',
+                            buttonHeight: 42,
+                            maxHeight: 260,
+                            enableSearch: true,
+                            searchHint: 'Search role...',
+                            onSelect: (val) {
+                              setSheetState(() => draftRole = val);
+                            },
+                          ),
+                          const SizedBox(height: 14),
                           _filterFieldLabel('Zone'),
                           CustomDropdownButton2<String?>(
                             selectedValue: draftZoneId,
@@ -1553,21 +1621,19 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                             },
                           ),
                           const SizedBox(height: 14),
-                          if (widget.isOverall) ...[
-                            _filterFieldLabel('Classification'),
-                            CustomDropdownButton2<String?>(
-                              selectedValue: draftClientType,
-                              options: classificationOptions,
-                              placeholder: 'All Classifications',
-                              buttonHeight: 42,
-                              maxHeight: 220,
-                              enableSearch: false,
-                              onSelect: (val) {
-                                setSheetState(() => draftClientType = val);
-                              },
-                            ),
-                            const SizedBox(height: 14),
-                          ],
+                          _filterFieldLabel('Classification'),
+                          CustomDropdownButton2<String?>(
+                            selectedValue: draftClientType,
+                            options: classificationOptions,
+                            placeholder: 'All Classifications',
+                            buttonHeight: 42,
+                            maxHeight: 220,
+                            enableSearch: false,
+                            onSelect: (val) {
+                              setSheetState(() => draftClientType = val);
+                            },
+                          ),
+                          const SizedBox(height: 14),
                           _filterFieldLabel('Status'),
                           CustomDropdownButton2<String?>(
                             selectedValue: draftStatus,
@@ -1578,6 +1644,17 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                             enableSearch: false,
                             onSelect: (val) {
                               setSheetState(() => draftStatus = val);
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          PeriodPresetChips(
+                            dueFrom: draftDueFrom,
+                            dueTo: draftDueTo,
+                            onPeriodSelected: (from, to) {
+                              setSheetState(() {
+                                draftDueFrom = from;
+                                draftDueTo = to;
+                              });
                             },
                           ),
                           const SizedBox(height: 14),
@@ -1622,17 +1699,22 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                           height: 46,
                           child: OutlinedButton(
                             onPressed: () {
-                              final store = DashboardPeriodStore.instance;
-                              store.ensureDefaultThisMonth();
+                              // Page-local reset — do not mutate dashboard period store.
+                              final snap = _resolvedPeriod();
                               setSheetState(() {
-                                draftSiteId = null;
-                                draftZoneId = null;
-                                draftClusterId = null;
+                                draftZoneId = _isolateFromDashboard
+                                    ? widget.initialZoneId
+                                    : null;
+                                draftClusterId = _isolateFromDashboard
+                                    ? widget.initialClusterId
+                                    : null;
                                 draftStatus = null;
-                                draftRole = null;
+                                draftRole = _isolateFromDashboard
+                                    ? widget.initialRole
+                                    : null;
                                 draftClientType = null;
-                                draftDueFrom = store.dueFrom;
-                                draftDueTo = store.dueTo;
+                                draftDueFrom = snap.$1;
+                                draftDueTo = snap.$2;
                               });
                             },
                             style: OutlinedButton.styleFrom(
@@ -1661,7 +1743,6 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                             onPressed: () {
                               Navigator.of(ctx).pop();
                               final noFilters = draftStatus == null &&
-                                  draftSiteId == null &&
                                   draftZoneId == null &&
                                   draftClusterId == null &&
                                   draftRole == null &&
@@ -1677,7 +1758,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                               }
                               // Local governance dates only — do not write dashboard period.
                               _bloc.add(ApplyActivitiesFilters(
-                                siteId: widget.isOverall ? null : draftSiteId,
+                                siteId: null,
                                 zoneId: draftZoneId,
                                 clusterId: draftClusterId,
                                 status: draftStatus,
@@ -2202,33 +2283,61 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     Color text;
     Color dot;
 
-    switch (status.toUpperCase()) {
-      case 'COMPLETED':
+    final statusUpper = status.toUpperCase();
+    final labelLower = label.toLowerCase();
+    final isCompleted =
+        statusUpper == 'COMPLETED' || labelLower.contains('completed');
+    final isOverdue = statusUpper == 'OVERDUE' ||
+        statusUpper == 'DUE' ||
+        labelLower.contains('overdue') ||
+        labelLower == 'due';
+
+    late final String displayLabel;
+    if (_summaryStyle) {
+      // Governance (Overall / My / Team): API pending → UI "Upcoming".
+      if (isCompleted) {
+        displayLabel = 'Completed';
         bg = const Color(0xFFF0FDF4);
         border = const Color(0xFFBBF7D0);
         text = const Color(0xFF16A34A);
         dot = const Color(0xFF22C55E);
-        break;
-      case 'ASSIGNED':
-        bg = const Color(0xFFEFF6FF);
-        border = const Color(0xFFBFDBFE);
-        text = const Color(0xFF2563EB);
-        dot = const Color(0xFF3B82F6);
-        break;
-      case 'OVERDUE':
+      } else if (isOverdue) {
+        displayLabel = 'Overdue';
         bg = const Color(0xFFFEF2F2);
         border = const Color(0xFFFECACA);
         text = const Color(0xFFDC2626);
         dot = const Color(0xFFEF4444);
-        break;
-      case 'SCHEDULED':
-      case 'PENDING':
-      default:
+      } else {
+        displayLabel = 'Upcoming';
         bg = const Color(0xFFFFFDF5);
         border = const Color(0xFFFDE68A);
         text = const Color(0xFFD97706);
         dot = const Color(0xFFF59E0B);
-        break;
+      }
+    } else if (isCompleted) {
+      displayLabel = label.isNotEmpty ? label : status;
+      bg = const Color(0xFFF0FDF4);
+      border = const Color(0xFFBBF7D0);
+      text = const Color(0xFF16A34A);
+      dot = const Color(0xFF22C55E);
+    } else if (isOverdue) {
+      displayLabel = label.isNotEmpty ? label : status;
+      bg = const Color(0xFFFEF2F2);
+      border = const Color(0xFFFECACA);
+      text = const Color(0xFFDC2626);
+      dot = const Color(0xFFEF4444);
+    } else if (statusUpper == 'ASSIGNED') {
+      displayLabel = label.isNotEmpty ? label : status;
+      bg = const Color(0xFFEFF6FF);
+      border = const Color(0xFFBFDBFE);
+      text = const Color(0xFF2563EB);
+      dot = const Color(0xFF3B82F6);
+    } else {
+      displayLabel = label.isNotEmpty ? label : status;
+      bg = const Color(0xFFFFFDF5);
+      border = const Color(0xFFFDE68A);
+      text = const Color(0xFFD97706);
+      dot = const Color(0xFFF59E0B);
     }
 
     return Container(
@@ -2251,7 +2360,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
           ),
           const SizedBox(width: 6),
           Text(
-            label.isNotEmpty ? label : status,
+            displayLabel,
             style: GoogleFonts.outfit(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -2305,52 +2414,91 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   Widget _buildPaginationBar(ActivitiesLoaded state) {
     if (state.isLoadingActivities) return const SizedBox.shrink();
     final res = state.activitiesResponse;
-    if (res.total <= res.limit) return const SizedBox.shrink();
+    if (res.total <= 0) return const SizedBox.shrink();
 
-    final currentStart = res.offset + 1;
-    final currentEnd = (res.offset + res.limit).clamp(0, res.total);
+    final start = res.total == 0 ? 0 : res.offset + 1;
+    final end = (res.offset + res.limit).clamp(0, res.total);
+    final hasPrev = res.offset > 0;
+    final hasNext = end < res.total;
 
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            'Showing $currentStart-$currentEnd of ${res.total}',
-            style: GoogleFonts.outfit(fontSize: 12.5, color: const Color(0xFF64748B)),
-          ),
-          Row(
-            children: [
-              OutlinedButton(
-                onPressed: res.offset > 0
-                    ? () {
-                        final prevOffset = (res.offset - res.limit).clamp(0, res.total);
-                        _bloc.add(LoadActivitiesPage(offset: prevOffset, limit: res.limit));
-                      }
-                    : null,
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  side: const BorderSide(color: Color(0xFFCBD5E1)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                child: Text('Previous', style: GoogleFonts.outfit(fontSize: 12, fontWeight: FontWeight.w600)),
+          Flexible(
+            child: Text(
+              // Same for Overall / My / Team — range + API total.
+              'Showing $start–$end of ${res.total}',
+              style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                color: const Color(0xFF64748B),
               ),
-              const SizedBox(width: 8),
-              OutlinedButton(
-                onPressed: currentEnd < res.total
-                    ? () {
-                        _bloc.add(LoadActivitiesPage(offset: res.offset + res.limit, limit: res.limit));
-                      }
-                    : null,
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  side: const BorderSide(color: Color(0xFFCBD5E1)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                child: Text('Next', style: GoogleFonts.outfit(fontSize: 12, fontWeight: FontWeight.w600)),
-              ),
-            ],
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
+          if (res.total > res.limit)
+            Row(
+              children: [
+                OutlinedButton(
+                  onPressed: hasPrev
+                      ? () {
+                          final prevOffset =
+                              (res.offset - res.limit).clamp(0, res.total);
+                          _bloc.add(LoadActivitiesPage(
+                            offset: prevOffset,
+                            limit: res.limit,
+                          ));
+                        }
+                      : null,
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: Text(
+                    'Previous',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: hasNext
+                      ? () {
+                          _bloc.add(LoadActivitiesPage(
+                            offset: res.offset + res.limit,
+                            limit: res.limit,
+                          ));
+                        }
+                      : null,
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: Text(
+                    'Next',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
     );

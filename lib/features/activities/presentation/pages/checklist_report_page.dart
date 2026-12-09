@@ -260,8 +260,14 @@ class _ChecklistReportPageState extends State<ChecklistReportPage> {
               ),
               const SizedBox(height: 16),
               ElevatedButton(
-                onPressed: () =>
-                    _bloc.add(const LoadChecklistReport(isRefresh: true)),
+                onPressed: () {
+                  final s = state.summary;
+                  _bloc.add(LoadChecklistReport(
+                    isRefresh: true,
+                    offset: s?.offset ?? 0,
+                    limit: s?.limit ?? 10,
+                  ));
+                },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   shape: RoundedRectangleBorder(
@@ -284,7 +290,12 @@ class _ChecklistReportPageState extends State<ChecklistReportPage> {
 
     return RefreshIndicator(
       onRefresh: () async {
-        _bloc.add(const LoadChecklistReport(isRefresh: true));
+        final s = state.summary;
+        _bloc.add(LoadChecklistReport(
+          isRefresh: true,
+          offset: s?.offset ?? 0,
+          limit: s?.limit ?? 10,
+        ));
       },
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -310,11 +321,104 @@ class _ChecklistReportPageState extends State<ChecklistReportPage> {
                   _buildCardsList(displayedItems)
                 else
                   _buildDataTable(displayedItems),
+                const SizedBox(height: 16),
+                _buildPagination(state),
+                const SizedBox(height: 24),
               ],
             ),
           );
         },
       ),
+    );
+  }
+
+  Widget _buildPagination(ChecklistReportState state) {
+    final summary = state.summary;
+    if (summary == null || state.isLoadingSummary) {
+      return const SizedBox.shrink();
+    }
+    final total = summary.total > 0 ? summary.total : summary.activities;
+    final limit = summary.limit > 0 ? summary.limit : 10;
+    final offset = summary.offset;
+    if (total <= 0) return const SizedBox.shrink();
+
+    final start = total == 0 ? 0 : offset + 1;
+    final end = (offset + limit).clamp(0, total);
+    final hasPrev = offset > 0;
+    final hasNext = end < total;
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Flexible(
+          child: Text(
+            'Showing $start–$end of $total',
+            style: GoogleFonts.outfit(
+              fontSize: 12.5,
+              color: const Color(0xFF64748B),
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (total > limit)
+          Row(
+            children: [
+              OutlinedButton(
+                onPressed: hasPrev
+                    ? () {
+                        final prev =
+                            (offset - limit).clamp(0, total);
+                        _bloc.add(LoadChecklistReportPage(
+                          offset: prev,
+                          limit: limit,
+                        ));
+                      }
+                    : null,
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: Text(
+                  'Previous',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: hasNext
+                    ? () {
+                        _bloc.add(LoadChecklistReportPage(
+                          offset: offset + limit,
+                          limit: limit,
+                        ));
+                      }
+                    : null,
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: Text(
+                  'Next',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+      ],
     );
   }
 

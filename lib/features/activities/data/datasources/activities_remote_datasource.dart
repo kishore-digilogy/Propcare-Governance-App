@@ -25,6 +25,8 @@ abstract class ActivitiesRemoteDataSource {
     String? kind,
     /// Web Overall Governance flag for Operations / Site Visits (`ops=1`).
     bool ops = false,
+    /// Web Overall Governance Compliance taps (`includeTraining=1`).
+    bool includeTraining = false,
   });
 
   Future<ActivitiesBySiteResponseModel> getActivitiesBySite({
@@ -67,7 +69,10 @@ abstract class ActivitiesRemoteDataSource {
     required String status,
   });
 
-  Future<ChecklistReportResponseModel> getChecklistBySite();
+  Future<ChecklistReportResponseModel> getChecklistBySite({
+    int offset = 0,
+    int limit = 10,
+  });
 
   Future<SiteChecklistDetailResponseModel> getChecklistDetailBySite(String siteId);
 
@@ -178,6 +183,7 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     String? dueTo,
     String? kind,
     bool ops = false,
+    bool includeTraining = false,
   }) async {
     const path = '/activities';
     final queryParams = <String, dynamic>{
@@ -193,35 +199,54 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     if (ops) {
       queryParams['ops'] = 1;
     }
+    if (includeTraining) {
+      queryParams['includeTraining'] = 1;
+    }
 
     if (siteId != null && siteId.isNotEmpty && siteId != 'ALL') {
       queryParams['siteId'] = siteId;
     }
     if (statusBucket != null && statusBucket.isNotEmpty && statusBucket != 'ALL') {
-      queryParams['statusBucket'] = statusBucket.toLowerCase();
+      final bucket = statusBucket.toLowerCase();
+      // Governance "Upcoming" label → API statusBucket=pending (all views).
+      // Compliance Pending → pending,due (pass through comma buckets).
+      queryParams['statusBucket'] =
+          (bucket == 'upcoming') ? 'pending' : bucket;
     } else if (status != null && status.isNotEmpty && status != 'ALL') {
       final s = status.toLowerCase();
-      final isBucket = s == 'pending' ||
-          s == 'upcoming' ||
-          s == 'completed' ||
-          s == 'due' ||
-          s == 'overdue' ||
-          (kind != null &&
-              (kind.contains('MIS') ||
-                  kind.contains('MMR') ||
-                  kind.contains('RR')));
-      if (isBucket) {
-        // Web overall uses upcoming | completed | due
-        if (s == 'overdue') {
-          queryParams['statusBucket'] = 'due';
-        } else if (s == 'pending') {
-          queryParams['statusBucket'] = view == 'overall' ? 'upcoming' : 'pending';
-        } else {
-          queryParams['statusBucket'] = s;
-        }
+      // UI-only "Planned" (Compliance) — same as no statusBucket on web.
+      if (s == 'planned') {
+        // intentionally omit status / statusBucket
       } else {
-        queryParams['status'] = status;
+        final isCommaBucket = s.contains(',');
+        final isBucket = isCommaBucket ||
+            s == 'pending' ||
+            s == 'upcoming' ||
+            s == 'completed' ||
+            s == 'due' ||
+            s == 'overdue' ||
+            (kind != null &&
+                (kind.contains('MIS') ||
+                    kind.contains('MMR') ||
+                    kind.contains('RR')));
+        if (isBucket) {
+          if (s == 'overdue') {
+            queryParams['statusBucket'] = 'due';
+          } else if (s == 'upcoming') {
+            // Web overall Upcoming → statusBucket=pending
+            queryParams['statusBucket'] = 'pending';
+          } else {
+            queryParams['statusBucket'] = s;
+          }
+        } else {
+          queryParams['status'] = status;
+        }
       }
+    } else if ((view == 'overall' || view == 'mine' || view == 'below') &&
+        !includeTraining) {
+      // Total (no status chip) → same buckets as Overall web.
+      // Compliance Planned (includeTraining=1 / status=planned) omits statusBucket.
+      queryParams['statusBucket'] = 'pending,completed,due';
     }
     if (role != null && role.isNotEmpty && role != 'ALL') {
       queryParams['role'] = role;
@@ -446,11 +471,20 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
   }
 
   @override
-  Future<ChecklistReportResponseModel> getChecklistBySite() async {
+  Future<ChecklistReportResponseModel> getChecklistBySite({
+    int offset = 0,
+    int limit = 10,
+  }) async {
     const path = '/activities/checklist-by-site';
-    final response = await _dio.get(path);
+    final response = await _dio.get(
+      path,
+      queryParameters: {
+        'offset': offset,
+        'limit': limit,
+      },
+    );
 
-    if (response.statusCode == 200) {
+    if (response.statusCode == 200 || response.statusCode == 304) {
       final data = response.data;
       if (data is Map<String, dynamic>) {
         return ChecklistReportResponseModel.fromJson(data);

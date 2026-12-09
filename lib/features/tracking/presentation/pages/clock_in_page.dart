@@ -21,6 +21,7 @@ import '../../core/utils/geo.dart';
 import '../../core/widgets/google_route_map.dart';
 import '../../data/models/place.dart';
 import '../../services/tracking_controller.dart';
+import '../widgets/dashboard_tracking_header.dart';
 import '../widgets/gps_guard_dialog.dart';
 import 'field_tracking_page.dart';
 import 'odometer_capture_page.dart';
@@ -218,6 +219,7 @@ class _ClockInPageState extends State<ClockInPage> {
         }
       });
     }
+    DutyUiSync.notifyChanged();
   }
 
   Future<void> _checkServerAttendanceStatus() async {
@@ -246,6 +248,7 @@ class _ClockInPageState extends State<ClockInPage> {
           _linkableVisits = [];
         });
       }
+      DutyUiSync.notifyChanged();
     } catch (e) {
       developer.log('ClockIn status sync: $e', name: 'ClockInPage');
       // Offline/error: keep local duty flags if already tracking.
@@ -724,6 +727,7 @@ class _ClockInPageState extends State<ClockInPage> {
           _linkableVisits = duty.linkableVisits;
           _selectedVisit = null;
         });
+        DutyUiSync.notifyChanged();
         AppSnackBar.success(
           context,
           title: 'Checked In',
@@ -885,8 +889,9 @@ class _ClockInPageState extends State<ClockInPage> {
         }
       }
 
-      await LocationTrackingService.instance.stopTracking();
+      // Stop capture/pings first so nothing else is sent after checkout.
       await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
+      await LocationTrackingService.instance.stopTracking();
       await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
       await HiveStorage.delete(StorageKeys.activeTrackingSiteId);
       await HiveStorage.delete(StorageKeys.activeTrackingSessionId);
@@ -906,6 +911,7 @@ class _ClockInPageState extends State<ClockInPage> {
           _selectedVisit = null;
           _linkableVisits = [];
         });
+        DutyUiSync.notifyChanged();
         AppSnackBar.success(
           context,
           title: 'Checked Out',

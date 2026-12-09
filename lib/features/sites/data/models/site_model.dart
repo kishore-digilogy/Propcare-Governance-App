@@ -145,7 +145,12 @@ class SiteItemModel extends Equatable {
     final manpowerDep = (json['manpowerDeployed'] as num?)?.toInt() ?? 0;
     final shortageVal = (json['shortage'] as num?)?.toInt() ?? (manpowerReq - manpowerDep);
 
-    final isSpecial = json['special'] == true || json['special']?.toString() == 'true';
+    final isSpecial = json['special'] == true ||
+        json['special']?.toString() == 'true' ||
+        json['specialAttention'] == true ||
+        json['specialAttention']?.toString() == 'true' ||
+        json['specialAttentionActive'] == true ||
+        json['specialAttentionActive']?.toString() == 'true';
 
     return SiteItemModel(
       id: json['id']?.toString() ?? '',
@@ -296,6 +301,7 @@ class SiteTabCountsModel extends Equatable {
   final int transition;
   final int delayed;
   final int special;
+  final int lost;
 
   const SiteTabCountsModel({
     required this.all,
@@ -304,6 +310,7 @@ class SiteTabCountsModel extends Equatable {
     required this.transition,
     required this.delayed,
     required this.special,
+    this.lost = 0,
   });
 
   factory SiteTabCountsModel.fromJson(Map<String, dynamic>? json) {
@@ -315,8 +322,14 @@ class SiteTabCountsModel extends Equatable {
         transition: 0,
         delayed: 0,
         special: 0,
+        lost: 0,
       );
     }
+    final lost = (json['Lost'] as num?)?.toInt() ??
+        (json['lost'] as num?)?.toInt() ??
+        (json['Inactive'] as num?)?.toInt() ??
+        (json['inactive'] as num?)?.toInt() ??
+        0;
     return SiteTabCountsModel(
       all: (json['All'] as num?)?.toInt() ?? (json['all'] as num?)?.toInt() ?? 0,
       draft: (json['Draft'] as num?)?.toInt() ?? (json['draft'] as num?)?.toInt() ?? 0,
@@ -324,11 +337,12 @@ class SiteTabCountsModel extends Equatable {
       transition: (json['Transition'] as num?)?.toInt() ?? (json['transition'] as num?)?.toInt() ?? 0,
       delayed: (json['Delayed'] as num?)?.toInt() ?? (json['delayed'] as num?)?.toInt() ?? 0,
       special: (json['Special'] as num?)?.toInt() ?? (json['special'] as num?)?.toInt() ?? 0,
+      lost: lost,
     );
   }
 
   @override
-  List<Object?> get props => [all, draft, live, transition, delayed, special];
+  List<Object?> get props => [all, draft, live, transition, delayed, special, lost];
 }
 
 class SitesResponseModel extends Equatable {
@@ -352,10 +366,31 @@ class SitesResponseModel extends Equatable {
       }
     }
 
+    var tabCounts =
+        SiteTabCountsModel.fromJson(json['tabCounts'] as Map<String, dynamic>?);
+    // Fallback Lost count from top-level counts.inactive when tabCounts omits it.
+    if (tabCounts.lost == 0 && json['counts'] is Map) {
+      final counts = Map<String, dynamic>.from(json['counts'] as Map);
+      final inactive = (counts['inactive'] as num?)?.toInt() ??
+          (counts['lost'] as num?)?.toInt() ??
+          0;
+      if (inactive > 0) {
+        tabCounts = SiteTabCountsModel(
+          all: tabCounts.all,
+          draft: tabCounts.draft,
+          live: tabCounts.live,
+          transition: tabCounts.transition,
+          delayed: tabCounts.delayed,
+          special: tabCounts.special,
+          lost: inactive,
+        );
+      }
+    }
+
     return SitesResponseModel(
       items: list,
       total: (json['total'] as num?)?.toInt() ?? list.length,
-      tabCounts: SiteTabCountsModel.fromJson(json['tabCounts'] as Map<String, dynamic>?),
+      tabCounts: tabCounts,
     );
   }
 

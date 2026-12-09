@@ -12,6 +12,7 @@ class ChecklistReportBloc
   ChecklistReportBloc({required this.remoteDataSource})
       : super(const ChecklistReportState()) {
     on<LoadChecklistReport>(_onLoadChecklistReport);
+    on<LoadChecklistReportPage>(_onLoadChecklistReportPage);
     on<SearchChecklistReport>(_onSearchChecklistReport);
     on<LoadSiteChecklistDetail>(_onLoadSiteChecklistDetail);
     on<SelectVisitDate>(_onSelectVisitDate);
@@ -25,9 +26,37 @@ class ChecklistReportBloc
   ) async {
     if (!event.isRefresh) {
       emit(state.copyWith(isLoadingSummary: true, summaryError: () => null));
+    } else if (state.summary != null) {
+      emit(state.copyWith(isLoadingSummary: true));
     }
     try {
-      final summary = await remoteDataSource.getChecklistBySite();
+      final summary = await remoteDataSource.getChecklistBySite(
+        offset: event.offset,
+        limit: event.limit,
+      );
+      emit(state.copyWith(
+        isLoadingSummary: false,
+        summary: () => summary,
+        summaryError: () => null,
+      ));
+    } catch (e) {
+      emit(state.copyWith(
+        isLoadingSummary: false,
+        summaryError: () => e.toString(),
+      ));
+    }
+  }
+
+  Future<void> _onLoadChecklistReportPage(
+    LoadChecklistReportPage event,
+    Emitter<ChecklistReportState> emit,
+  ) async {
+    emit(state.copyWith(isLoadingSummary: true, summaryError: () => null));
+    try {
+      final summary = await remoteDataSource.getChecklistBySite(
+        offset: event.offset,
+        limit: event.limit,
+      );
       emit(state.copyWith(
         isLoadingSummary: false,
         summary: () => summary,
@@ -62,19 +91,16 @@ class ChecklistReportBloc
     try {
       final detail = await remoteDataSource.getChecklistDetailBySite(event.siteId);
 
-      // Determine selected activity
+      // Web-style: one list row = one visit — keep only that activity (single date).
       String? activeId = event.initialActivityId;
       if (activeId == null && detail.items.isNotEmpty) {
         activeId = detail.items.first.id;
       }
+      final scoped = _scopedToActivity(detail, activeId);
 
-      // Populate current answers from the selected activity
-      final activeActivity = detail.items.firstWhere(
-        (it) => it.id == activeId,
-        orElse: () => detail.items.isNotEmpty
-            ? detail.items.first
-            : const SiteChecklistActivityItemModel(id: ''),
-      );
+      final activeActivity = scoped.items.isNotEmpty
+          ? scoped.items.first
+          : const SiteChecklistActivityItemModel(id: '');
 
       final answersMap = <String, ChecklistAnswerItemModel>{};
       for (final ans in activeActivity.answers) {
@@ -94,8 +120,10 @@ class ChecklistReportBloc
 
       emit(state.copyWith(
         isLoadingDetail: false,
-        detailSite: () => detail,
-        selectedActivityId: () => activeId,
+        detailSite: () => scoped,
+        selectedActivityId: () => activeActivity.id.isNotEmpty
+            ? activeActivity.id
+            : activeId,
         currentAnswers: answersMap,
         detailError: () => null,
       ));
@@ -105,6 +133,25 @@ class ChecklistReportBloc
         detailError: () => e.toString(),
       ));
     }
+  }
+
+  /// Keep a single visit (activity) — no multi-date tabs.
+  SiteChecklistDetailResponseModel _scopedToActivity(
+    SiteChecklistDetailResponseModel detail,
+    String? activityId,
+  ) {
+    if (detail.items.isEmpty) return detail;
+    final active = detail.items.firstWhere(
+      (it) => it.id == activityId,
+      orElse: () => detail.items.first,
+    );
+    return SiteChecklistDetailResponseModel(
+      siteId: detail.siteId,
+      siteName: detail.siteName,
+      siteClientType: detail.siteClientType,
+      pending: active.pending,
+      items: [active],
+    );
   }
 
   void _onSelectVisitDate(
@@ -189,16 +236,15 @@ class ChecklistReportBloc
         answers: answersList,
       );
 
-      // Refresh site checklist detail to get updated counts & answers
+      // Refresh this visit only (single-date scope, like web).
       if (state.detailSite != null) {
         final refreshedDetail = await remoteDataSource.getChecklistDetailBySite(
           state.detailSite!.siteId,
         );
-
-        final updatedActivity = refreshedDetail.items.firstWhere(
-          (it) => it.id == active.id,
-          orElse: () => refreshedDetail.items.first,
-        );
+        final scoped = _scopedToActivity(refreshedDetail, active.id);
+        final updatedActivity = scoped.items.isNotEmpty
+            ? scoped.items.first
+            : active;
 
         final answersMap = <String, ChecklistAnswerItemModel>{};
         for (final ans in updatedActivity.answers) {
@@ -208,7 +254,8 @@ class ChecklistReportBloc
         emit(state.copyWith(
           isSaving: false,
           saveSuccess: true,
-          detailSite: () => refreshedDetail,
+          detailSite: () => scoped,
+          selectedActivityId: () => updatedActivity.id,
           currentAnswers: answersMap,
           saveError: () => null,
         ));

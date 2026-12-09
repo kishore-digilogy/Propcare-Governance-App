@@ -78,6 +78,7 @@ class _TrainingModuleMomPageState extends State<TrainingModuleMomPage> {
         child: RefreshIndicator(
           onRefresh: _load,
           child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
             children: [
               Text(
@@ -118,12 +119,15 @@ class _TrainingModuleMomPageState extends State<TrainingModuleMomPage> {
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.only(top: 80),
-                  child: ConnectedNodesLoader(message: 'Loading MOM...'),
+                  child: ConnectedNodesLoader(
+                    message: 'Loading MOM...',
+                    fullScreen: false,
+                  ),
                 )
               else if (_error != null)
                 _Empty(
                   title: 'Unable to load',
-                  subtitle: _error!,
+                  subtitle: _error ?? 'Something went wrong',
                 )
               else if (total == 0)
                 const _Empty(

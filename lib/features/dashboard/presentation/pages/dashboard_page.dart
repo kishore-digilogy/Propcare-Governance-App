@@ -2,14 +2,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/constants/app_assets.dart';
-import '../../../../core/router/app_router.dart';
+import '../../../../core/services/dashboard_period_store.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/logout_helper.dart';
 import '../../../../core/widgets/state_avatar.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
@@ -25,6 +25,7 @@ import '../../../issues/presentation/pages/issues_page.dart';
 import '../../../reports/presentation/pages/reports_page.dart';
 import '../../../sites/presentation/pages/all_sites_page.dart';
 import '../../../sites/presentation/pages/renewal_sites_page.dart';
+import '../../../sites/presentation/pages/site_detail_page.dart';
 import '../../../sites/presentation/pages/transition_sites_page.dart';
 import '../../../sites/presentation/pages/transition_site_detail_page.dart';
 import '../../data/datasources/dashboard_remote_datasource.dart';
@@ -523,108 +524,7 @@ class _ProfileDropdownPill extends StatelessWidget {
   }
 
   void _showLogoutDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFFFF1F2),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.logout_rounded,
-                  color: Color(0xFFEF4444),
-                  size: 28,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Log Out',
-                style: GoogleFonts.outfit(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.secondary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Are you sure you want to log out of PropCare Governance? You will need your credentials to log back in.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.outfit(
-                  fontSize: 13,
-                  color: _kSlate,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        side: const BorderSide(color: Color(0xFFE2E8F0)),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: Text(
-                        'Cancel',
-                        style: GoogleFonts.outfit(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: _kSlate,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () async {
-                        Navigator.of(ctx).pop();
-                        await HiveStorage.clearAuth();
-                        if (context.mounted) {
-                          context.go(AppRoutes.login);
-                        }
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFEF4444),
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: Text(
-                        'Yes, Log Out',
-                        style: GoogleFonts.outfit(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
+    LogoutHelper.showLogoutDialog(context);
   }
 }
 
@@ -869,14 +769,20 @@ class _BodyState extends State<_Body> {
 
         return RefreshIndicator(
           color: _kBlue,
-          onRefresh: () async =>
-              context.read<DashboardBloc>().add(LoadDashboard(
-                    zoneId: widget.selectedZoneId,
-                    clusterId: widget.selectedClusterId,
-                    role: widget.selectedRole,
-                    dueFrom: widget.selectedDueFrom,
-                    dueTo: widget.selectedDueTo,
-                  )),
+          onRefresh: () async {
+            final overall = (widget.selectedDueFrom == null ||
+                    widget.selectedDueFrom!.isEmpty) &&
+                (widget.selectedDueTo == null ||
+                    widget.selectedDueTo!.isEmpty);
+            context.read<DashboardBloc>().add(LoadDashboard(
+                  zoneId: widget.selectedZoneId,
+                  clusterId: widget.selectedClusterId,
+                  role: widget.selectedRole,
+                  dueFrom: widget.selectedDueFrom,
+                  dueTo: widget.selectedDueTo,
+                  noDateFilter: overall,
+                ));
+          },
           child: ListView(
             controller: _scrollController,
             key: const PageStorageKey('governance_overview_page'),
@@ -890,7 +796,8 @@ class _BodyState extends State<_Body> {
                 selectedRole: widget.selectedRole,
                 selectedDueFrom: widget.selectedDueFrom,
                 selectedDueTo: widget.selectedDueTo,
-                onFilterChanged: (zoneId, clusterId, role, [dueFrom, dueTo]) {
+                onFilterChanged:
+                    (zoneId, clusterId, role, [dueFrom, dueTo, noDateFilter = false]) {
                   _scrollToTop();
                   context.read<DashboardBloc>().add(LoadDashboard(
                         zoneId: zoneId,
@@ -898,6 +805,7 @@ class _BodyState extends State<_Body> {
                         role: role,
                         dueFrom: dueFrom,
                         dueTo: dueTo,
+                        noDateFilter: noDateFilter,
                       ));
                 },
               ),
@@ -911,7 +819,11 @@ class _BodyState extends State<_Body> {
                 _buildCategoryErrorCard(context, widget.categoryError!),
               ] else ...[
                 // ── Top 4 Site Stat Cards (Total Sites: 15, Live Sites: 9, Lost Sites: 6, Special Attention: 0)
-                _WebTopStatCards(data: data),
+                _WebTopStatCards(
+                  data: data,
+                  zoneId: widget.selectedZoneId,
+                  clusterId: widget.selectedClusterId,
+                ),
                 const SizedBox(height: 14),
 
                 // ── Unique & attractive divider
@@ -936,6 +848,9 @@ class _BodyState extends State<_Body> {
                     params: data.overview.governanceParams,
                     dueFrom: widget.selectedDueFrom,
                     dueTo: widget.selectedDueTo,
+                    zoneId: widget.selectedZoneId,
+                    clusterId: widget.selectedClusterId,
+                    role: widget.selectedRole,
                   ),
                   const SizedBox(height: 14),
                 ],
@@ -1176,12 +1091,17 @@ class _BodyState extends State<_Body> {
             children: [
               ElevatedButton.icon(
                 onPressed: () {
+                  final overall = (widget.selectedDueFrom == null ||
+                          widget.selectedDueFrom!.isEmpty) &&
+                      (widget.selectedDueTo == null ||
+                          widget.selectedDueTo!.isEmpty);
                   context.read<DashboardBloc>().add(LoadDashboard(
                         zoneId: widget.selectedZoneId,
                         clusterId: widget.selectedClusterId,
                         role: widget.selectedRole,
                         dueFrom: widget.selectedDueFrom,
                         dueTo: widget.selectedDueTo,
+                        noDateFilter: overall,
                       ));
                 },
                 icon: const Icon(Icons.refresh_rounded, size: 16),
@@ -1363,17 +1283,49 @@ typedef QuickActionsGridView = _QuickActionsGridView;
 class _QuickActionsGridView extends StatelessWidget {
   const _QuickActionsGridView();
 
+  static const _mmrItem = (
+    title: 'MMR / MIS',
+    subtitle: 'Monthly review & MIS preparation governance',
+    icon: Icons.fact_check_outlined,
+    iconColor: Color(0xFF2563EB),
+    bgColor: Color(0xFFEFF6FF),
+  );
+
+  static const _rrItem = (
+    title: 'R&R',
+    subtitle: 'Recognition and reward governance visits',
+    icon: Icons.workspace_premium_outlined,
+    iconColor: Color(0xFF2563EB),
+    bgColor: Color(0xFFEFF6FF),
+  );
+
   @override
   Widget build(BuildContext context) {
     final isLd = HiveStorage.isLdRole;
     final isClusterLead = HiveStorage.isClusterLead;
     final isSuperAdmin = HiveStorage.isSuperAdminOrCoo;
 
+    // Prefer dashboard API: if overview has MMR / R&R sections, surface in Quick Actions.
+    // Else fall back to role rules:
+    //   MMR → CRRM / COO / Cluster Lead
+    //   R&R → CRRM / COO / Zonal Head
+    final dash = context.watch<DashboardBloc>().state;
+    final params = switch (dash) {
+      DashboardLoaded(:final data) => data.overview.governanceParams,
+      DashboardLoading(:final previousData) =>
+        previousData?.overview.governanceParams ?? const <GovernanceParamModel>[],
+      _ => const <GovernanceParamModel>[],
+    };
+    final apiHasMmr = params.any(_WebGovernanceParamsGrid._isMmrParam);
+    final apiHasRr = params.any(_WebGovernanceParamsGrid._isRrParam);
+    final showMmr = apiHasMmr || HiveStorage.canAccessMmrMis;
+    final showRr = apiHasRr || HiveStorage.canAccessRr;
+
     // Role-based Quick Actions:
     // 1. L&D Team: Training, Role & Access, Approvals, Checklist Report.
-    // 2. Cluster Lead: MMR / MIS, R&R, Issues, Checklist Report.
-    // 3. CRRM / Super Admin: MMR / MIS, R&R, Issues, Governance Matrix, Checklist Report.
-    // 4. Others (HR, Operations, EHS, etc.): Issues, R&R, Checklist Report.
+    // 2. Cluster Lead: MMR / MIS, Issues, Checklist Report.
+    // 3. CRRM / Super Admin / COO: MMR / MIS, R&R, Issues, Governance Matrix, Checklist Report.
+    // 4. Others (HR, Operations, EHS, Zonal Head, etc.): Issues, R&R (role/API), Checklist Report.
     // (Note: Reports is provided by default in the bottom nav & sidebar).
     final List<
       ({
@@ -1423,6 +1375,8 @@ class _QuickActionsGridView extends StatelessWidget {
           iconColor: const Color(0xFFD97706),
           bgColor: const Color(0xFFFFFBEB),
         ),
+        if (showMmr) _mmrItem,
+        if (showRr) _rrItem,
       ];
     } else if (isClusterLead) {
       items = [
@@ -1440,21 +1394,8 @@ class _QuickActionsGridView extends StatelessWidget {
           iconColor: const Color(0xFF2563EB),
           bgColor: const Color(0xFFEFF6FF),
         ),
-        (
-          title: 'MMR / MIS',
-          subtitle: 'Monthly review & MIS preparation governance',
-          icon: Icons.fact_check_outlined,
-          iconColor: const Color(0xFF2563EB),
-          bgColor: const Color(0xFFEFF6FF),
-        ),
-        if (HiveStorage.isClusterHead)
-          (
-            title: 'R&R',
-            subtitle: 'Recognition and reward governance visits',
-            icon: Icons.workspace_premium_outlined,
-            iconColor: const Color(0xFF2563EB),
-            bgColor: const Color(0xFFEFF6FF),
-          ),
+        if (showMmr) _mmrItem,
+        if (showRr) _rrItem,
         (
           title: 'Issues',
           subtitle: 'Site incidents, complaints & escalations',
@@ -1479,21 +1420,8 @@ class _QuickActionsGridView extends StatelessWidget {
           iconColor: const Color(0xFF2563EB),
           bgColor: const Color(0xFFEFF6FF),
         ),
-        (
-          title: 'MMR / MIS',
-          subtitle: 'Monthly review & MIS preparation governance',
-          icon: Icons.fact_check_outlined,
-          iconColor: const Color(0xFF2563EB),
-          bgColor: const Color(0xFFEFF6FF),
-        ),
-        if (HiveStorage.isClusterHead)
-          (
-            title: 'R&R',
-            subtitle: 'Recognition and reward governance visits',
-            icon: Icons.workspace_premium_outlined,
-            iconColor: const Color(0xFF2563EB),
-            bgColor: const Color(0xFFEFF6FF),
-          ),
+        if (showMmr) _mmrItem,
+        if (showRr) _rrItem,
         (
           title: 'Issues',
           subtitle: 'Site incidents, complaints & escalations',
@@ -1510,7 +1438,7 @@ class _QuickActionsGridView extends StatelessWidget {
         ),
       ];
     } else {
-      // Others (HR, Operations, EHS, RA, etc.)
+      // Others (HR, Operations, EHS, Zonal Head, etc.)
       // Governance + Attendance live in bottom nav only — omit from Quick Actions.
       items = [
         (
@@ -1527,14 +1455,8 @@ class _QuickActionsGridView extends StatelessWidget {
           iconColor: const Color(0xFF2563EB),
           bgColor: const Color(0xFFEFF6FF),
         ),
-        if (HiveStorage.isClusterHead)
-          (
-            title: 'R&R',
-            subtitle: 'Recognition and reward governance visits',
-            icon: Icons.workspace_premium_outlined,
-            iconColor: const Color(0xFF2563EB),
-            bgColor: const Color(0xFFEFF6FF),
-          ),
+        if (showMmr) _mmrItem,
+        if (showRr) _rrItem,
         (
           title: 'Issues',
           subtitle: 'Site incidents, complaints & escalations',
@@ -1582,9 +1504,46 @@ class _QuickActionsGridView extends StatelessWidget {
   }
 
   void _handleQuickActionTap(BuildContext context, String title) {
+    final dash = context.read<DashboardBloc>().state;
+    final String? zoneId = switch (dash) {
+      DashboardLoaded(:final selectedZoneId) => selectedZoneId,
+      DashboardLoading(:final selectedZoneId) => selectedZoneId,
+      _ => null,
+    };
+    final String? clusterId = switch (dash) {
+      DashboardLoaded(:final selectedClusterId) => selectedClusterId,
+      DashboardLoading(:final selectedClusterId) => selectedClusterId,
+      _ => null,
+    };
+    final String? role = switch (dash) {
+      DashboardLoaded(:final selectedRole) => selectedRole,
+      DashboardLoading(:final selectedRole) => selectedRole,
+      _ => null,
+    };
+    final String? dueFrom = switch (dash) {
+      DashboardLoaded(:final selectedDueFrom) => selectedDueFrom,
+      DashboardLoading(:final selectedDueFrom) => selectedDueFrom,
+      _ => null,
+    };
+    final String? dueTo = switch (dash) {
+      DashboardLoaded(:final selectedDueTo) => selectedDueTo,
+      DashboardLoading(:final selectedDueTo) => selectedDueTo,
+      _ => null,
+    };
+
     if (title == 'My Governance') {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const ActivitiesPage(isTeam: false)),
+        MaterialPageRoute(
+          builder: (_) => ActivitiesPage(
+            isTeam: false,
+            showBackButton: true,
+            initialZoneId: zoneId,
+            initialClusterId: clusterId,
+            initialRole: role,
+            initialDueFrom: dueFrom,
+            initialDueTo: dueTo,
+          ),
+        ),
       );
       return;
     }
@@ -1598,7 +1557,12 @@ class _QuickActionsGridView extends StatelessWidget {
 
     if (title == 'All Sites' || title == 'Sites') {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const AllSitesPage()),
+        MaterialPageRoute(
+          builder: (_) => AllSitesPage(
+            initialZoneId: zoneId,
+            initialClusterId: clusterId,
+          ),
+        ),
       );
       return;
     }
@@ -1611,16 +1575,26 @@ class _QuickActionsGridView extends StatelessWidget {
     }
 
     if (title == 'MMR / MIS' || title == 'MMR/MIS') {
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute(builder: (_) => const MmrMisPage()));
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => MmrMisPage(
+            initialDueFrom: dueFrom,
+            initialDueTo: dueTo,
+          ),
+        ),
+      );
       return;
     }
 
     if (title == 'R&R' || title == 'RR' || title == 'R & R') {
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute(builder: (_) => const RrPage()));
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => RrPage(
+            initialDueFrom: dueFrom,
+            initialDueTo: dueTo,
+          ),
+        ),
+      );
       return;
     }
 
@@ -1906,7 +1880,8 @@ class _StatGrid extends StatelessWidget {
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => const AllSitesPage(initialStatus: 'Live'),
+                      builder: (_) =>
+                          const AllSitesPage(initialStatus: 'LIVE'),
                     ),
                   );
                 },
@@ -1932,7 +1907,7 @@ class _StatGrid extends StatelessWidget {
                     Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) =>
-                            const AllSitesPage(initialStatus: 'Transition'),
+                            const AllSitesPage(initialStatus: 'TRANSITION'),
                       ),
                     );
                   },
@@ -3179,6 +3154,7 @@ class _DashboardFilterBar extends StatefulWidget {
     String? role, [
     String? dueFrom,
     String? dueTo,
+    bool noDateFilter,
   ]) onFilterChanged;
 
   const _DashboardFilterBar({
@@ -3196,6 +3172,23 @@ class _DashboardFilterBar extends StatefulWidget {
 }
 
 class _DashboardFilterBarState extends State<_DashboardFilterBar> {
+  bool get _isOverallPeriod {
+    final from = widget.selectedDueFrom;
+    final to = widget.selectedDueTo;
+    return (from == null || from.isEmpty) && (to == null || to.isEmpty);
+  }
+
+  void _emitFilter(String? zoneId, String? clusterId, String? role) {
+    widget.onFilterChanged(
+      zoneId,
+      clusterId,
+      role,
+      widget.selectedDueFrom,
+      widget.selectedDueTo,
+      _isOverallPeriod,
+    );
+  }
+
   /// Locked once from the first dashboard payload so later role picks
   /// don't rewrite what counts as the default/current role.
   String? _sessionBaselineRole;
@@ -3439,7 +3432,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
                               TextButton(
                                 onPressed: () {
                                   Navigator.of(ctx).pop();
-                                  widget.onFilterChanged(null, null, widget.selectedRole);
+                                  _emitFilter(null, null, widget.selectedRole);
                                 },
                                 style: TextButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -3504,7 +3497,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
                               isSelected: widget.selectedZoneId == null,
                               onTap: () {
                                 Navigator.of(ctx).pop();
-                                widget.onFilterChanged(null, null, widget.selectedRole);
+                                _emitFilter(null, null, widget.selectedRole);
                               },
                             ),
                             const Padding(
@@ -3522,7 +3515,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
                                 ],
                                 onTap: () {
                                   Navigator.of(ctx).pop();
-                                  widget.onFilterChanged(zone.id, null, widget.selectedRole);
+                                  _emitFilter(zone.id, null, widget.selectedRole);
                                 },
                               ),
                           ],
@@ -3629,7 +3622,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
                               TextButton(
                                 onPressed: () {
                                   Navigator.of(ctx).pop();
-                                  widget.onFilterChanged(widget.selectedZoneId, null, widget.selectedRole);
+                                  _emitFilter(widget.selectedZoneId, null, widget.selectedRole);
                                 },
                                 style: TextButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -3694,7 +3687,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
                               isSelected: widget.selectedClusterId == null,
                               onTap: () {
                                 Navigator.of(ctx).pop();
-                                widget.onFilterChanged(widget.selectedZoneId, null, widget.selectedRole);
+                                _emitFilter(widget.selectedZoneId, null, widget.selectedRole);
                               },
                             ),
                             const Padding(
@@ -3712,7 +3705,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
                                 ],
                                 onTap: () {
                                   Navigator.of(ctx).pop();
-                                  widget.onFilterChanged(widget.selectedZoneId, cluster.id, widget.selectedRole);
+                                  _emitFilter(widget.selectedZoneId, cluster.id, widget.selectedRole);
                                 },
                               ),
                           ],
@@ -3823,7 +3816,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
                                     _isDefaultRole(role.role)),
                             onTap: () {
                               Navigator.of(ctx).pop();
-                              widget.onFilterChanged(
+                              _emitFilter(
                                 widget.selectedZoneId,
                                 widget.selectedClusterId,
                                 role.role,
@@ -3866,9 +3859,9 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
       return '${d.day} ${months[d.month - 1]}';
     }
 
-    // Default matches filter sheet: This Month when no dates
+    // Empty dates = Overall (no date filter on API)
     if ((from == null || from.isEmpty) && (to == null || to.isEmpty)) {
-      return 'This Month';
+      return 'Overall';
     }
 
     final thisWeekFrom = today.subtract(Duration(days: today.weekday - 1));
@@ -3891,7 +3884,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
     if (a.isNotEmpty && b.isNotEmpty) return '$a – $b';
     if (a.isNotEmpty) return 'From $a';
     if (b.isNotEmpty) return 'Until $b';
-    return 'This Month';
+    return 'Overall';
   }
 
   @override
@@ -3910,9 +3903,10 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
     final periodLabel = _periodChipLabel();
     final isDefaultThisMonth = periodLabel == 'This Month';
     final hasNonDefaultDateFilter =
-        ((widget.selectedDueFrom?.isNotEmpty ?? false) ||
-                (widget.selectedDueTo?.isNotEmpty ?? false)) &&
-            !isDefaultThisMonth;
+        periodLabel == 'Overall' ||
+            (((widget.selectedDueFrom?.isNotEmpty ?? false) ||
+                    (widget.selectedDueTo?.isNotEmpty ?? false)) &&
+                !isDefaultThisMonth);
     final activeFilterCount = (selectedZoneIds.isNotEmpty ? 1 : 0) +
         (selectedClusterIds.isNotEmpty ? 1 : 0) +
         (hasRoleFilter && _isRoleFilterActive ? 1 : 0) +
@@ -4063,12 +4057,15 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
           baselineRole: _baselineRole,
           onApply: (zoneIds, clusterIds, roleCodes, dueFrom, dueTo) {
             Navigator.of(sheetCtx).pop();
+            final overall = (dueFrom == null || dueFrom.isEmpty) &&
+                (dueTo == null || dueTo.isEmpty);
             widget.onFilterChanged(
               _joinCsv(zoneIds),
               _joinCsv(clusterIds),
               roleCodes.isEmpty ? _baselineRole : _joinCsv(roleCodes),
               dueFrom,
               dueTo,
+              overall,
             );
           },
         );
@@ -4146,6 +4143,14 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
   }
 
   void _applyPeriodPreset(String key) {
+    if (key == 'overall') {
+      setState(() {
+        _periodKey = 'overall';
+        _draftDueFrom = null;
+        _draftDueTo = null;
+      });
+      return;
+    }
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     late DateTime from;
@@ -4179,6 +4184,9 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
   }
 
   String _detectPeriodKey(String? from, String? to) {
+    if ((from == null || from.isEmpty) && (to == null || to.isEmpty)) {
+      return 'overall';
+    }
     if (from == null || to == null) return 'custom';
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -4251,15 +4259,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
     _draftDueFrom = widget.initialDueFrom;
     _draftDueTo = widget.initialDueTo;
     _periodKey = _detectPeriodKey(_draftDueFrom, _draftDueTo);
-    // Default to This Month when no dates yet (matches web dashboard)
-    if (_draftDueFrom == null && _draftDueTo == null) {
-      final now = DateTime.now();
-      final from = DateTime(now.year, now.month, 1);
-      final to = DateTime(now.year, now.month + 1, 0);
-      _periodKey = 'this_month';
-      _draftDueFrom = _toApiDate(from);
-      _draftDueTo = _toApiDate(to);
-    }
+    // Keep Overall when both dates empty; otherwise leave detected preset.
     _zoneSearchCtrl = TextEditingController();
     _clusterSearchCtrl = TextEditingController();
     _roleSearchCtrl = TextEditingController();
@@ -4797,6 +4797,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                             runSpacing: 8,
                             children: [
                               for (final entry in const [
+                                ('overall', 'Overall'),
                                 ('this_month', 'This Month'),
                                 ('this_week', 'This Week'),
                                 ('last_7', 'Last 7 Days'),
@@ -4830,90 +4831,102 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                                 ),
                             ],
                           ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => _pickDate(isFrom: true),
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Container(
-                                    height: 42,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: const Color(0xFFE2E8F0),
+                          if (_periodKey != 'overall') ...[
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: InkWell(
+                                    onTap: () => _pickDate(isFrom: true),
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Container(
+                                      height: 42,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
                                       ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.calendar_today_rounded,
-                                          size: 14,
-                                          color: Color(0xFFEA580C),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: const Color(0xFFE2E8F0),
                                         ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            _formatDisplayDate(_draftDueFrom),
-                                            style: GoogleFonts.outfit(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: const Color(0xFF0F172A),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.calendar_today_rounded,
+                                            size: 14,
+                                            color: Color(0xFFEA580C),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              _formatDisplayDate(_draftDueFrom),
+                                              style: GoogleFonts.outfit(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: const Color(0xFF0F172A),
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => _pickDate(isFrom: false),
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Container(
-                                    height: 42,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: const Color(0xFFE2E8F0),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: InkWell(
+                                    onTap: () => _pickDate(isFrom: false),
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Container(
+                                      height: 42,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
                                       ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.calendar_today_rounded,
-                                          size: 14,
-                                          color: Color(0xFFEA580C),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: const Color(0xFFE2E8F0),
                                         ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            _formatDisplayDate(_draftDueTo),
-                                            style: GoogleFonts.outfit(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: const Color(0xFF0F172A),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.calendar_today_rounded,
+                                            size: 14,
+                                            color: Color(0xFFEA580C),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              _formatDisplayDate(_draftDueTo),
+                                              style: GoogleFonts.outfit(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: const Color(0xFF0F172A),
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
+                              ],
+                            ),
+                          ] else ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              'No date filter — showing overall data.',
+                              style: GoogleFonts.outfit(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF64748B),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -5145,21 +5158,36 @@ class _FilterSelectorChip extends StatelessWidget {
 
 class _WebTopStatCards extends StatelessWidget {
   final DashboardModel data;
-  const _WebTopStatCards({required this.data});
+  final String? zoneId;
+  final String? clusterId;
+
+  const _WebTopStatCards({
+    required this.data,
+    this.zoneId,
+    this.clusterId,
+  });
+
+  AllSitesPage _sitesPage({String? initialStatus, String? initialTab}) {
+    return AllSitesPage(
+      initialStatus: initialStatus,
+      initialTab: initialTab,
+      initialZoneId: zoneId,
+      initialClusterId: clusterId,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final ov = data.overview;
-    // Show `counts.active` in Total Sites (not `counts.sites`)
+    // Total = API `counts.sites` (live + inactive + …), not `active`/`live`.
     final totalSites =
-        data.counts.active > 0 ? data.counts.active : (ov.sites > 0 ? ov.sites : data.counts.sites);
-    final liveSites = ov.live > 0 ? ov.live : data.counts.live;
-    final lostSites = ov.inactive > 0
-        ? ov.inactive
-        : (data.counts.inactive > 0
-            ? data.counts.inactive
-            : (totalSites - liveSites - ov.transition).clamp(0, 9999));
-    final specialAttention = ov.special > 0 ? ov.special : data.counts.special;
+        data.counts.sites > 0 ? data.counts.sites : ov.sites;
+    final liveSites = data.counts.live > 0 ? data.counts.live : ov.live;
+    final lostSites = data.counts.inactive > 0
+        ? data.counts.inactive
+        : ov.inactive;
+    final specialAttention =
+        data.counts.special > 0 ? data.counts.special : ov.special;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5173,7 +5201,7 @@ class _WebTopStatCards extends StatelessWidget {
                 value: '$totalSites',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const AllSitesPage()),
+                    MaterialPageRoute(builder: (_) => _sitesPage()),
                   );
                 },
               ),
@@ -5187,7 +5215,7 @@ class _WebTopStatCards extends StatelessWidget {
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => const AllSitesPage(initialStatus: 'Live'),
+                      builder: (_) => _sitesPage(initialStatus: 'LIVE'),
                     ),
                   );
                 },
@@ -5205,7 +5233,9 @@ class _WebTopStatCards extends StatelessWidget {
                 value: '$specialAttention',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const AllSitesPage()),
+                    MaterialPageRoute(
+                      builder: (_) => _sitesPage(initialTab: 'Special'),
+                    ),
                   );
                 },
               ),
@@ -5220,7 +5250,7 @@ class _WebTopStatCards extends StatelessWidget {
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) =>
-                          const AllSitesPage(initialStatus: 'Inactive'),
+                          _sitesPage(initialStatus: 'INACTIVE'),
                     ),
                   );
                 },
@@ -5495,25 +5525,42 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
   final List<GovernanceParamModel> params;
   final String? dueFrom;
   final String? dueTo;
+  final String? zoneId;
+  final String? clusterId;
+  final String? role;
 
   const _WebGovernanceParamsGrid({
     required this.params,
     this.dueFrom,
     this.dueTo,
+    this.zoneId,
+    this.clusterId,
+    this.role,
   });
 
-  static bool _isBottomParam(GovernanceParamModel p) {
+  static bool _isMmrParam(GovernanceParamModel p) {
     final key = p.key.toLowerCase();
     final label = p.label.toLowerCase();
     return key == 'mismmr' ||
         key == 'mis' ||
         key == 'mmr' ||
-        key == 'rr' ||
+        key.contains('mis') ||
+        key.contains('mmr') ||
         label.contains('mmr') ||
-        label.contains('mis') ||
+        label.contains('mis');
+  }
+
+  static bool _isRrParam(GovernanceParamModel p) {
+    final key = p.key.toLowerCase();
+    final label = p.label.toLowerCase();
+    return key == 'rr' ||
         label == 'r&r' ||
+        label.contains('r&r') ||
         label.contains('r & r');
   }
+
+  static bool _isBottomParam(GovernanceParamModel p) =>
+      _isMmrParam(p) || _isRrParam(p);
 
   @override
   Widget build(BuildContext context) {
@@ -5556,11 +5603,17 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
                               param: list[i],
                               dueFrom: dueFrom,
                               dueTo: dueTo,
+                              zoneId: zoneId,
+                              clusterId: clusterId,
+                              role: role,
                             )
                           : _GovernanceParamCard(
                               param: list[i],
                               dueFrom: dueFrom,
                               dueTo: dueTo,
+                              zoneId: zoneId,
+                              clusterId: clusterId,
+                              role: role,
                             ),
                     ),
                 ],
@@ -5575,19 +5628,10 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
             Text(
               'Site visit performance dashboard - department',
               style: GoogleFonts.outfit(
-                fontSize: 11.5,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.6,
                 color: const Color(0xFF64748B),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Planned · Completed · Pending · MOM Done · MOM Pend',
-              style: GoogleFonts.outfit(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: const Color(0xFF94A3B8),
               ),
             ),
             if (mainParams.isNotEmpty) ...[
@@ -5599,9 +5643,9 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
               Text(
                 'MMR / MIS · R&R',
                 style: GoogleFonts.outfit(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF94A3B8),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF64748B),
                 ),
               ),
               const SizedBox(height: 8),
@@ -5683,22 +5727,28 @@ void _openOverallGovernanceFiltered(
   String? statusBucket,
   String? dueFrom,
   String? dueTo,
+  String? zoneId,
+  String? clusterId,
+  String? role,
 }) {
   final dept = _governanceDeptApiFilter(param);
-  final month = _thisMonthDueRange();
+  // Pass dashboard period as-is (Overall = null dates). Do not force This Month.
   final from =
-      (dueFrom != null && dueFrom.isNotEmpty) ? dueFrom : month.$1;
-  final to = (dueTo != null && dueTo.isNotEmpty) ? dueTo : month.$2;
+      (dueFrom != null && dueFrom.trim().isNotEmpty) ? dueFrom.trim() : null;
+  final to = (dueTo != null && dueTo.trim().isNotEmpty) ? dueTo.trim() : null;
 
   Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => ActivitiesPage(
         isTeam: false,
         isOverall: true,
+        showBackButton: true,
         initialStatus: statusBucket,
         initialOps: dept.ops,
-        initialRole: dept.role,
+        initialRole: dept.role ?? role,
         initialKind: dept.kind,
+        initialZoneId: zoneId,
+        initialClusterId: clusterId,
         initialDueFrom: from,
         initialDueTo: to,
       ),
@@ -5706,21 +5756,21 @@ void _openOverallGovernanceFiltered(
   );
 }
 
-void _openMomFromGovernance(BuildContext context) {
-  Navigator.of(context).push(
-    MaterialPageRoute(builder: (_) => const MomPage()),
-  );
-}
-
 class _GovernanceParamCard extends StatelessWidget {
   final GovernanceParamModel param;
   final String? dueFrom;
   final String? dueTo;
+  final String? zoneId;
+  final String? clusterId;
+  final String? role;
 
   const _GovernanceParamCard({
     required this.param,
     this.dueFrom,
     this.dueTo,
+    this.zoneId,
+    this.clusterId,
+    this.role,
   });
 
   @override
@@ -5742,57 +5792,68 @@ class _GovernanceParamCard extends StatelessWidget {
       required String label,
       required int value,
       required Color color,
-      required VoidCallback onTap,
+      VoidCallback? onTap,
       bool circled = false,
       bool isLast = false,
     }) {
+      final tappable = onTap != null;
+      final row = Padding(
+        padding: EdgeInsets.fromLTRB(0, 2, 0, isLast ? 2 : 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (circled)
+              Container(
+                width: 15,
+                height: 15,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white,
+                  border: Border.all(color: muted, width: 1.2),
+                ),
+                child: Icon(leading, size: 9, color: muted),
+              )
+            else
+              Icon(leading, size: 15, color: muted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: ink,
+                ),
+              ),
+            ),
+            Text(
+              '$value',
+              style: GoogleFonts.outfit(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w400,
+                color: color,
+              ),
+            ),
+            if (tappable) ...[
+              const SizedBox(width: 4),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 16,
+                color: muted.withValues(alpha: 0.7),
+              ),
+            ],
+          ],
+        ),
+      );
+
+      if (!tappable) return row;
+
       return Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(0, 2, 0, isLast ? 2 : 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (circled)
-                  Container(
-                    width: 15,
-                    height: 15,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white,
-                      border: Border.all(color: muted, width: 1.2),
-                    ),
-                    child: Icon(leading, size: 9, color: muted),
-                  )
-                else
-                  Icon(leading, size: 15, color: muted),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: GoogleFonts.outfit(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      color: ink,
-                    ),
-                  ),
-                ),
-                Text(
-                  '$value',
-                  style: GoogleFonts.outfit(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w400,
-                    color: color,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(Icons.chevron_right_rounded, size: 16, color: muted.withValues(alpha: 0.7)),
-              ],
-            ),
-          ),
+          child: row,
         ),
       );
     }
@@ -5803,6 +5864,9 @@ class _GovernanceParamCard extends StatelessWidget {
           statusBucket: status,
           dueFrom: dueFrom,
           dueTo: dueTo,
+          zoneId: zoneId,
+          clusterId: clusterId,
+          role: role,
         );
 
     // Flush grey header (no top/left/right padding on card)
@@ -5909,7 +5973,6 @@ class _GovernanceParamCard extends StatelessWidget {
                   label: 'MOM Done',
                   value: momDone,
                   color: ink,
-                  onTap: () => _openMomFromGovernance(context),
                 ),
                 metricRow(
                   leading: Icons.mark_email_unread_outlined,
@@ -5917,7 +5980,6 @@ class _GovernanceParamCard extends StatelessWidget {
                   value: momPend,
                   color: ink,
                   isLast: true,
-                  onTap: () => _openMomFromGovernance(context),
                 ),
               ],
             ),
@@ -5933,12 +5995,66 @@ class _GovernanceCompactParamCard extends StatelessWidget {
   final GovernanceParamModel param;
   final String? dueFrom;
   final String? dueTo;
+  final String? zoneId;
+  final String? clusterId;
+  final String? role;
 
   const _GovernanceCompactParamCard({
     required this.param,
     this.dueFrom,
     this.dueTo,
+    this.zoneId,
+    this.clusterId,
+    this.role,
   });
+
+  void _openDedicatedPage(BuildContext context, {String? status}) {
+    // Prefer card snapshot; else dashboard period store (This Month / Overall).
+    final store = DashboardPeriodStore.instance;
+    final from = (dueFrom != null && dueFrom!.trim().isNotEmpty)
+        ? dueFrom!.trim()
+        : store.dueFrom;
+    final to = (dueTo != null && dueTo!.trim().isNotEmpty)
+        ? dueTo!.trim()
+        : store.dueTo;
+    final statusBucket =
+        (status != null && status.trim().isNotEmpty) ? status.trim() : null;
+
+    if (_WebGovernanceParamsGrid._isRrParam(param)) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => RrPage(
+            initialDueFrom: from,
+            initialDueTo: to,
+            initialStatus: statusBucket,
+          ),
+        ),
+      );
+      return;
+    }
+    if (_WebGovernanceParamsGrid._isMmrParam(param)) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => MmrMisPage(
+            initialDueFrom: from,
+            initialDueTo: to,
+            initialStatus: statusBucket,
+          ),
+        ),
+      );
+      return;
+    }
+    _openOverallGovernanceFiltered(
+      context,
+      param: param,
+      statusBucket: statusBucket,
+      dueFrom: dueFrom,
+      dueTo: dueTo,
+      zoneId: zoneId,
+      clusterId: clusterId,
+      role: role,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -5951,13 +6067,24 @@ class _GovernanceCompactParamCard extends StatelessWidget {
     final completed = param.completed;
     final pending = param.due;
 
-    void open({String? status}) => _openOverallGovernanceFiltered(
-          context,
-          param: param,
-          statusBucket: status,
-          dueFrom: dueFrom,
-          dueTo: dueTo,
-        );
+    void open({String? status}) {
+      // MMR / R&R → dedicated pages with status + dates (not Overall Governance).
+      if (_WebGovernanceParamsGrid._isMmrParam(param) ||
+          _WebGovernanceParamsGrid._isRrParam(param)) {
+        _openDedicatedPage(context, status: status);
+        return;
+      }
+      _openOverallGovernanceFiltered(
+        context,
+        param: param,
+        statusBucket: status,
+        dueFrom: dueFrom,
+        dueTo: dueTo,
+        zoneId: zoneId,
+        clusterId: clusterId,
+        role: role,
+      );
+    }
 
     Widget col({
       required String label,
@@ -6322,9 +6449,21 @@ class _KeyAlertItemCard extends StatelessWidget {
 
   void _openAlertTarget(BuildContext context) {
     final href = alert.href;
+    final store = DashboardPeriodStore.instance;
+    ActivitiesPage teamPage({String? status}) => ActivitiesPage(
+          isTeam: true,
+          showBackButton: true,
+          initialStatus: status,
+          initialDueFrom: store.dueFrom,
+          initialDueTo: store.dueTo,
+        );
     if (href.contains('statusBucket=due') || href.contains('activities')) {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const ActivitiesPage(isTeam: true)),
+        MaterialPageRoute(
+          builder: (_) => teamPage(
+            status: href.contains('statusBucket=due') ? 'due' : null,
+          ),
+        ),
       );
     } else if (href.contains('renewals')) {
       Navigator.of(context).push(
@@ -6336,7 +6475,7 @@ class _KeyAlertItemCard extends StatelessWidget {
       );
     } else {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const ActivitiesPage(isTeam: true)),
+        MaterialPageRoute(builder: (_) => teamPage()),
       );
     }
   }
@@ -6911,60 +7050,72 @@ class _RenewalDetailsList extends StatelessWidget {
             )
           else
             ...items.map(
-              (item) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.apartment_rounded,
-                      size: 14,
-                      color: _kBlue,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.name,
-                            style: GoogleFonts.outfit(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.secondary,
-                            ),
+              (item) => InkWell(
+                onTap: item.id.isEmpty
+                    ? null
+                    : () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => SiteDetailPage(siteId: item.id),
                           ),
-                          Text(
-                            '${item.clusterName} · ${item.zoneName}',
-                            style: GoogleFonts.outfit(
-                              fontSize: 10,
-                              color: _kSlate,
+                        );
+                      },
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.apartment_rounded,
+                        size: 14,
+                        color: _kBlue,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.name,
+                              style: GoogleFonts.outfit(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.secondary,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Text(
-                        '${item.daysRemaining}d left',
-                        style: GoogleFonts.outfit(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: item.daysRemaining <= 7
-                              ? const Color(0xFFEF4444)
-                              : const Color(0xFFF59E0B),
+                            Text(
+                              '${item.clusterName} · ${item.zoneName}',
+                              style: GoogleFonts.outfit(
+                                fontSize: 10,
+                                color: _kSlate,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ],
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Text(
+                          '${item.daysRemaining}d left',
+                          style: GoogleFonts.outfit(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: item.daysRemaining <= 7
+                                ? const Color(0xFFEF4444)
+                                : const Color(0xFFF59E0B),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -7183,11 +7334,38 @@ class _GovernanceCardState extends State<GovernanceCard> {
   String? _highlightedStatus;
 
   void _openActivities(BuildContext context, {String? status}) {
+    // Match web Overall Governance Compliance taps:
+    // Planned → no statusBucket; Completed → completed; Pending → pending,due
+    // + includeTraining=1 + dashboard dueFrom/dueTo.
+    final dash = context.read<DashboardBloc>().state;
+    final String? dueFrom = switch (dash) {
+      DashboardLoaded(:final selectedDueFrom) => selectedDueFrom,
+      DashboardLoading(:final selectedDueFrom) => selectedDueFrom,
+      _ => DashboardPeriodStore.instance.dueFrom,
+    };
+    final String? dueTo = switch (dash) {
+      DashboardLoaded(:final selectedDueTo) => selectedDueTo,
+      DashboardLoading(:final selectedDueTo) => selectedDueTo,
+      _ => DashboardPeriodStore.instance.dueTo,
+    };
+    final store = DashboardPeriodStore.instance;
+    final from = (dueFrom != null && dueFrom.trim().isNotEmpty)
+        ? dueFrom.trim()
+        : store.dueFrom;
+    final to = (dueTo != null && dueTo.trim().isNotEmpty)
+        ? dueTo.trim()
+        : store.dueTo;
+
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ActivitiesPage(
           isTeam: false,
+          isOverall: true,
+          showBackButton: true,
           initialStatus: status,
+          initialIncludeTraining: true,
+          initialDueFrom: from,
+          initialDueTo: to,
         ),
       ),
     );
@@ -7315,8 +7493,9 @@ class _GovernanceCardState extends State<GovernanceCard> {
   @override
   Widget build(BuildContext context) {
     final completed = widget.overview.governanceCompleted;
-    // Web mapping: Pending = due, Planned = open + completed
-    final pendingDue = widget.overview.governanceDue;
+    // Pending = due + pending (matches governance.open); Planned = open + completed
+    final pendingDue = widget.overview.governanceDue +
+        widget.overview.governancePending;
     final planned =
         widget.overview.governanceOpen + widget.overview.governanceCompleted;
     final total = planned + completed + pendingDue;
@@ -7498,7 +7677,8 @@ class _GovernanceCardState extends State<GovernanceCard> {
                           count: planned,
                           label: 'Planned',
                           isHighlighted: _highlightedStatus == 'planned',
-                          onTap: () => _openActivities(context),
+                          onTap: () =>
+                              _openActivities(context, status: 'planned'),
                         ),
                         const SizedBox(height: 9),
                         _GovStatusTile(
@@ -7523,8 +7703,10 @@ class _GovernanceCardState extends State<GovernanceCard> {
                           count: pendingDue,
                           label: 'Pending',
                           isHighlighted: _highlightedStatus == 'due',
-                          onTap: () =>
-                              _openActivities(context, status: 'due'),
+                          onTap: () => _openActivities(
+                                context,
+                                status: 'pending,due',
+                              ),
                         ),
                       ],
                     ),
