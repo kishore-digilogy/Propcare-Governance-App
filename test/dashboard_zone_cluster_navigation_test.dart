@@ -129,8 +129,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify Title & Subtitle
-    expect(find.text('Due Sites'), findsOneWidget);
-    expect(find.text('Across Zones'), findsOneWidget);
+    expect(find.text('Clients under Renewal'), findsOneWidget);
+    expect(find.text('Due Sites'), findsNothing);
 
     // Verify 3 Interval Cards with days & counts
     expect(find.text('30 Days'), findsOneWidget);

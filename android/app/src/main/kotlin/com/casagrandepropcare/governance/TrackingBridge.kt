@@ -117,6 +117,9 @@ class TrackingBridge(
             "getStatus" -> result.success(status())
             "getPendingRecords" -> result.success(TrackingQueue.pending(context))
             "ackPendingRecords" -> ack(call, result)
+            "getPendingBackgroundPings" -> result.success(TrackingService.getPendingBackgroundPings(context))
+            "ackPendingBackgroundPings" -> ackBackgroundPings(call, result)
+            "clearPendingBackgroundPings" -> clearBackgroundPings(call, result)
             "getBatteryLevel" -> result.success(TrackingService.batteryLevel(context))
             else -> result.notImplemented()
         }
@@ -206,6 +209,28 @@ class TrackingBridge(
             result.success(true)
         } catch (error: Exception) {
             result.error("ack_failed", error.message ?: "Unable to acknowledge records.", null)
+        }
+    }
+
+    private fun ackBackgroundPings(call: MethodCall, result: MethodChannel.Result) {
+        val raw = call.argument<List<Any?>>("ids") ?: emptyList()
+        val ids = raw.mapNotNull { it?.toString() }.toSet()
+        try {
+            TrackingService.ackPendingBackgroundPings(context, ids)
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("ack_bg_failed", error.message ?: "Unable to acknowledge background pings.", null)
+        }
+    }
+
+    private fun clearBackgroundPings(call: MethodCall, result: MethodChannel.Result) {
+        val cutoffMs = (call.argument<Any>("cutoffMs") as? Number)?.toLong()
+        val activeSessionId = call.argument<String>("sessionId")
+        try {
+            TrackingService.clearPendingBackgroundPings(context, cutoffMs, activeSessionId)
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("clear_bg_failed", error.message ?: "Unable to clear background pings.", null)
         }
     }
 

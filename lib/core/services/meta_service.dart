@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../models/meta_model.dart';
 import '../network/dio_client.dart';
+import '../storage/hive_storage.dart';
 
 /// Singleton service caching global metadata (roles, units, users, sites).
 class MetaService {
@@ -83,6 +84,7 @@ class MetaService {
 
       _cachedMeta = parsedMeta;
       _isLoaded = true;
+      await syncLoggedInUserRoleFromMeta(_cachedMeta);
       developer.log(
         '✅ Metadata loaded successfully: ${_cachedMeta.users.length} users, ${_cachedMeta.sites.length} sites, ${_cachedMeta.units.length} units.',
         name: 'MetaService',
@@ -93,6 +95,32 @@ class MetaService {
       return _cachedMeta;
     } finally {
       _pendingRequest = null;
+    }
+  }
+
+  /// Reconciles local [HiveStorage.userRole] against the user directory in [meta]
+  /// so a previously cached role mismatch (e.g. CRRM vs LD_HEAD) auto-heals immediately.
+  static Future<void> syncLoggedInUserRoleFromMeta(MetaDataModel meta) async {
+    final myId = HiveStorage.userId?.trim();
+    final myEmail = HiveStorage.userEmail?.trim().toLowerCase();
+    if ((myId == null || myId.isEmpty) && (myEmail == null || myEmail.isEmpty)) {
+      return;
+    }
+    for (final u in meta.users) {
+      final idMatch = myId != null && myId.isNotEmpty && u.id == myId;
+      final emailMatch = myEmail != null &&
+          myEmail.isNotEmpty &&
+          u.email.trim().toLowerCase() == myEmail;
+      if ((idMatch || emailMatch) && u.role.trim().isNotEmpty) {
+        if (HiveStorage.userRole?.trim() != u.role.trim()) {
+          developer.log(
+            '🔄 Syncing userRole from /api/meta: ${HiveStorage.userRole} → ${u.role}',
+            name: 'MetaService',
+          );
+          await HiveStorage.syncUserRole(u.role);
+        }
+        break;
+      }
     }
   }
 }

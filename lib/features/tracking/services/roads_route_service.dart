@@ -105,6 +105,75 @@ class RoadsRouteService {
     return (points: cleaned, isRoadSnapped: false);
   }
 
+  /// Snaps GPS points strictly via Google Roads `snapToRoads` (`interpolate=true`)
+  /// without calling Directions/Routes/OSRM so it never invents unvisited detours.
+  /// Falls back cleanly to the cleaned GPS points if Roads API is unavailable.
+  Future<({List<LatLng> points, bool isRoadSnapped})> snapOnlyToRoads(
+    List<LatLng> raw,
+  ) async {
+    if (raw.length < 2) return (points: raw, isRoadSnapped: false);
+
+    final cleaned = _dedupe(raw);
+    if (cleaned.length < 2) return (points: raw, isRoadSnapped: false);
+
+    final cacheKey = 'snap_only:${_cacheKey(cleaned)}';
+    final cached = _cache[cacheKey];
+    if (cached != null && cached.length >= 2) {
+      return (points: cached, isRoadSnapped: true);
+    }
+
+    final key = _resolveApiKey();
+    if (key.isEmpty) {
+      return (points: cleaned, isRoadSnapped: false);
+    }
+
+    try {
+      // Snap chunks where consecutive points are within reasonable road-snap spacing;
+      // if an offline/large gap (> 300m) occurs between two points, connect directly
+      // rather than guessing a multi-km detour route.
+      final out = <LatLng>[];
+      var cluster = <LatLng>[cleaned.first];
+      var anySnapped = false;
+
+      Future<void> snapCluster(List<LatLng> c) async {
+        if (c.isEmpty) return;
+        if (c.length == 1) {
+          _append(out, c);
+          return;
+        }
+        final snapped = await _snapAll(c, key);
+        if (snapped.length >= 2) {
+          anySnapped = true;
+          _append(out, snapped);
+        } else {
+          _append(out, c);
+        }
+      }
+
+      for (var i = 1; i < cleaned.length; i++) {
+        final prev = cleaned[i - 1];
+        final curr = cleaned[i];
+        if (_distanceMeters(prev, curr) > 300) {
+          await snapCluster(cluster);
+          _append(out, [prev, curr]);
+          cluster = [curr];
+        } else {
+          cluster.add(curr);
+        }
+      }
+      await snapCluster(cluster);
+
+      if (anySnapped && out.length >= 2) {
+        _cache[cacheKey] = out;
+        return (points: out, isRoadSnapped: true);
+      }
+    } catch (e, st) {
+      developer.log('Roads snap-only failed: $e', name: 'RoadsRoute', stackTrace: st);
+    }
+
+    return (points: cleaned, isRoadSnapped: false);
+  }
+
   /// Stitch Roads (dense) + Routes/Directions/OSRM (long hops).
   /// Returns null if every routing/snapping backend fails so callers can avoid
   /// caching raw straight-line points as a snapped road route.

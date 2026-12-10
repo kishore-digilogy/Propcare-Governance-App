@@ -6775,7 +6775,7 @@ class _DueSitesBarState extends State<_DueSitesBar> {
                 },
                 borderRadius: BorderRadius.circular(12),
                 child: SizedBox(
-                  width: 72,
+                  width: 78,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.center,
@@ -6793,13 +6793,16 @@ class _DueSitesBarState extends State<_DueSitesBar> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Due Sites',
+                        'Clients under Renewal',
                         textAlign: TextAlign.center,
+                        softWrap: true,
+                        maxLines: 3,
                         style: GoogleFonts.outfit(
-                          fontSize: 14,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: const Color(0xFF0C2340),
                           letterSpacing: -0.2,
+                          height: 1.15,
                         ),
                       ),
                     ],
@@ -6807,11 +6810,7 @@ class _DueSitesBarState extends State<_DueSitesBar> {
                 ),
               ),
 
-              const SizedBox(width: 8),
-
-              //Container(height: 62, width: 1.2, color: const Color(0xFFE2E8F0)),
-
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
 
               Expanded(
                 child: Row(

@@ -105,7 +105,11 @@ class HiveStorage {
 
   static String? get userId => getString(StorageKeys.userId);
   static String? _mockUserRole;
-  static set mockUserRole(String? role) => _mockUserRole = role;
+  static final ValueNotifier<String?> roleNotifier = ValueNotifier<String?>(null);
+  static set mockUserRole(String? role) {
+    _mockUserRole = role;
+    roleNotifier.value = role;
+  }
 
   static String? get userEmail => getString(StorageKeys.userEmail);
   static String? get userName => getString(StorageKeys.userName);
@@ -298,6 +302,12 @@ class HiveStorage {
   }
 
   static Future<void> saveUserProfile(Map<String, dynamic> userMap) async {
+    // Ignore non-user resource payloads (e.g. attendance trails or sessions).
+    if (userMap.containsKey('sessionId') &&
+        !userMap.containsKey('accessToken') &&
+        userMap['id'] == null) {
+      return;
+    }
     await put(StorageKeys.userProfile, jsonEncode(userMap));
     if (userMap['id'] != null) {
       await put(StorageKeys.userId, userMap['id'].toString());
@@ -311,7 +321,22 @@ class HiveStorage {
     final r = userMap['role'] ?? userMap['roleLabel'] ?? userMap['userRole'];
     if (r != null) {
       await put(StorageKeys.userRole, r.toString());
+      roleNotifier.value = r.toString();
     }
+  }
+
+  /// Syncs authoritative logged-in user role (e.g., from /api/meta) and notifies UI.
+  static Future<void> syncUserRole(String role) async {
+    final clean = role.trim();
+    if (clean.isEmpty) return;
+    await put(StorageKeys.userRole, clean);
+    final existing = userProfile;
+    if (existing != null) {
+      final cleaned = Map<String, dynamic>.from(existing)..['role'] = clean;
+      cleaned.remove('sessionId');
+      await put(StorageKeys.userProfile, jsonEncode(cleaned));
+    }
+    roleNotifier.value = clean;
   }
 
   /// Clears all credentials and session state on logout.
@@ -324,6 +349,7 @@ class HiveStorage {
     await delete(StorageKeys.userEmail);
     await delete(StorageKeys.userName);
     await delete(StorageKeys.userRole);
+    roleNotifier.value = null;
   }
 
   // ── App State Flags ────────────────────────────────────────────────────────

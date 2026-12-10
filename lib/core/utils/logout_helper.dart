@@ -27,8 +27,8 @@ class LogoutHelper {
 
   static Future<bool> _isServerCheckedIn() async {
     try {
-      final active =
-          await AttendanceRemoteDataSourceImpl().getActiveAttendanceResult();
+      final active = await AttendanceRemoteDataSourceImpl()
+          .getActiveAttendanceResult();
       return active.active;
     } catch (_) {
       return _isLocallyCheckedIn;
@@ -289,6 +289,12 @@ class LogoutHelper {
 
   /// Check out via API (best-effort) and stop local tracking.
   static Future<void> _forceCheckoutAndStopTracking() async {
+    // Flush any queued pings BEFORE punch-out so backend does not skip them as afterCheckOut.
+    try {
+      await LocationTrackingService.instance
+          .ensureAllPendingPingsSyncedForCheckout();
+    } catch (_) {}
+
     try {
       final loc = await LocationService.getCurrentLocation();
       final device = await DeviceInfoService.buildDevicePayload();
@@ -306,11 +312,6 @@ class LogoutHelper {
     } catch (_) {
       // Continue with local cleanup even if API checkout fails.
     }
-
-    // Flush any queued pings from the active session, then stop forever.
-    try {
-      await LocationTrackingService.instance.flushPendingPings();
-    } catch (_) {}
 
     await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
     await LocationTrackingService.instance.stopTracking();

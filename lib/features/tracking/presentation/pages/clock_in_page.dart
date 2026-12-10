@@ -200,6 +200,7 @@ class _ClockInPageState extends State<ClockInPage> {
         siteId: siteId,
         sessionId: sessionId,
         siteName: siteName,
+        checkInAt: DateTime.tryParse(active.checkInAt ?? ''),
         initialLocation: loc,
         recommendedPingSeconds: active.recommendedPingSeconds,
         minPingIntervalSeconds: active.minPingIntervalSeconds,
@@ -702,6 +703,7 @@ class _ClockInPageState extends State<ClockInPage> {
         siteId: resolvedSiteId,
         sessionId: sessionId,
         siteName: duty.siteName ?? 'Field Duty',
+        checkInAt: DateTime.tryParse(loc.capturedAt),
         initialLocation: loc,
         recommendedPingSeconds: duty.recommendedPingSeconds,
         minPingIntervalSeconds: duty.minPingIntervalSeconds,
@@ -834,17 +836,10 @@ class _ClockInPageState extends State<ClockInPage> {
       }();
       final locFuture = _resolveDutyLocation();
       final deviceFuture = DeviceInfoService.buildDevicePayload();
-      // Flush pings in parallel — don't block location/upload on it
-      final flushFuture = () async {
-        try {
-          await LocationTrackingService.instance.flushPendingPings();
-        } catch (e) {
-          developer.log(
-            'Pre-checkout ping flush notice: $e',
-            name: 'ClockInPage',
-          );
-        }
-      }();
+      // Strictly sync all offline/pending location pings BEFORE allowing checkout.
+      // If offline or ping API fails, this throws and prevents dutyCheckOut.
+      final flushFuture = LocationTrackingService.instance
+          .ensureAllPendingPingsSyncedForCheckout();
 
       final results = await Future.wait<Object?>([
         uploadFuture,

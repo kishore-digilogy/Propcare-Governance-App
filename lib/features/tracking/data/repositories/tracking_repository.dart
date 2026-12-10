@@ -440,11 +440,18 @@ class TrackingRepository {
   }
 
   /// Returns pending location records stored in local storage waiting to be pinged to the server.
-  Future<List<LocationRecord>> getPendingLocations({int limit = 50}) async {
+  Future<List<LocationRecord>> getPendingLocations({
+    int limit = 50,
+    String? sessionId,
+  }) async {
     final db = await _db.database;
+    final hasSession = sessionId != null && sessionId.isNotEmpty;
     final rows = await db.query(
       'location_records',
-      where: "sync_status = 'pending'",
+      where: hasSession
+          ? "sync_status = 'pending' AND session_id = ?"
+          : "sync_status = 'pending'",
+      whereArgs: hasSession ? [sessionId] : null,
       orderBy: 'recorded_at ASC',
       limit: limit,
     );
@@ -452,13 +459,75 @@ class TrackingRepository {
   }
 
   /// Marks a locally stored location record as synced after successful ping.
-  Future<void> markLocationSynced(String id) async {
+  Future<void> markLocationSynced(
+    String id, {
+    String status = 'synced',
+  }) async {
     final db = await _db.database;
     await db.update(
       'location_records',
-      {'sync_status': 'synced'},
+      {'sync_status': status},
       where: 'id = ?',
       whereArgs: [id],
+    );
+  }
+
+  /// Marks all pending location records captured at or before [cutoff] as [status]
+  /// (typically `synced` after a 200/201 response returns `lastPingAt`).
+  Future<int> markLocationsBeforeCutoff(
+    DateTime cutoff, {
+    String? sessionId,
+    String status = 'synced',
+  }) async {
+    final db = await _db.database;
+    final cutoffMs = cutoff.toUtc().millisecondsSinceEpoch;
+    final hasSession = sessionId != null && sessionId.isNotEmpty;
+    return db.update(
+      'location_records',
+      {'sync_status': status},
+      where: hasSession
+          ? "sync_status = 'pending' AND session_id = ? AND recorded_at <= ?"
+          : "sync_status = 'pending' AND recorded_at <= ?",
+      whereArgs: hasSession ? [sessionId, cutoffMs] : [cutoffMs],
+    );
+  }
+
+  /// Marks pending points from older sessions (or captured before [minRecordedAt])
+  /// as skipped so stale points (e.g. from previous days) are never re-uploaded.
+  Future<int> pruneStalePendingLocations({
+    required String activeSessionId,
+    DateTime? minRecordedAt,
+    String status = 'skipped_stale',
+  }) async {
+    final db = await _db.database;
+    var updated = 0;
+    updated += await db.update(
+      'location_records',
+      {'sync_status': status},
+      where: "sync_status = 'pending' AND session_id != ?",
+      whereArgs: [activeSessionId],
+    );
+    if (minRecordedAt != null) {
+      updated += await db.update(
+        'location_records',
+        {'sync_status': status},
+        where: "sync_status = 'pending' AND recorded_at < ?",
+        whereArgs: [minRecordedAt.toUtc().millisecondsSinceEpoch],
+      );
+    }
+    return updated;
+  }
+
+  /// Marks all remaining pending locations (e.g. when server returns 409 closed)
+  /// so an unattached session loop cannot keep retrying or blocking checkout.
+  Future<int> clearAllPendingLocations({
+    String status = 'skipped_closed',
+  }) async {
+    final db = await _db.database;
+    return db.update(
+      'location_records',
+      {'sync_status': status},
+      where: "sync_status = 'pending'",
     );
   }
 

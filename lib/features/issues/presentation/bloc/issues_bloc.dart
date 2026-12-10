@@ -315,7 +315,8 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
         } else if (data is Map && data['error'] != null) {
           userMsg = data['error'].toString();
         } else if (e.response?.statusCode == 422) {
-          userMsg = 'Validation error (422): please ensure a live site is selected.';
+          userMsg =
+              'Validation error (422): please ensure a live site is selected.';
         } else {
           userMsg = e.message ?? 'Network error occurred.';
         }

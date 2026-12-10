@@ -14,6 +14,8 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -72,6 +74,9 @@ class TrackingService : Service(), LocationListener {
         const val KEY_LAST_BUFFERED_PING_AT = "lastBufferedPingAt"
         const val KEY_LAST_PING_LAT = "lastPingLat"
         const val KEY_LAST_PING_LNG = "lastPingLng"
+        const val KEY_LAST_PING_STATUS_CODE = "lastPingStatusCode"
+        const val KEY_LAST_PING_SUCCEEDED = "lastPingSucceeded"
+        const val KEY_LAST_PING_RESPONSE = "lastPingResponse"
 
         fun setAppInForeground(context: Context, inForeground: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -88,6 +93,109 @@ class TrackingService : Service(), LocationListener {
         private const val NOTIFICATION_ID = 4711
         private const val MAX_ACCURACY = 80.0
         private const val BREAK_HYSTERESIS = 1.6
+        private const val MAX_OFFLINE_PING_QUEUE = 2000
+        private val PING_QUEUE_LOCK = Any()
+
+        fun getPendingBackgroundPings(context: Context): List<Map<String, Any?>> {
+            synchronized(PING_QUEUE_LOCK) {
+                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
+                val arr = try {
+                    JSONArray(raw)
+                } catch (_: Exception) {
+                    return emptyList()
+                }
+                val list = mutableListOf<Map<String, Any?>>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    list.add(TrackingQueue.toMap(obj))
+                }
+                return list
+            }
+        }
+
+        fun ackPendingBackgroundPings(context: Context, ids: Set<String>) {
+            if (ids.isEmpty()) return
+            synchronized(PING_QUEUE_LOCK) {
+                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
+                val arr = try {
+                    JSONArray(raw)
+                } catch (_: Exception) {
+                    return
+                }
+                val remaining = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "")
+                    if (id.isEmpty() || !ids.contains(id)) {
+                        remaining.put(obj)
+                    }
+                }
+                prefs.edit().putString(KEY_PENDING_PINGS, remaining.toString()).apply()
+            }
+        }
+
+        fun parseIsoUtcMs(iso: String?): Long? {
+            if (iso.isNullOrBlank()) return null
+            val patterns = listOf(
+                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+                "yyyy-MM-dd'T'HH:mm:ssX",
+            )
+            for (p in patterns) {
+                try {
+                    val fmt = java.text.SimpleDateFormat(p, java.util.Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    }
+                    val dt = fmt.parse(iso)
+                    if (dt != null) return dt.time
+                } catch (_: Exception) {
+                }
+            }
+            return null
+        }
+
+        fun clearPendingBackgroundPings(
+            context: Context,
+            cutoffMs: Long? = null,
+            activeSessionId: String? = null,
+        ) {
+            synchronized(PING_QUEUE_LOCK) {
+                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                if (cutoffMs == null && activeSessionId.isNullOrEmpty()) {
+                    prefs.edit().putString(KEY_PENDING_PINGS, "[]").apply()
+                    return
+                }
+                val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
+                val arr = try {
+                    JSONArray(raw)
+                } catch (_: Exception) {
+                    return
+                }
+                val remaining = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val itemSession = obj.optString("sessionId", "")
+                    if (!activeSessionId.isNullOrEmpty() &&
+                        itemSession.isNotEmpty() &&
+                        itemSession != activeSessionId
+                    ) {
+                        continue
+                    }
+                    if (cutoffMs != null) {
+                        val capStr = obj.optJSONObject("geo")?.optString("capturedAt", "")
+                        val capMs = parseIsoUtcMs(capStr)
+                        if (capMs != null && capMs <= cutoffMs) {
+                            continue
+                        }
+                    }
+                    remaining.put(obj)
+                }
+                prefs.edit().putString(KEY_PENDING_PINGS, remaining.toString()).apply()
+            }
+        }
 
         fun isTracking(context: Context): Boolean =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_TRACKING, false)
@@ -140,12 +248,36 @@ class TrackingService : Service(), LocationListener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastLocationForPing: Location? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val pingIntervalMs = 270 * 1000L // Recommended 270s (~4.5m) batch flush interval
+    private val sampleIntervalMs = 45 * 1000L // Periodic ~45s sampling (including stationary)
     private val batchPointGapMs = 30 * 1000L // ~30s min gap between buffered batch items
     private val maxBatchItems = 30
     private var lastCapturedLat = Double.NaN
     private var lastCapturedLng = Double.NaN
+    private var lastBufferedLat = Double.NaN
+    private var lastBufferedLng = Double.NaN
     private var capturedStationaryForCurrentLocation = false
+
+    private val backgroundSampleRunnable = object : Runnable {
+        override fun run() {
+            if (!isAppInForeground(this@TrackingService) &&
+                prefs.getBoolean(KEY_TRACKING, false)
+            ) {
+                val loc = lastLocationForPing ?: try {
+                    locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                        ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                } catch (_: Exception) {
+                    null
+                }
+                enqueueBackgroundPingItem(loc)
+            }
+            if (updatesRegistered) {
+                mainHandler.postDelayed(this, sampleIntervalMs)
+            }
+        }
+    }
 
     private val locationPingRunnable = object : Runnable {
         override fun run() {
@@ -230,8 +362,16 @@ class TrackingService : Service(), LocationListener {
     private fun enqueueBackgroundPingItem(location: Location?) {
         val now = System.currentTimeMillis()
         val lastBufferedAt = prefs.getLong(KEY_LAST_BUFFERED_PING_AT, 0L)
-        if (lastBufferedAt > 0 && (now - lastBufferedAt) < batchPointGapMs) {
+        val movedMeaningfully = location != null &&
+            !lastBufferedLat.isNaN() &&
+            !lastBufferedLng.isNaN() &&
+            distanceBetween(lastBufferedLat, lastBufferedLng, location.latitude, location.longitude) >= 20.0
+        if (lastBufferedAt > 0 && (now - lastBufferedAt) < batchPointGapMs && !movedMeaningfully) {
             return
+        }
+        if (location != null && isValidCoords(location.latitude, location.longitude)) {
+            lastBufferedLat = location.latitude
+            lastBufferedLng = location.longitude
         }
 
         val (gpsOn, permLabel) = isGpsAndPermissionActive()
@@ -258,12 +398,23 @@ class TrackingService : Service(), LocationListener {
             if (battery >= 0) put("batteryPercent", battery)
         }
 
+        val actKey = prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
+        val siteKey = prefs.getString(KEY_SITE_ID, "") ?: ""
+        val currentSessionKey = when {
+            actKey.isNotEmpty() -> actKey
+            siteKey.isNotEmpty() -> siteKey
+            sessionId.isNotEmpty() -> sessionId
+            else -> ""
+        }
+
         val item = JSONObject().apply {
+            put("id", UUID.randomUUID().toString())
+            if (currentSessionKey.isNotEmpty()) put("sessionId", currentSessionKey)
             put("gpsEnabled", effectiveGpsOn)
             put("geo", geoObj)
         }
 
-        synchronized(this) {
+        synchronized(PING_QUEUE_LOCK) {
             val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
             val arr = try {
                 JSONArray(raw)
@@ -271,7 +422,7 @@ class TrackingService : Service(), LocationListener {
                 JSONArray()
             }
             arr.put(item)
-            while (arr.length() > maxBatchItems * 2) {
+            while (arr.length() > MAX_OFFLINE_PING_QUEUE) {
                 arr.remove(0)
             }
             prefs.edit()
@@ -322,24 +473,110 @@ class TrackingService : Service(), LocationListener {
         }
 
         val itemsToSend = JSONArray()
+        val sentIds = mutableSetOf<String>()
+        val dropIds = mutableSetOf<String>()
         var batchCount = 0
-        synchronized(this) {
+        var maxSentCapturedAtMs = 0L
+        var firstSentId: String? = null
+        synchronized(PING_QUEUE_LOCK) {
             val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
             val arr = try {
                 JSONArray(raw)
             } catch (_: Exception) {
                 JSONArray()
             }
-            val limit = min(arr.length(), maxBatchItems)
-            for (i in 0 until limit) {
-                itemsToSend.put(arr.get(i))
+            val currentSessionKey = when {
+                activityId.isNotEmpty() -> activityId
+                siteId.isNotEmpty() -> siteId
+                sessionKey.isNotEmpty() -> sessionKey
+                else -> ""
             }
-            batchCount = limit
+            var lastAcceptedMs = 0L
+            var lastAcceptedGps: Boolean? = null
+            var lastAcceptedLat = Double.NaN
+            var lastAcceptedLng = Double.NaN
+            val remaining = JSONArray()
+
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "")
+                val itemSession = obj.optString("sessionId", "")
+                if (currentSessionKey.isNotEmpty() &&
+                    itemSession.isNotEmpty() &&
+                    itemSession != currentSessionKey
+                ) {
+                    if (id.isNotEmpty()) dropIds.add(id)
+                    continue
+                }
+                if (batchCount >= maxBatchItems) {
+                    remaining.put(obj)
+                    continue
+                }
+                val geo = obj.optJSONObject("geo")
+                val capMs = parseIsoUtcMs(geo?.optString("capturedAt", "")) ?: 0L
+                val gps = obj.optBoolean("gpsEnabled", true)
+                val lat = geo?.optDouble("latitude", Double.NaN) ?: Double.NaN
+                val lng = geo?.optDouble("longitude", Double.NaN) ?: Double.NaN
+
+                if (gps && (lat.isNaN() || lng.isNaN() || (!isValidCoords(lat, lng)))) {
+                    if (id.isNotEmpty()) dropIds.add(id)
+                    continue
+                }
+
+                // Server requires batch to start >= ~30s by capturedAt after lastPingAt
+                if (lastAcceptedGps == null &&
+                    lastPing > 0 &&
+                    capMs > 0 &&
+                    (capMs - lastPing) < batchPointGapMs
+                ) {
+                    if (id.isNotEmpty()) dropIds.add(id)
+                    continue
+                }
+
+                if (lastAcceptedGps != null && capMs > 0 && lastAcceptedMs > 0) {
+                    val timeDiff = capMs - lastAcceptedMs
+                    var movedMeters = 0f
+                    if (gps && lastAcceptedGps == true && !lat.isNaN() && !lastAcceptedLat.isNaN()) {
+                        val res = FloatArray(1)
+                        Location.distanceBetween(lastAcceptedLat, lastAcceptedLng, lat, lng, res)
+                        movedMeters = res[0]
+                    }
+                    if (gps == lastAcceptedGps && timeDiff < batchPointGapMs && movedMeters < 20f) {
+                        if (id.isNotEmpty()) dropIds.add(id)
+                        continue
+                    }
+                }
+
+                remaining.put(obj)
+                if (id.isNotEmpty()) {
+                    if (firstSentId == null) firstSentId = id
+                    sentIds.add(id)
+                }
+                if (capMs > maxSentCapturedAtMs) maxSentCapturedAtMs = capMs
+                val cleanGeo = if (geo != null) JSONObject(geo.toString()) else JSONObject()
+                if (gps) {
+                    val acc = cleanGeo.optDouble("accuracy", 1.0)
+                    if (acc.isNaN() || acc <= 0.0) cleanGeo.put("accuracy", 1.0)
+                }
+                val cleanItem = JSONObject().apply {
+                    put("gpsEnabled", gps)
+                    put("geo", cleanGeo)
+                }
+                itemsToSend.put(cleanItem)
+                batchCount = itemsToSend.length()
+                lastAcceptedMs = capMs
+                lastAcceptedGps = gps
+                lastAcceptedLat = lat
+                lastAcceptedLng = lng
+            }
+            if (dropIds.isNotEmpty()) {
+                prefs.edit().putString(KEY_PENDING_PINGS, remaining.toString()).apply()
+            }
         }
 
         if (batchCount == 0 && fallbackLocation != null) {
             enqueueBackgroundPingItem(fallbackLocation)
-            synchronized(this) {
+            synchronized(PING_QUEUE_LOCK) {
                 val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
                 val arr = try {
                     JSONArray(raw)
@@ -348,9 +585,16 @@ class TrackingService : Service(), LocationListener {
                 }
                 val limit = min(arr.length(), maxBatchItems)
                 for (i in 0 until limit) {
-                    itemsToSend.put(arr.get(i))
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "")
+                    if (id.isNotEmpty()) sentIds.add(id)
+                    val cleanItem = JSONObject().apply {
+                        put("gpsEnabled", obj.optBoolean("gpsEnabled", true))
+                        obj.optJSONObject("geo")?.let { put("geo", it) }
+                    }
+                    itemsToSend.put(cleanItem)
                 }
-                batchCount = limit
+                batchCount = itemsToSend.length()
             }
         }
         if (batchCount == 0) return
@@ -361,11 +605,22 @@ class TrackingService : Service(), LocationListener {
             "1.0.0"
         }
 
+        val label = when {
+            sessionKey.isNotEmpty() -> sessionKey
+            siteId.isNotEmpty() -> siteId
+            activityId.isNotEmpty() -> activityId
+            else -> "duty"
+        }
+
         Thread {
             try {
                 val cleanBase = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
                 val normalizedBase = if (cleanBase.endsWith("api/")) cleanBase else "${cleanBase}api/"
                 val urlStr = "${normalizedBase}attendance/pings"
+                android.util.Log.i(
+                    "TrackingService",
+                    "📤 [PING REQUEST] POST $urlStr | items=$batchCount | key=$label"
+                )
                 val url = java.net.URL(urlStr)
                 val conn = url.openConnection() as java.net.HttpURLConnection
                 conn.requestMethod = "POST"
@@ -408,15 +663,40 @@ class TrackingService : Service(), LocationListener {
                     os.flush()
                 }
 
-                val label = when {
-                    sessionKey.isNotEmpty() -> sessionKey
-                    siteId.isNotEmpty() -> siteId
-                    activityId.isNotEmpty() -> activityId
-                    else -> "duty"
-                }
                 val responseCode = conn.responseCode
-                if (responseCode == 200 || responseCode == 201) {
-                    synchronized(this) {
+                val responseBody = try {
+                    val stream = if (responseCode in 200..299) conn.inputStream else conn.errorStream
+                    stream?.bufferedReader()?.use { it.readText() } ?: ""
+                } catch (_: Exception) {
+                    ""
+                }
+                val succeeded = (responseCode == 200 || responseCode == 201)
+                prefs.edit()
+                    .putInt(KEY_LAST_PING_STATUS_CODE, responseCode)
+                    .putBoolean(KEY_LAST_PING_SUCCEEDED, succeeded)
+                    .putString(KEY_LAST_PING_RESPONSE, responseBody)
+                    .apply()
+
+                val parsedJson = try {
+                    if (responseBody.isNotBlank()) JSONObject(responseBody) else null
+                } catch (_: Exception) {
+                    null
+                }
+                val serverLastPingAtMs = parsedJson?.let { json ->
+                    parseIsoUtcMs(
+                        json.optString("lastPingAt", "").ifEmpty {
+                            json.optJSONObject("tracking")?.optString("lastPingAt", "") ?: ""
+                        }
+                    )
+                }
+
+                if (succeeded) {
+                    val savedCount = if (parsedJson != null && parsedJson.has("count")) {
+                        parsedJson.optInt("count", -1)
+                    } else -1
+                    val cutoffMs = serverLastPingAtMs ?: maxSentCapturedAtMs
+
+                    synchronized(PING_QUEUE_LOCK) {
                         val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
                         val arr = try {
                             JSONArray(raw)
@@ -424,29 +704,97 @@ class TrackingService : Service(), LocationListener {
                             JSONArray()
                         }
                         val remaining = JSONArray()
-                        for (i in batchCount until arr.length()) {
-                            remaining.put(arr.get(i))
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val id = obj.optString("id", "")
+                            val capMs = parseIsoUtcMs(obj.optJSONObject("geo")?.optString("capturedAt", ""))
+                            val pastCutoff = cutoffMs > 0 && capMs != null && capMs <= cutoffMs
+                            val isSent = sentIds.isNotEmpty() && sentIds.contains(id)
+                            if (!isSent && !pastCutoff && (sentIds.isNotEmpty() || i >= batchCount)) {
+                                remaining.put(obj)
+                            }
                         }
-                        prefs.edit()
-                            .putString(KEY_PENDING_PINGS, remaining.toString())
-                            .putLong(KEY_LAST_PING_AT, System.currentTimeMillis())
-                            .apply()
+                        val ed = prefs.edit().putString(KEY_PENDING_PINGS, remaining.toString())
+                        // Backend rule: count == 0 means all skipped (stale) -> clear up to lastPingAt, no 180s backoff.
+                        if (savedCount == 0) {
+                            ed.putLong(KEY_LAST_PING_AT, 0L)
+                        } else {
+                            ed.putLong(KEY_LAST_PING_AT, System.currentTimeMillis())
+                        }
+                        ed.apply()
                     }
-                    android.util.Log.d("TrackingService", "📍 Native Kotlin batch ping ($batchCount items) SUCCESS for $label (HTTP $responseCode)")
+                    android.util.Log.i(
+                        "TrackingService",
+                        "📥 [PING RESPONSE] POST /api/attendance/pings | Status: $responseCode | Succeeded: true (count=$savedCount) | Items: $batchCount ($label) | Body: $responseBody"
+                    )
+                } else if (responseCode == 409) {
+                    clearPendingBackgroundPings(this@TrackingService)
+                    prefs.edit().putBoolean(KEY_TRACKING, false).apply()
+                    android.util.Log.w(
+                        "TrackingService",
+                        "📥 [PING RESPONSE] POST /api/attendance/pings | Status: 409 | Succeeded: false (NO_OPEN_SESSION) — clearing queue & stopping service | Body: $responseBody"
+                    )
+                    mainHandler.post { stopSelf() }
+                } else if (responseCode == 422) {
+                    synchronized(PING_QUEUE_LOCK) {
+                        val raw = prefs.getString(KEY_PENDING_PINGS, "[]") ?: "[]"
+                        val arr = try {
+                            JSONArray(raw)
+                        } catch (_: Exception) {
+                            JSONArray()
+                        }
+                        val remaining = JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val id = obj.optString("id", "")
+                            val capMs = parseIsoUtcMs(obj.optJSONObject("geo")?.optString("capturedAt", ""))
+                            val pastCutoff = serverLastPingAtMs != null && capMs != null && capMs <= serverLastPingAtMs
+                            if (!sentIds.contains(id) && !pastCutoff) {
+                                remaining.put(obj)
+                            }
+                        }
+                        prefs.edit().putString(KEY_PENDING_PINGS, remaining.toString()).apply()
+                    }
+                    android.util.Log.w(
+                        "TrackingService",
+                        "📥 [PING RESPONSE] POST /api/attendance/pings | Status: 422 | Succeeded: false (VALIDATION_OR_STALE) — dropped rejected batch | Body: $responseBody"
+                    )
                 } else if (responseCode == 429) {
-                    prefs.edit().putLong(KEY_LAST_PING_AT, System.currentTimeMillis()).apply()
-                    android.util.Log.w("TrackingService", "⚠️ Native Kotlin batch ping rate limited (429).")
-                } else {
-                    val errBody = try {
-                        conn.errorStream?.bufferedReader()?.use { it.readText() }
-                    } catch (_: Exception) {
-                        null
+                    if (serverLastPingAtMs != null) {
+                        clearPendingBackgroundPings(this@TrackingService, cutoffMs = serverLastPingAtMs)
                     }
-                    android.util.Log.w("TrackingService", "⚠️ Native Kotlin batch ping response $responseCode for $label: $errBody")
+                    val lowerBody = responseBody.lowercase()
+                    val isBatchTooSoon = lowerBody.contains("starts too soon") ||
+                        (lowerBody.contains("too soon") && lowerBody.contains("capturedat"))
+                    val headId = firstSentId
+                    if (isBatchTooSoon && headId != null) {
+                        ackPendingBackgroundPings(this@TrackingService, setOf(headId))
+                        prefs.edit().putLong(KEY_LAST_PING_AT, 0L).apply()
+                    } else {
+                        prefs.edit().putLong(KEY_LAST_PING_AT, System.currentTimeMillis()).apply()
+                    }
+                    android.util.Log.w(
+                        "TrackingService",
+                        "❌ [PING RESPONSE] POST /api/attendance/pings | Status: 429 | Succeeded: false (${if (isBatchTooSoon) "BATCH_TOO_SOON_30S" else "RATE_LIMITED"}) | Items: $batchCount ($label) | Body: $responseBody"
+                    )
+                } else {
+                    android.util.Log.w(
+                        "TrackingService",
+                        "📥 [PING RESPONSE] POST /api/attendance/pings | Status: $responseCode | Succeeded: false | Items: $batchCount ($label) | Body: $responseBody"
+                    )
                 }
                 conn.disconnect()
             } catch (e: Exception) {
-                android.util.Log.e("TrackingService", "❌ Native Kotlin batch ping error: ${e.message}", e)
+                prefs.edit()
+                    .putInt(KEY_LAST_PING_STATUS_CODE, -1)
+                    .putBoolean(KEY_LAST_PING_SUCCEEDED, false)
+                    .putString(KEY_LAST_PING_RESPONSE, e.message ?: e.toString())
+                    .apply()
+                android.util.Log.e(
+                    "TrackingService",
+                    "📥 [PING RESPONSE] POST /api/attendance/pings | Status: null | Succeeded: false (EXCEPTION) | Items: $batchCount ($label) | Error: ${e.message}",
+                    e
+                )
             }
         }.start()
     }
@@ -488,6 +836,41 @@ class TrackingService : Service(), LocationListener {
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         createChannel()
         restoreState()
+        registerNetworkRecoveryCallback()
+    }
+
+    @Suppress("MissingPermission")
+    private fun registerNetworkRecoveryCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    mainHandler.post {
+                        if (!isAppInForeground(this@TrackingService) &&
+                            prefs.getBoolean(KEY_TRACKING, false)
+                        ) {
+                            flushBackgroundPingBatch(lastLocationForPing)
+                        }
+                    }
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            connectivityManager = cm
+            networkCallback = cb
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterNetworkRecoveryCallback() {
+        try {
+            val cb = networkCallback ?: return
+            connectivityManager?.unregisterNetworkCallback(cb)
+        } catch (_: Exception) {
+        } finally {
+            networkCallback = null
+            connectivityManager = null
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -498,7 +881,20 @@ class TrackingService : Service(), LocationListener {
 
         val starting = intent?.action == ACTION_START || intent == null
         if (starting) {
+            val previousActivityId = prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
             readConfig(intent)
+            val newActivityId = prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
+            if (intent?.action == ACTION_START &&
+                newActivityId.isNotEmpty() &&
+                previousActivityId.isNotEmpty() &&
+                newActivityId != previousActivityId
+            ) {
+                clearPendingBackgroundPings(this, activeSessionId = newActivityId)
+                prefs.edit()
+                    .putLong(KEY_LAST_PING_AT, 0L)
+                    .putLong(KEY_LAST_BUFFERED_PING_AT, 0L)
+                    .apply()
+            }
             prefs.edit()
                 .putBoolean(KEY_TRACKING, true)
                 .putString(KEY_SESSION_ID, sessionId)
@@ -512,6 +908,7 @@ class TrackingService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        unregisterNetworkRecoveryCallback()
         stopUpdates()
         prefs.edit().putBoolean(KEY_TRACKING, false).apply()
         broadcast(JSONObject().put("type", "status").put("tracking", false))
@@ -612,6 +1009,8 @@ class TrackingService : Service(), LocationListener {
             capturedStationaryForCurrentLocation = false
             mainHandler.removeCallbacks(stationaryHeartbeatRunnable)
             mainHandler.postDelayed(stationaryHeartbeatRunnable, 3_000L)
+            mainHandler.removeCallbacks(backgroundSampleRunnable)
+            mainHandler.postDelayed(backgroundSampleRunnable, sampleIntervalMs)
             mainHandler.removeCallbacks(locationPingRunnable)
             mainHandler.postDelayed(locationPingRunnable, pingIntervalMs)
 
@@ -644,9 +1043,12 @@ class TrackingService : Service(), LocationListener {
 
     private fun stopUpdates() {
         mainHandler.removeCallbacks(stationaryHeartbeatRunnable)
+        mainHandler.removeCallbacks(backgroundSampleRunnable)
         mainHandler.removeCallbacks(locationPingRunnable)
         lastCapturedLat = Double.NaN
         lastCapturedLng = Double.NaN
+        lastBufferedLat = Double.NaN
+        lastBufferedLng = Double.NaN
         capturedStationaryForCurrentLocation = false
         if (!updatesRegistered) return
         try {
@@ -712,40 +1114,15 @@ class TrackingService : Service(), LocationListener {
         val stationary = activeId != null ||
             (location.hasSpeed() && location.speed < 0.5f)
 
-        // ── Smart local DB capture: capture on movement (e.g. bike), hold when stationary ──
+        // Capture every fix (moved >= distanceFilter or periodic time elapsed) without stationary hold suppression
+        // so the backend can accurately compute travel & halt segments from raw pings.
         val distFromLastCaptured = if (lastCapturedLat.isNaN() || lastCapturedLng.isNaN()) {
             Double.MAX_VALUE
         } else {
             distanceBetween(lastCapturedLat, lastCapturedLng, lat, lng)
         }
-
-        val hasMoved = distFromLastCaptured >= distanceFilter
-        val isStayingSameLocation = distFromLastCaptured < stationaryRadius && (stationary || (location.hasSpeed() && location.speed < 0.8f))
-
-        var shouldCaptureToLocalDb = false
-
-        if (distFromLastCaptured >= stationaryRadius) {
-            // User moved away to a new location (e.g. riding bike)!
-            // Capture all location points while moving.
-            capturedStationaryForCurrentLocation = false
-            shouldCaptureToLocalDb = true
-        } else if (hasMoved && !isStayingSameLocation) {
-            // Moving in progress (bike riding between points)
-            capturedStationaryForCurrentLocation = false
-            shouldCaptureToLocalDb = true
-        } else {
-            // Staying in the same location (distance < stationaryRadius)
-            if (!capturedStationaryForCurrentLocation) {
-                // Must capture at least 1 coordinate for this location!
-                capturedStationaryForCurrentLocation = true
-                shouldCaptureToLocalDb = true
-                android.util.Log.d("TrackingService", "📍 Captured 1st coordinate for stationary location [$lat, $lng]. Holding further duplicate records.")
-            } else {
-                // User is staying in the same location: DO NOT capture again to local DB!
-                shouldCaptureToLocalDb = false
-                android.util.Log.d("TrackingService", "⏸️ User stationary at same location (dist: ${distFromLastCaptured.toInt()}m). Hold active, skipping duplicate local capture.")
-            }
-        }
+        val shouldCaptureToLocalDb = distFromLastCaptured >= distanceFilter ||
+            (now - prefs.getLong(KEY_LAST_FIX_AT, 0L)) >= batchPointGapMs
 
         val record = JSONObject()
             .put("type", "location")
@@ -775,9 +1152,7 @@ class TrackingService : Service(), LocationListener {
         // ── Native background batch buffer + 270s flush to API ────────────────
         lastLocationForPing = location
         if (!isAppInForeground(this)) {
-            if (shouldCaptureToLocalDb) {
-                enqueueBackgroundPingItem(location)
-            }
+            enqueueBackgroundPingItem(location)
             val lastPing = prefs.getLong(KEY_LAST_PING_AT, 0L)
             if (lastPing == 0L || (now - lastPing) >= pingIntervalMs) {
                 flushBackgroundPingBatch(location)

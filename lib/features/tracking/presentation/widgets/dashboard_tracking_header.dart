@@ -235,6 +235,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
             siteId: active.siteId,
             sessionId: active.sessionId,
             siteName: active.siteName ?? 'Field Duty',
+            checkInAt: apiCheckInAt,
             initialLocation: loc,
             recommendedPingSeconds: active.recommendedPingSeconds,
             minPingIntervalSeconds: active.minPingIntervalSeconds,
@@ -670,9 +671,8 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
             );
           }
           final loc = await LocationService.getCurrentLocation();
-          try {
-            await LocationTrackingService.instance.flushPendingPings();
-          } catch (_) {}
+          await LocationTrackingService.instance
+              .ensureAllPendingPingsSyncedForCheckout();
           final checkOutId = selectedActivity?.id ?? activeId;
 
           if (checkOutId != null && checkOutId.isNotEmpty) {

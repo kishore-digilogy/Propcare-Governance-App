@@ -55,7 +55,9 @@ class AuthInterceptor extends Interceptor {
       }
     }
 
-    // Automatically capture csrfToken and user object from response body if present
+    // Automatically capture csrfToken and user object from auth/self endpoints only.
+    // Never overwrite logged-in userProfile/userRole from resource payloads like
+    // `/attendance/:id/trail` or `/activities/:id` that contain another user's `role`.
     final data = response.data;
     if (data is Map<String, dynamic>) {
       if (data['csrfToken'] != null) {
@@ -63,12 +65,18 @@ class AuthInterceptor extends Interceptor {
         HiveStorage.saveCsrfToken(csrf);
         AppLogger.info('AuthInterceptor: Updated csrfToken.');
       }
-      final userMap = data['user'] is Map<String, dynamic>
-          ? data['user'] as Map<String, dynamic>
-          : (data['email'] != null || data['role'] != null ? data : null);
-      if (userMap != null) {
-        HiveStorage.saveUserProfile(userMap);
-        AppLogger.info('AuthInterceptor: Updated user profile.');
+      final reqPath = response.requestOptions.path.toLowerCase();
+      final isSelfAuthResponse = reqPath.contains('/auth/login') ||
+          reqPath.contains('/auth/me') ||
+          reqPath.contains('/auth/session');
+      if (isSelfAuthResponse) {
+        final userMap = data['user'] is Map<String, dynamic>
+            ? data['user'] as Map<String, dynamic>
+            : (data['email'] != null || data['role'] != null ? data : null);
+        if (userMap != null) {
+          HiveStorage.saveUserProfile(userMap);
+          AppLogger.info('AuthInterceptor: Updated user profile.');
+        }
       }
     }
     super.onResponse(response, handler);

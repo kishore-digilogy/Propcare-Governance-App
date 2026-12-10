@@ -80,7 +80,7 @@ void main() {
       expect(status.isOnHold, isFalse);
     });
 
-    test('Stationary hold: sends 1st location coordinate, then holds if user stays at same location', () async {
+    test('Captures and sends pings even when staying at same location (backend computes halt)', () async {
       final initialLoc = LocationResult(
         latitude: 12.971600,
         longitude: 77.594600,
@@ -116,9 +116,10 @@ void main() {
       await LocationTrackingService.instance.checkAndSendPing();
 
       final status = LocationTrackingService.instance.currentStatus;
-      // Stays at same location: holds without inserting duplicate DB records or redundant pings!
-      expect(status.isOnHold, isTrue);
-      expect(pingsAttempted, equals(0));
+      // Same-location pings are captured & sent to backend instead of being suppressed
+      expect(status.isOnHold, isFalse);
+      expect(pingsAttempted, equals(1));
+      expect(status.pingsSent, equals(2));
     });
 
     test('Movement detected: captures and sends ping if moved in bike (>= 20m)', () async {
@@ -718,6 +719,395 @@ void main() {
         expect(attemptCount, equals(2));
         expect(sentBatches.length, equals(1));
         expect(sentBatches.first.length, equals(3));
+        expect(await repo.getPendingLocations(), isEmpty);
+      },
+    );
+
+    test(
+      'Clock-out is BLOCKED if offline/ping API fails, retains SQLite data, and proceeds once ping upload succeeds',
+      () async {
+        LocationTrackingService.testPingInterval = const Duration(minutes: 5);
+
+        final callOrder = <String>[];
+        var allowPingSuccess = false;
+        LocationTrackingService.mockBatchPingSender = (payload) async {
+          if (!allowPingSuccess) return false;
+          final items = List<Map<String, dynamic>>.from(payload['items'] as List);
+          callOrder.add('batch:${items.length}');
+          return true;
+        };
+
+        final sampleSite = AttendanceSiteItemModel.fromJson({
+          "siteId": "site-1",
+          "siteName": "Offline Test Site",
+          "siteCode": "OFF_001",
+          "clusterName": "Bangalore",
+          "zoneName": "South",
+          "siteCity": "Bangalore",
+          "total": 1,
+          "completed": 0,
+          "pending": 1,
+          "complianceRate": 0,
+          "todayVisits": 0,
+          "status": "LIVE",
+          "roleCompliance": {},
+        });
+        final sampleActivity = ActivityVisitModel.fromJson({
+          "id": "act-offline-block",
+          "siteId": "site-1",
+          "role": "EHS",
+          "kind": "GOVERNANCE",
+          "title": "EHS Audit",
+          "assignedToId": "user-1",
+          "scheduledDate": "2026-12-10",
+          "dueDate": "2026-12-10",
+          "status": "OPEN",
+          "clientType": "A+",
+          "code": "ACT-OFF",
+          "assignedToName": "John Doe",
+          "siteName": "Offline Test Site",
+          "siteCity": "Bangalore",
+          "siteClientType": "A+",
+          "clusterName": "Bangalore",
+          "functionLabel": "EHS",
+          "roleLabel": "EHS",
+          "frequencyLabel": "Quarterly",
+          "priority": "High",
+          "statusLabel": "Assigned",
+          "geo": {},
+        });
+
+        final mockDs = _RecordingAttendanceMockDataSource(
+          callOrder: callOrder,
+          siteData: AttendanceBySiteModel(
+            pending: 1,
+            completed: 0,
+            items: [sampleSite],
+          ),
+          activitiesData: SiteActivitiesResponseModel(
+            items: [sampleActivity],
+            total: 1,
+            pending: 1,
+            completed: 0,
+            limit: 10,
+            offset: 0,
+          ),
+        );
+
+        final bloc = AttendanceBloc(dataSource: mockDs);
+        bloc.add(const LoadAttendance());
+        await expectLater(
+          bloc.stream,
+          emitsThrough(predicate<AttendanceState>((s) => s is AttendanceLoaded)),
+        );
+        bloc.add(SelectAttendanceSite(sampleSite));
+        await expectLater(
+          bloc.stream,
+          emitsThrough(predicate<AttendanceState>(
+              (s) => s is AttendanceLoaded && s.activitiesData != null)),
+        );
+
+        // Check in
+        LocationService.mockLocationProvider = () async => LocationResult(
+              latitude: 12.9710,
+              longitude: 77.5940,
+              accuracy: 5.0,
+              capturedAt: '2026-12-10T09:00:00Z',
+            );
+        bloc.add(
+          const MarkActivityAttendance(
+            activityId: 'act-offline-block',
+            type: 'checkin',
+            latitude: 12.9710,
+            longitude: 77.5940,
+            accuracy: 5.0,
+            capturedAt: '2026-12-10T09:00:00Z',
+          ),
+        );
+        await expectLater(
+          bloc.stream,
+          emitsThrough(predicate<AttendanceState>((s) =>
+              s is AttendanceLoaded &&
+              s.attendanceActionMessage == 'Checked in successfully')),
+        );
+
+        // Buffer 2 offline moves
+        LocationService.mockLocationProvider = () async => LocationResult(
+              latitude: 12.9730,
+              longitude: 77.5940,
+              accuracy: 5.0,
+              capturedAt: '2026-12-10T09:01:00Z',
+            );
+        await LocationTrackingService.instance.checkAndSendPing();
+
+        LocationService.mockLocationProvider = () async => LocationResult(
+              latitude: 12.9750,
+              longitude: 77.5940,
+              accuracy: 5.0,
+              capturedAt: '2026-12-10T09:02:00Z',
+            );
+        await LocationTrackingService.instance.checkAndSendPing();
+
+        final repo = TrackingRepository(testDb);
+        expect((await repo.getPendingLocations()).length, equals(2));
+
+        // 1. Attempt checkout while offline / ping API fails -> MUST block checkout
+        bloc.add(
+          const MarkActivityAttendance(
+            activityId: 'act-offline-block',
+            type: 'checkout',
+            latitude: 12.9750,
+            longitude: 77.5940,
+            accuracy: 5.0,
+            capturedAt: '2026-12-10T09:05:00Z',
+          ),
+        );
+        await expectLater(
+          bloc.stream,
+          emitsThrough(predicate<AttendanceState>(
+              (s) => s is AttendanceLoaded && s.attendanceErrorMessage != null)),
+        );
+
+        // Checkout API must NOT have run, tracking stays active, and offline points remain cached
+        expect(callOrder, equals(['checkin']));
+        expect(LocationTrackingService.instance.isTracking, isTrue);
+        expect((await repo.getPendingLocations()).length, equals(2));
+
+        // 2. Network becomes available -> retry checkout -> sends offline points first, then checks out
+        allowPingSuccess = true;
+        bloc.add(
+          const MarkActivityAttendance(
+            activityId: 'act-offline-block',
+            type: 'checkout',
+            latitude: 12.9750,
+            longitude: 77.5940,
+            accuracy: 5.0,
+            capturedAt: '2026-12-10T09:06:00Z',
+          ),
+        );
+        await expectLater(
+          bloc.stream,
+          emitsThrough(predicate<AttendanceState>((s) =>
+              s is AttendanceLoaded &&
+              s.attendanceActionMessage == 'Checked out successfully')),
+        );
+
+        expect(callOrder, equals(['checkin', 'batch:2', 'checkout']));
+        expect(await repo.getPendingLocations(), isEmpty);
+        expect(LocationTrackingService.instance.isTracking, isFalse);
+        await bloc.close();
+      },
+    );
+
+    test(
+      'ensureAllPendingPingsSyncedForCheckout drains >30 cached points across multiple batches without data loss',
+      () async {
+        LocationTrackingService.testPingInterval = const Duration(minutes: 5);
+        final sentSizes = <int>[];
+        var failSecondBatch = true;
+
+        LocationTrackingService.mockBatchPingSender = (payload) async {
+          final items = payload['items'] as List;
+          if (sentSizes.isNotEmpty && failSecondBatch) {
+            return false;
+          }
+          sentSizes.add(items.length);
+          return true;
+        };
+
+        await LocationTrackingService.instance.startTracking(
+          activityId: 'act-multi-batch',
+          siteName: 'Multi Batch Site',
+        );
+
+        final repo = TrackingRepository(testDb);
+        final baseTime = DateTime.now().subtract(const Duration(minutes: 40));
+        for (var i = 0; i < 35; i++) {
+          await repo.insertLocationRecord(
+            LocationRecord(
+              id: 'offline-pt-$i',
+              employeeId: 'current_user',
+              sessionId: 'act-multi-batch',
+              latitude: 12.9700 + (i * 0.0005),
+              longitude: 80.2200,
+              accuracy: 10.0,
+              battery: 85,
+              platform: 'app',
+              movementStatus: MovementStatus.moving,
+              recordedAt: baseTime.add(Duration(minutes: i)),
+              syncStatus: 'pending',
+              gpsEnabled: true,
+              locationPermission: 'granted',
+            ),
+          );
+        }
+
+        // First attempt: batch 1 (30) succeeds, batch 2 (5) fails -> throws & keeps remaining 5 safely
+        await expectLater(
+          () => LocationTrackingService.instance
+              .ensureAllPendingPingsSyncedForCheckout(),
+          throwsException,
+        );
+        expect(sentSizes, equals([30]));
+        expect((await repo.getPendingLocations(limit: 100)).length, equals(5));
+
+        // Second attempt once network recovers: remaining 5 succeed and queue is completely clear
+        failSecondBatch = false;
+        await LocationTrackingService.instance
+            .ensureAllPendingPingsSyncedForCheckout();
+        expect(sentSizes, equals([30, 5]));
+        expect(await repo.getPendingLocations(limit: 100), isEmpty);
+      },
+    );
+
+    test(
+      'Prunes old-session / pre-checkIn points and enforces >=30s or >=20m spacing per batch item',
+      () async {
+        LocationTrackingService.testPingInterval = const Duration(minutes: 5);
+        LocationTrackingService.testBatchPointGap = const Duration(seconds: 30);
+
+        final repo = TrackingRepository(testDb);
+        // Simulate leftover stale Dec 7 point from an older closed session
+        await repo.insertLocationRecord(
+          LocationRecord(
+            id: 'old-dec7-pt',
+            employeeId: 'current_user',
+            sessionId: 'old-session-dec7',
+            latitude: 12.9848,
+            longitude: 80.2600,
+            accuracy: 5.0,
+            battery: 100,
+            platform: 'app',
+            movementStatus: MovementStatus.moving,
+            recordedAt: DateTime.utc(2026, 12, 7, 9, 36, 20),
+            syncStatus: 'pending',
+            gpsEnabled: true,
+            locationPermission: 'granted',
+          ),
+        );
+
+        final checkInTime = DateTime.utc(2026, 12, 10, 5, 49, 0);
+        await LocationTrackingService.instance.startTracking(
+          activityId: 'act-contract-test',
+          siteName: 'Contract Site',
+          checkInAt: checkInTime,
+        );
+
+        // Old Dec 7 point must already be pruned so it is never sent again
+        expect(await repo.getPendingLocations(), isEmpty);
+
+        // Insert 1 beforeCheckIn point + 1 <30s too-soon point + 3 points (one 8s dup, one 35s later)
+        await repo.insertLocationRecord(
+          LocationRecord(
+            id: 'before-checkin-pt',
+            employeeId: 'current_user',
+            sessionId: 'act-contract-test',
+            latitude: 12.9899,
+            longitude: 80.2563,
+            accuracy: 10.0,
+            battery: 75,
+            platform: 'app',
+            movementStatus: MovementStatus.moving,
+            recordedAt: checkInTime.subtract(const Duration(seconds: 10)),
+            syncStatus: 'pending',
+            gpsEnabled: true,
+            locationPermission: 'granted',
+          ),
+        );
+        await repo.insertLocationRecord(
+          LocationRecord(
+            id: 'too-soon-after-checkin-pt',
+            employeeId: 'current_user',
+            sessionId: 'act-contract-test',
+            latitude: 12.98991,
+            longitude: 80.256393,
+            accuracy: 10.0,
+            battery: 73,
+            platform: 'app',
+            movementStatus: MovementStatus.moving,
+            recordedAt: checkInTime.add(const Duration(seconds: 15)), // < 30s after checkIn
+            syncStatus: 'pending',
+            gpsEnabled: true,
+            locationPermission: 'granted',
+          ),
+        );
+        await repo.insertLocationRecord(
+          LocationRecord(
+            id: 'pt-1',
+            employeeId: 'current_user',
+            sessionId: 'act-contract-test',
+            latitude: 12.98991,
+            longitude: 80.256393,
+            accuracy: 0.0, // invalid accuracy must clamp to 1.0
+            battery: 72,
+            platform: 'app',
+            movementStatus: MovementStatus.moving,
+            recordedAt: DateTime.utc(2026, 12, 10, 5, 49, 31),
+            syncStatus: 'pending',
+            gpsEnabled: true,
+            locationPermission: 'granted',
+          ),
+        );
+        await repo.insertLocationRecord(
+          LocationRecord(
+            id: 'pt-dup-8s',
+            employeeId: 'current_user',
+            sessionId: 'act-contract-test',
+            latitude: 12.98991,
+            longitude: 80.256393,
+            accuracy: 10.0,
+            battery: 72,
+            platform: 'app',
+            movementStatus: MovementStatus.moving,
+            recordedAt: DateTime.utc(2026, 12, 10, 5, 49, 39), // 8s later, 0m moved
+            syncStatus: 'pending',
+            gpsEnabled: true,
+            locationPermission: 'granted',
+          ),
+        );
+        await repo.insertLocationRecord(
+          LocationRecord(
+            id: 'pt-2',
+            employeeId: 'current_user',
+            sessionId: 'act-contract-test',
+            latitude: 12.99050,
+            longitude: 80.25650,
+            accuracy: 12.0,
+            battery: 71,
+            platform: 'app',
+            movementStatus: MovementStatus.moving,
+            recordedAt: DateTime.utc(2026, 12, 10, 5, 50, 5), // 34s later
+            syncStatus: 'pending',
+            gpsEnabled: true,
+            locationPermission: 'granted',
+          ),
+        );
+
+        Map<String, dynamic>? capturedPayload;
+        LocationTrackingService.mockBatchPingSender = (payload) async {
+          capturedPayload = payload;
+          return true;
+        };
+
+        final flushed =
+            await LocationTrackingService.instance.flushPendingPings();
+        expect(flushed, isTrue);
+        expect(capturedPayload, isNotNull);
+
+        final items = List<Map<String, dynamic>>.from(
+          capturedPayload!['items'] as List,
+        );
+        // Only pt-1 and pt-2 should be sent (beforeCheckIn + <30s after checkIn + 8s duplicate skipped)
+        expect(items.length, equals(2));
+        expect(
+          items[0]['geo']['capturedAt'],
+          equals('2026-12-10T05:49:31.000Z'),
+        );
+        expect(items[0]['geo']['accuracy'], equals(1.0));
+        expect(
+          items[1]['geo']['capturedAt'],
+          equals('2026-12-10T05:50:05.000Z'),
+        );
         expect(await repo.getPendingLocations(), isEmpty);
       },
     );

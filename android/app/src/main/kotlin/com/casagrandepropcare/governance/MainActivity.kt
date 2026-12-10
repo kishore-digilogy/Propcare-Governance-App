@@ -11,14 +11,19 @@ class MainActivity : FlutterActivity() {
         bridge = TrackingBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
     }
 
+    override fun onStart() {
+        super.onStart()
+        TrackingService.setAppInForeground(this, true)
+    }
+
     override fun onResume() {
         super.onResume()
         TrackingService.setAppInForeground(this, true)
     }
 
-    override fun onPause() {
-        super.onPause()
+    override fun onStop() {
         TrackingService.setAppInForeground(this, false)
+        super.onStop()
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

@@ -36,6 +36,43 @@ class NativeTrackingPlatform implements TrackingPlatform {
     }
   }
 
+  /// Drains pending background API pings buffered natively while the app was
+  /// backgrounded/offline so Flutter can merge and flush them before checkout.
+  static Future<List<Map<String, dynamic>>> drainBackgroundPings() async {
+    try {
+      final result = await _channel.invokeListMethod<dynamic>('getPendingBackgroundPings');
+      if (result == null) return [];
+      return result
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Removes natively buffered background pings after Flutter durably saved/synced them.
+  static Future<void> ackBackgroundPings(List<String> ids) async {
+    if (ids.isEmpty) return;
+    try {
+      await _channel.invokeMethod<bool>('ackPendingBackgroundPings', {'ids': ids});
+    } catch (_) {}
+  }
+
+  /// Clears stale or already-acknowledged native background pings (optionally
+  /// only those captured at or before [cutoffMs] or belonging to another session).
+  static Future<void> clearPendingBackgroundPings({
+    int? cutoffMs,
+    String? activeSessionId,
+  }) async {
+    try {
+      await _channel.invokeMethod<bool>('clearPendingBackgroundPings', {
+        if (cutoffMs != null) 'cutoffMs': cutoffMs,
+        if (activeSessionId != null) 'sessionId': activeSessionId,
+      });
+    } catch (_) {}
+  }
+
   /// Updates native configuration (e.g. activity ID, auth tokens, base URL, lastPingAt)
   /// so that the native foreground service can send location pings directly in background.
   static Future<bool> syncNativeConfig({

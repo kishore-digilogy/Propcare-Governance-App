@@ -70,6 +70,31 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
   void initState() {
     super.initState();
     _activePageIndex = widget.initialPageIndex;
+    HiveStorage.roleNotifier.addListener(_onRoleChanged);
+  }
+
+  @override
+  void dispose() {
+    HiveStorage.roleNotifier.removeListener(_onRoleChanged);
+    super.dispose();
+  }
+
+  void _onRoleChanged() {
+    if (!mounted) return;
+    final isLd = HiveStorage.isLdRole && !HiveStorage.isSuperAdminOrCoo;
+    setState(() {
+      if (!isLd && _menuState == NavMenuState.training) {
+        _menuState = NavMenuState.main;
+      }
+      if (!isLd &&
+          (_activePageIndex == 11 ||
+              _activePageIndex == 16 ||
+              _activePageIndex == 17 ||
+              _activePageIndex == 27 ||
+              _activePageIndex == 28)) {
+        _activePageIndex = 0;
+      }
+    });
   }
 
   // Pages index mapping:

@@ -40,6 +40,14 @@ class TrackingMapMarkers {
         ),
       );
 
+  /// Small directional arrow badge pointing North (rotate via Marker.rotation).
+  static Future<BitmapDescriptor> directionArrow({
+    Color color = const Color(0xFFEA580C),
+  }) {
+    final key = 'dir_arrow_v1_${color.toARGB32()}';
+    return _cached(key, () => _paintDirectionArrow(color: color));
+  }
+
   static Future<BitmapDescriptor> liveTravel({
     required String name,
     String status = 'ON DUTY',
@@ -178,6 +186,55 @@ class TrackingMapMarkers {
           (h * dpr).round(),
         );
     return _toDescriptor(image, width: w, height: h, pixelRatio: dpr);
+  }
+
+  static Future<BitmapDescriptor> _paintDirectionArrow({
+    required Color color,
+  }) async {
+    const size = 20.0;
+    const dpr = 3.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.scale(dpr);
+
+    const cx = size / 2;
+    const cy = size / 2;
+    const radius = 8.0;
+
+    canvas.drawCircle(
+      const Offset(cx, cy + 0.7),
+      radius,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.22)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
+    );
+    canvas.drawCircle(
+      const Offset(cx, cy),
+      radius,
+      Paint()..color = Colors.white,
+    );
+    canvas.drawCircle(
+      const Offset(cx, cy),
+      radius - 0.8,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+
+    final dart = Path()
+      ..moveTo(cx, cy - 4.4)
+      ..lineTo(cx + 4.0, cy + 3.4)
+      ..lineTo(cx, cy + 1.4)
+      ..lineTo(cx - 4.0, cy + 3.4)
+      ..close();
+    canvas.drawPath(dart, Paint()..color = color);
+
+    final image = await recorder.endRecording().toImage(
+          (size * dpr).round(),
+          (size * dpr).round(),
+        );
+    return _toDescriptor(image, width: size, height: size, pixelRatio: dpr);
   }
 
   static Future<BitmapDescriptor> _paintLivePin({

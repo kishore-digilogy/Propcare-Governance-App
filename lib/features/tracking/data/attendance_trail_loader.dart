@@ -103,6 +103,9 @@ class AttendanceTrailLoader {
       if (payload['session'] is Map) {
         final session = Map<String, dynamic>.from(payload['session'] as Map);
         session['trailItems'] = payload['trailItems'];
+        if (payload['timeline'] != null && session['timeline'] == null) {
+          session['timeline'] = payload['timeline'];
+        }
         return session;
       }
       return payload;
@@ -126,7 +129,12 @@ class AttendanceTrailLoader {
       if (match != null) {
         final nested = match['items'] ?? match['trailItems'];
         if (nested is List) {
-          return <String, dynamic>{...match, 'trailItems': nested};
+          return <String, dynamic>{
+            ...match,
+            'trailItems': nested,
+            if (match['timeline'] == null && payload['timeline'] != null)
+              'timeline': payload['timeline'],
+          };
         }
         return match;
       }

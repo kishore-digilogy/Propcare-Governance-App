@@ -29,19 +29,25 @@ class LocationTrackingStatus {
   final DateTime? lastPingTime;
   final int pingsSent;
   final double? distanceFromLastPing;
+  final int? lastPingStatusCode;
+  final bool? lastPingSucceeded;
+  final String? lastPingResponse;
   final String message;
 
   const LocationTrackingStatus({
     this.isTracking = false,
     this.activityId,
     this.siteId,
-    this.sessionId,
     this.siteName,
+    this.sessionId,
     this.isOnHold = false,
     this.lastPingLocation,
     this.lastPingTime,
     this.pingsSent = 0,
     this.distanceFromLastPing,
+    this.lastPingStatusCode,
+    this.lastPingSucceeded,
+    this.lastPingResponse,
     this.message = 'Tracking idle',
   });
 
@@ -56,6 +62,9 @@ class LocationTrackingStatus {
     DateTime? lastPingTime,
     int? pingsSent,
     double? distanceFromLastPing,
+    int? lastPingStatusCode,
+    bool? lastPingSucceeded,
+    String? lastPingResponse,
     String? message,
   }) {
     return LocationTrackingStatus(
@@ -69,9 +78,34 @@ class LocationTrackingStatus {
       lastPingTime: lastPingTime ?? this.lastPingTime,
       pingsSent: pingsSent ?? this.pingsSent,
       distanceFromLastPing: distanceFromLastPing ?? this.distanceFromLastPing,
+      lastPingStatusCode: lastPingStatusCode ?? this.lastPingStatusCode,
+      lastPingSucceeded: lastPingSucceeded ?? this.lastPingSucceeded,
+      lastPingResponse: lastPingResponse ?? this.lastPingResponse,
       message: message ?? this.message,
     );
   }
+}
+
+class _BatchPingOutcome {
+  final bool succeeded;
+  final bool sessionClosed;
+  final bool validationRejected;
+  final bool rateLimited;
+  final bool batchStartsTooSoon;
+  final int? count;
+  final DateTime? lastPingAtUtc;
+  final int? serverTotalPingCount;
+
+  const _BatchPingOutcome({
+    required this.succeeded,
+    this.sessionClosed = false,
+    this.validationRejected = false,
+    this.rateLimited = false,
+    this.batchStartsTooSoon = false,
+    this.count,
+    this.lastPingAtUtc,
+    this.serverTotalPingCount,
+  });
 }
 
 /// Service that manages continuous GPS location pings while checked in.
@@ -93,7 +127,12 @@ class LocationTrackingService with WidgetsBindingObserver {
   LocationTrackingStatus _status = const LocationTrackingStatus();
   LocationResult? _lastSampleLocation;
   DateTime? _lastSampleTime;
+  DateTime? _sessionCheckInAt;
+  DateTime? _lastServerPingAt;
   Map<String, dynamic>? _cachedDeviceInfo;
+  bool _hasPendingNetworkRetry = false;
+  bool _isCheckingPing = false;
+  bool _isAppInForeground = true;
 
   final StreamController<LocationTrackingStatus> _statusController =
       StreamController<LocationTrackingStatus>.broadcast();
@@ -179,25 +218,47 @@ class LocationTrackingService with WidgetsBindingObserver {
     if (maxBatchItems != null && maxBatchItems > 0) {
       _maxBatchItems = maxBatchItems;
     }
-    if (_status.isTracking) {
+    if (_status.isTracking && _isAppInForeground) {
       _startTimer();
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final inForeground = state == AppLifecycleState.resumed;
-    NativeTrackingPlatform.setAppForeground(inForeground);
-    if (_status.lastPingTime != null) {
+    if (state == AppLifecycleState.resumed) {
+      _isAppInForeground = true;
+      NativeTrackingPlatform.setAppForeground(true);
       NativeTrackingPlatform.syncNativeConfig(
-        lastPingAtMs: _status.lastPingTime!.millisecondsSinceEpoch,
-        isAppInForeground: inForeground,
+        lastPingAtMs: _status.lastPingTime?.millisecondsSinceEpoch,
+        isAppInForeground: true,
+      );
+      unawaited(_reconcileActiveOnResume());
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      // Hand off cleanly to native Android/iOS background service — stop Flutter
+      // timer & stream so Flutter and native never hit POST /attendance/pings together.
+      _isAppInForeground = false;
+      _pingTimer?.cancel();
+      _pingTimer = null;
+      _stopMovementStream();
+      NativeTrackingPlatform.setAppForeground(false);
+      NativeTrackingPlatform.syncNativeConfig(
+        lastPingAtMs: _status.lastPingTime?.millisecondsSinceEpoch,
+        isAppInForeground: false,
       );
     }
-    if (inForeground) {
-      // Reconcile open session + restart timer if still active.
-      unawaited(_reconcileActiveOnResume());
-    }
+  }
+
+  String _computeSessionKey({
+    String? activityId,
+    String? sessionId,
+    String? siteId,
+  }) {
+    if (activityId != null && activityId.isNotEmpty) return activityId;
+    if (sessionId != null && sessionId.isNotEmpty) return sessionId;
+    if (siteId != null && siteId.isNotEmpty) return siteId;
+    return 'duty_tracking';
   }
 
   Future<void> _reconcileActiveOnResume() async {
@@ -210,23 +271,53 @@ class LocationTrackingService with WidgetsBindingObserver {
       );
       if (!active.active) {
         await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
+        await _openTrackingRepo()?.clearAllPendingLocations(
+          status: 'skipped_closed',
+        );
+        await NativeTrackingPlatform.clearPendingBackgroundPings();
         if (_status.isTracking) {
           await stopTracking();
         }
         return;
       }
       await HiveStorage.put(StorageKeys.isDutyCheckedIn, true);
+      final checkInDt =
+          DateTime.tryParse(active.checkInAt ?? '')?.toUtc();
+      if (checkInDt != null) {
+        _sessionCheckInAt = checkInDt;
+      }
+      final activeLastPingStr =
+          active.session?['tracking']?['lastPingAt']?.toString() ??
+          active.raw['lastPingAt']?.toString() ??
+          active.checkInAt;
+      final activeLastPingDt = DateTime.tryParse(activeLastPingStr ?? '')?.toUtc();
+      if (activeLastPingDt != null &&
+          (_lastServerPingAt == null ||
+              activeLastPingDt.isAfter(_lastServerPingAt!))) {
+        _lastServerPingAt = activeLastPingDt;
+      }
       if (!_status.isTracking) {
         await startTracking(
           activityId: active.activityId,
           siteId: active.siteId,
           sessionId: active.sessionId,
           siteName: active.siteName ?? 'Field Duty',
+          checkInAt: checkInDt,
           recommendedPingSeconds: active.recommendedPingSeconds,
           minPingIntervalSeconds: active.minPingIntervalSeconds,
         );
       } else {
+        final activeKey = _computeSessionKey(
+          activityId: active.activityId ?? _status.activityId,
+          sessionId: active.sessionId ?? _status.sessionId,
+          siteId: active.siteId ?? _status.siteId,
+        );
+        await _openTrackingRepo()?.pruneStalePendingLocations(
+          activeSessionId: activeKey,
+          minRecordedAt: _sessionCheckInAt,
+        );
         _startTimer();
+        _startMovementStream();
         unawaited(checkAndSendPing());
       }
     } catch (e) {
@@ -263,11 +354,42 @@ class LocationTrackingService with WidgetsBindingObserver {
         await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
         await HiveStorage.delete(StorageKeys.activeTrackingSiteId);
         await HiveStorage.delete(StorageKeys.activeTrackingSessionId);
+        await _openTrackingRepo()?.clearAllPendingLocations(
+          status: 'skipped_closed',
+        );
+        await NativeTrackingPlatform.clearPendingBackgroundPings();
         if (_status.isTracking) {
           await stopTracking();
         }
         return;
       }
+
+      if (active.checkInAt != null && active.checkInAt!.isNotEmpty) {
+        _sessionCheckInAt = DateTime.tryParse(active.checkInAt!)?.toUtc();
+      }
+      final initLastPingStr =
+          active.session?['tracking']?['lastPingAt']?.toString() ??
+          active.raw['lastPingAt']?.toString() ??
+          active.checkInAt;
+      final initLastPingDt = DateTime.tryParse(initLastPingStr ?? '')?.toUtc();
+      if (initLastPingDt != null &&
+          (_lastServerPingAt == null ||
+              initLastPingDt.isAfter(_lastServerPingAt!))) {
+        _lastServerPingAt = initLastPingDt;
+      }
+      final activeKey = _computeSessionKey(
+        activityId: active.activityId,
+        sessionId: active.sessionId,
+        siteId: active.siteId,
+      );
+      await _openTrackingRepo()?.pruneStalePendingLocations(
+        activeSessionId: activeKey,
+        minRecordedAt: _sessionCheckInAt,
+      );
+      await NativeTrackingPlatform.clearPendingBackgroundPings(
+        cutoffMs: _sessionCheckInAt?.millisecondsSinceEpoch,
+        activeSessionId: activeKey,
+      );
 
       if (active.sessionId != null && active.sessionId!.isNotEmpty) {
         await HiveStorage.put(
@@ -390,6 +512,7 @@ class LocationTrackingService with WidgetsBindingObserver {
     String? siteId,
     String? sessionId,
     String? siteName,
+    DateTime? checkInAt,
     LocationResult? initialLocation,
     int? recommendedPingSeconds,
     int? minPingIntervalSeconds,
@@ -399,13 +522,41 @@ class LocationTrackingService with WidgetsBindingObserver {
       minSeconds: minPingIntervalSeconds,
     );
 
-    final trackingKey = (activityId != null && activityId.isNotEmpty)
-        ? activityId
-        : (sessionId ?? siteId ?? 'duty_tracking');
+    final trackingKey = _computeSessionKey(
+      activityId: activityId,
+      sessionId: sessionId,
+      siteId: siteId,
+    );
 
+    final isNewSession =
+        !_status.isTracking || _status.activityId != trackingKey;
     // If already tracking another session, stop previous first
     if (_status.isTracking && _status.activityId != trackingKey) {
       await stopTracking();
+    }
+
+    if (checkInAt != null) {
+      _sessionCheckInAt = checkInAt.toUtc();
+      _lastServerPingAt ??= _sessionCheckInAt;
+    } else if (isNewSession) {
+      _lastServerPingAt = null;
+      _sessionCheckInAt = null;
+    }
+
+    // Clear stale pre-check-in / previous-session leftover points so old Dec samples never leak in
+    try {
+      await _openTrackingRepo()?.pruneStalePendingLocations(
+        activeSessionId: trackingKey,
+        minRecordedAt: _sessionCheckInAt,
+      );
+    } catch (_) {}
+    if (isNewSession || _sessionCheckInAt != null) {
+      unawaited(
+        NativeTrackingPlatform.clearPendingBackgroundPings(
+          cutoffMs: _sessionCheckInAt?.millisecondsSinceEpoch,
+          activeSessionId: trackingKey,
+        ),
+      );
     }
 
     _status = LocationTrackingStatus(
@@ -422,7 +573,9 @@ class LocationTrackingService with WidgetsBindingObserver {
           'Tracking started. Flushing every ${pingInterval.inSeconds}s.',
     );
     _lastSampleLocation = initialLocation;
-    _lastSampleTime = initialLocation != null ? DateTime.now() : null;
+    _lastSampleTime = _lastServerPingAt?.toLocal() ??
+        _sessionCheckInAt?.toLocal() ??
+        (initialLocation != null ? DateTime.now() : null);
     _statusController.add(_status);
 
     // Persist in local storage
@@ -476,9 +629,12 @@ class LocationTrackingService with WidgetsBindingObserver {
     _stopMovementStream();
     _lastSampleLocation = null;
     _lastSampleTime = null;
+    _sessionCheckInAt = null;
+    _lastServerPingAt = null;
 
     final actId = _status.activityId;
     _syncNativeTracking(activityId: '', siteId: '');
+    unawaited(NativeTrackingPlatform.clearPendingBackgroundPings());
     _status = const LocationTrackingStatus(
       isTracking: false,
       message: 'Tracking stopped',
@@ -512,13 +668,14 @@ class LocationTrackingService with WidgetsBindingObserver {
         csrfToken: HiveStorage.getString(StorageKeys.csrfToken),
         authToken: HiveStorage.getString(StorageKeys.authToken),
         origin: AppConfig.appOrigin,
+        isAppInForeground: _isAppInForeground,
       );
     } catch (_) {}
   }
 
   void _startTimer() {
     _pingTimer?.cancel();
-    if (disableTimerForTesting) return;
+    if (disableTimerForTesting || !_isAppInForeground) return;
     _pingTimer = Timer.periodic(
       defaultSampleInterval,
       (_) => checkAndSendPing(),
@@ -530,7 +687,7 @@ class LocationTrackingService with WidgetsBindingObserver {
   /// On each movement event we immediately attempt a ping (rate-limit guard
   /// inside [checkAndSendPing] prevents server 429s).
   void _startMovementStream() {
-    if (disableTimerForTesting) return;
+    if (disableTimerForTesting || !_isAppInForeground) return;
     _movementSub?.cancel();
     try {
       _movementSub =
@@ -600,13 +757,20 @@ class LocationTrackingService with WidgetsBindingObserver {
     double? fallbackLng,
   }) {
     final capturedIso = record.recordedAt.toUtc().toIso8601String();
-    final hasRecordCoords = record.latitude != 0.0 || record.longitude != 0.0;
+    final hasRecordCoords =
+        record.latitude.isFinite &&
+        record.longitude.isFinite &&
+        (record.latitude != 0.0 || record.longitude != 0.0);
     final lat = hasRecordCoords ? record.latitude : fallbackLat;
     final lng = hasRecordCoords ? record.longitude : fallbackLng;
     final hasValidCoords =
-        lat != null && lng != null && (lat != 0.0 || lng != 0.0);
+        lat != null &&
+        lng != null &&
+        lat.isFinite &&
+        lng.isFinite &&
+        (lat != 0.0 || lng != 0.0);
 
-    if (!record.gpsEnabled) {
+    if (!record.gpsEnabled || !hasValidCoords) {
       return {
         'gpsEnabled': false,
         'geo': {
@@ -614,22 +778,104 @@ class LocationTrackingService with WidgetsBindingObserver {
           if (hasValidCoords) 'longitude': lng,
           'capturedAt': capturedIso,
           if (record.battery > 0) 'batteryPercent': record.battery,
-          'locationPermission': record.locationPermission,
+          'locationPermission':
+              record.gpsEnabled ? 'gps_off' : record.locationPermission,
         },
       };
     }
+
+    final safeAccuracy =
+        record.accuracy.isFinite && record.accuracy > 0 ? record.accuracy : 1.0;
     return {
       'gpsEnabled': true,
       'geo': {
-        'latitude': record.latitude,
-        'longitude': record.longitude,
-        'accuracy': record.accuracy,
+        'latitude': lat,
+        'longitude': lng,
+        'accuracy': safeAccuracy,
         'capturedAt': capturedIso,
         if (record.battery > 0) 'batteryPercent': record.battery,
         'mockLocation': record.mockLocation,
         'locationPermission': record.locationPermission,
       },
     };
+  }
+
+  /// Enforces backend Pings rules before uploading:
+  /// 1. Skip items from older sessions or <= server `lastPingAt` / before checkIn.
+  /// 2. Enforce >= 30s (`batchPointGap`) or >= 20m movement (or GPS state flip) between items.
+  /// 3. Cap each request to `_maxBatchItems` (30).
+  ({
+    List<LocationRecord> toSend,
+    List<LocationRecord> toSkipStale,
+    List<LocationRecord> toSkipTooClose,
+  }) _selectBatchRecords(
+    List<LocationRecord> pendingRecords, {
+    required String activeSessionKey,
+  }) {
+    final toSend = <LocationRecord>[];
+    final toSkipStale = <LocationRecord>[];
+    final toSkipTooClose = <LocationRecord>[];
+    LocationRecord? lastAccepted;
+
+    for (final rec in pendingRecords) {
+      if (toSend.length >= _maxBatchItems) break;
+
+      final recUtc = rec.recordedAt.toUtc();
+      final wrongSession =
+          rec.sessionId.isNotEmpty && rec.sessionId != activeSessionKey;
+      final beforeCheckIn =
+          _sessionCheckInAt != null && recUtc.isBefore(_sessionCheckInAt!);
+      final serverAnchorUtc = _lastServerPingAt ?? _sessionCheckInAt;
+      final alreadyAckedByServer =
+          serverAnchorUtc != null && !recUtc.isAfter(serverAnchorUtc);
+
+      if (wrongSession || beforeCheckIn || alreadyAckedByServer) {
+        toSkipStale.add(rec);
+        continue;
+      }
+
+      // Server requires batch to start >= ~30s by capturedAt after server lastPingAt.
+      if (lastAccepted == null &&
+          serverAnchorUtc != null &&
+          batchPointGap > Duration.zero &&
+          recUtc.difference(serverAnchorUtc) < batchPointGap) {
+        toSkipTooClose.add(rec);
+        continue;
+      }
+
+      if (lastAccepted != null && batchPointGap > Duration.zero) {
+        final timeDiff = rec.recordedAt.difference(lastAccepted.recordedAt);
+        final gpsChanged = rec.gpsEnabled != lastAccepted.gpsEnabled;
+        var movedMeters = 0.0;
+        if (rec.gpsEnabled &&
+            lastAccepted.gpsEnabled &&
+            (rec.latitude != 0.0 || rec.longitude != 0.0) &&
+            (lastAccepted.latitude != 0.0 || lastAccepted.longitude != 0.0)) {
+          movedMeters = LocationService.calculateDistance(
+            lastAccepted.latitude,
+            lastAccepted.longitude,
+            rec.latitude,
+            rec.longitude,
+          );
+        }
+
+        if (!gpsChanged &&
+            timeDiff < batchPointGap &&
+            movedMeters < holdDistanceThresholdMeters) {
+          toSkipTooClose.add(rec);
+          continue;
+        }
+      }
+
+      toSend.add(rec);
+      lastAccepted = rec;
+    }
+
+    return (
+      toSend: toSend,
+      toSkipStale: toSkipStale,
+      toSkipTooClose: toSkipTooClose,
+    );
   }
 
   LocationResult? _resolveLastKnownLocation() {
@@ -666,6 +912,7 @@ class LocationTrackingService with WidgetsBindingObserver {
     TrackingRepository? trackingRepo,
     List<LocationRecord> pendingRecords, {
     String? siteId,
+    bool isCheckoutFlush = false,
   }) async {
     if (pendingRecords.isEmpty) return false;
 
@@ -673,15 +920,38 @@ class LocationTrackingService with WidgetsBindingObserver {
         _status.siteId ??
         HiveStorage.getString(StorageKeys.activeTrackingSiteId);
     final trackingKey = _status.activityId ??
-        HiveStorage.getString(StorageKeys.activeTrackingActivityId) ??
-        effectiveSiteId ??
-        'duty';
+        _computeSessionKey(
+          activityId: HiveStorage.getString(StorageKeys.activeTrackingActivityId),
+          sessionId: _status.sessionId ??
+              HiveStorage.getString(StorageKeys.activeTrackingSessionId),
+          siteId: effectiveSiteId,
+        );
+
+    final selection = _selectBatchRecords(
+      pendingRecords,
+      activeSessionKey: trackingKey,
+    );
+
+    if (trackingRepo != null) {
+      for (final stale in selection.toSkipStale) {
+        await trackingRepo.markLocationSynced(stale.id, status: 'skipped_stale');
+      }
+      for (final closeRec in selection.toSkipTooClose) {
+        await trackingRepo.markLocationSynced(
+          closeRec.id,
+          status: 'skipped_close',
+        );
+      }
+    }
+
+    final recordsToSend = selection.toSend;
+    if (recordsToSend.isEmpty) return false;
 
     final prevLoc = _resolveLastKnownLocation();
     var fallbackLat = prevLoc?.latitude;
     var fallbackLng = prevLoc?.longitude;
     final items = <Map<String, dynamic>>[];
-    for (final record in pendingRecords) {
+    for (final record in recordsToSend) {
       if (record.latitude != 0.0 || record.longitude != 0.0) {
         fallbackLat = record.latitude;
         fallbackLng = record.longitude;
@@ -701,13 +971,13 @@ class LocationTrackingService with WidgetsBindingObserver {
       'items': items,
     };
 
-    var sent = false;
-    int? serverTotalPingCount;
+    late final _BatchPingOutcome outcome;
 
     if (mockBatchPingSender != null) {
-      sent = await mockBatchPingSender!(payload);
+      final ok = await mockBatchPingSender!(payload);
+      outcome = _BatchPingOutcome(succeeded: ok);
     } else if (mockPingSender != null) {
-      final lastRec = pendingRecords.last;
+      final lastRec = recordsToSend.last;
       final loc = LocationResult(
         latitude: lastRec.latitude,
         longitude: lastRec.longitude,
@@ -716,38 +986,331 @@ class LocationTrackingService with WidgetsBindingObserver {
         batteryPercent: lastRec.battery > 0 ? lastRec.battery : null,
         isMock: lastRec.mockLocation,
       );
-      sent = await mockPingSender!(trackingKey, loc);
+      final ok = await mockPingSender!(trackingKey, loc);
+      outcome = _BatchPingOutcome(succeeded: ok);
     } else {
-      sent = await _postBatchPayload(
+      outcome = await _postBatchPayload(
         payload,
         trackingKey: trackingKey,
-        onServerTracking: (tracking) {
-          final cnt = tracking['pingCount'];
-          if (cnt is num) serverTotalPingCount = cnt.toInt();
-        },
       );
     }
 
-    if (sent) {
+    if (outcome.sessionClosed) {
+      _hasPendingNetworkRetry = false;
+      await trackingRepo?.clearAllPendingLocations(status: 'skipped_closed');
+      await NativeTrackingPlatform.clearPendingBackgroundPings();
+      unawaited(stopTracking());
+      return true;
+    }
+
+    if (outcome.succeeded) {
+      _hasPendingNetworkRetry = false;
+      final cutoffUtc =
+          outcome.lastPingAtUtc ?? recordsToSend.last.recordedAt.toUtc();
+      _lastServerPingAt = cutoffUtc;
+
       if (trackingRepo != null) {
-        for (final record in pendingRecords) {
+        for (final record in recordsToSend) {
           await trackingRepo.markLocationSynced(record.id);
         }
+        await trackingRepo.markLocationsBeforeCutoff(
+          cutoffUtc,
+          sessionId: trackingKey,
+          status: 'synced',
+        );
       }
-      _recordSuccessfulBatch(
-        pendingRecords,
-        serverTotalPingCount: serverTotalPingCount,
+
+      unawaited(
+        NativeTrackingPlatform.clearPendingBackgroundPings(
+          cutoffMs: cutoffUtc.millisecondsSinceEpoch,
+          activeSessionId: trackingKey,
+        ),
+      );
+
+      if (outcome.count == 0) {
+        // Backend rule: count == 0 means all points were skipped (stale).
+        // Buffer up to lastPingAt is cleared, and no 180s backoff is applied.
+        _updateStatus(
+          _status.copyWith(
+            isOnHold: false,
+            lastPingTime: null,
+            message: 'Stale points cleared up to server lastPingAt',
+          ),
+        );
+        NativeTrackingPlatform.syncNativeConfig(
+          lastPingAtMs: 0,
+          isAppInForeground: true,
+        );
+      } else {
+        _recordSuccessfulBatch(
+          recordsToSend,
+          serverTotalPingCount: outcome.serverTotalPingCount,
+        );
+      }
+      return true;
+    }
+
+    if (outcome.validationRejected) {
+      // Backend rule (422): never keep resending the same rejected/stale batch endlessly.
+      _hasPendingNetworkRetry = false;
+      if (trackingRepo != null) {
+        for (final record in recordsToSend) {
+          await trackingRepo.markLocationSynced(
+            record.id,
+            status: 'rejected_422',
+          );
+        }
+        if (outcome.lastPingAtUtc != null) {
+          await trackingRepo.markLocationsBeforeCutoff(
+            outcome.lastPingAtUtc!,
+            sessionId: trackingKey,
+            status: 'skipped_stale',
+          );
+        }
+      }
+      if (outcome.lastPingAtUtc != null) {
+        _lastServerPingAt = outcome.lastPingAtUtc;
+        unawaited(
+          NativeTrackingPlatform.clearPendingBackgroundPings(
+            cutoffMs: outcome.lastPingAtUtc!.millisecondsSinceEpoch,
+            activeSessionId: trackingKey,
+          ),
+        );
+      }
+      return false;
+    }
+
+    if (outcome.batchStartsTooSoon) {
+      // Server rejected leading item(s) for starting < 30s after lastPingAt.
+      // Skip the conflicting head item so remaining spaced items can upload cleanly.
+      final headUtc = recordsToSend.first.recordedAt.toUtc();
+      final newAnchor = outcome.lastPingAtUtc ?? headUtc;
+      _lastServerPingAt = newAnchor;
+      if (trackingRepo != null) {
+        await trackingRepo.markLocationSynced(
+          recordsToSend.first.id,
+          status: 'skipped_too_soon',
+        );
+        if (outcome.lastPingAtUtc != null) {
+          await trackingRepo.markLocationsBeforeCutoff(
+            outcome.lastPingAtUtc!,
+            sessionId: trackingKey,
+            status: 'skipped_stale',
+          );
+        }
+      }
+      unawaited(
+        NativeTrackingPlatform.clearPendingBackgroundPings(
+          cutoffMs: newAnchor.millisecondsSinceEpoch,
+          activeSessionId: trackingKey,
+        ),
+      );
+      _hasPendingNetworkRetry = true;
+      return false;
+    }
+
+    if (outcome.rateLimited && isCheckoutFlush) {
+      // User is online and server rate-limited (429, e.g. <180s).
+      // Do not permanently block checkout since POST /attendance/checkout sends final GPS.
+      if (outcome.lastPingAtUtc != null) {
+        _lastServerPingAt = outcome.lastPingAtUtc;
+        await trackingRepo?.markLocationsBeforeCutoff(
+          outcome.lastPingAtUtc!,
+          sessionId: trackingKey,
+          status: 'skipped_stale',
+        );
+      }
+      _hasPendingNetworkRetry = false;
+      return true;
+    }
+
+    // Transient / 429 / offline failure: keep valid current-session records locally,
+    // but prune anything <= server lastPingAt if provided.
+    if (outcome.lastPingAtUtc != null) {
+      _lastServerPingAt = outcome.lastPingAtUtc;
+      await trackingRepo?.markLocationsBeforeCutoff(
+        outcome.lastPingAtUtc!,
+        sessionId: trackingKey,
+        status: 'skipped_stale',
+      );
+      unawaited(
+        NativeTrackingPlatform.clearPendingBackgroundPings(
+          cutoffMs: outcome.lastPingAtUtc!.millisecondsSinceEpoch,
+          activeSessionId: trackingKey,
+        ),
       );
     }
-    return sent;
+    _hasPendingNetworkRetry = true;
+    return false;
   }
 
-  Future<bool> _postBatchPayload(
+  /// Drains offline/background pings stored natively by Kotlin/Swift into
+  /// Flutter's durable SQLite queue before removing them from native prefs.
+  Future<void> _ingestNativeBackgroundPings(
+    TrackingRepository trackingRepo,
+  ) async {
+    try {
+      final rawItems = await NativeTrackingPlatform.drainBackgroundPings();
+      if (rawItems.isEmpty) return;
+
+      final sessionKey = _status.activityId ??
+          _computeSessionKey(
+            activityId: HiveStorage.getString(StorageKeys.activeTrackingActivityId),
+            sessionId: _status.sessionId ??
+                HiveStorage.getString(StorageKeys.activeTrackingSessionId),
+            siteId: _status.siteId ??
+                HiveStorage.getString(StorageKeys.activeTrackingSiteId),
+          );
+      final fallbackLoc = _resolveLastKnownLocation();
+      final ackIds = <String>[];
+      final allowedSessions = <String>{
+        sessionKey,
+        if (_status.sessionId != null && _status.sessionId!.isNotEmpty)
+          _status.sessionId!,
+        if (_status.siteId != null && _status.siteId!.isNotEmpty)
+          _status.siteId!,
+      };
+      try {
+        final storedSid =
+            HiveStorage.getString(StorageKeys.activeTrackingSessionId);
+        if (storedSid != null && storedSid.isNotEmpty) {
+          allowedSessions.add(storedSid);
+        }
+      } catch (_) {}
+
+      for (final raw in rawItems) {
+        final itemId = raw['id']?.toString();
+        final rawGeo = raw['geo'];
+        if (rawGeo is! Map) {
+          if (itemId != null && itemId.isNotEmpty) ackIds.add(itemId);
+          continue;
+        }
+        final itemSession = raw['sessionId']?.toString();
+        if (itemSession != null &&
+            itemSession.isNotEmpty &&
+            !allowedSessions.contains(itemSession) &&
+            !itemSession.startsWith('sess-')) {
+          if (itemId != null && itemId.isNotEmpty) ackIds.add(itemId);
+          continue;
+        }
+
+        final geo = Map<String, dynamic>.from(rawGeo);
+        final parsedAt =
+            DateTime.tryParse(geo['capturedAt']?.toString() ?? '')?.toUtc();
+        if (parsedAt != null) {
+          if (_sessionCheckInAt != null &&
+              parsedAt.isBefore(_sessionCheckInAt!)) {
+            if (itemId != null && itemId.isNotEmpty) ackIds.add(itemId);
+            continue;
+          }
+          if (_lastServerPingAt != null &&
+              !parsedAt.isAfter(_lastServerPingAt!)) {
+            if (itemId != null && itemId.isNotEmpty) ackIds.add(itemId);
+            continue;
+          }
+        }
+
+        final gpsEnabled = raw['gpsEnabled'] != false;
+        final lat = (geo['latitude'] as num?)?.toDouble() ??
+            fallbackLoc?.latitude ??
+            0.0;
+        final lng = (geo['longitude'] as num?)?.toDouble() ??
+            fallbackLoc?.longitude ??
+            0.0;
+        final accuracy = (geo['accuracy'] as num?)?.toDouble() ??
+            fallbackLoc?.accuracy ??
+            0.0;
+        final battery = (geo['batteryPercent'] as num?)?.toInt() ?? 100;
+        final capturedAt = parsedAt?.toLocal() ?? DateTime.now();
+        final mockLoc = geo['mockLocation'] == true;
+        final perm = geo['locationPermission']?.toString() ??
+            (gpsEnabled ? 'granted' : 'gps_off');
+        final recordId = (itemId != null && itemId.isNotEmpty)
+            ? itemId
+            : const Uuid().v4();
+
+        await trackingRepo.insertLocationRecord(
+          LocationRecord(
+            id: recordId,
+            employeeId: 'current_user',
+            sessionId: sessionKey,
+            latitude: lat,
+            longitude: lng,
+            accuracy: accuracy,
+            battery: battery,
+            platform: 'native_bg',
+            movementStatus:
+                gpsEnabled ? MovementStatus.moving : MovementStatus.unknown,
+            recordedAt: capturedAt,
+            source: gpsEnabled ? 'native_bg' : 'native_bg_gps_off',
+            syncStatus: 'pending',
+            gpsEnabled: gpsEnabled,
+            mockLocation: mockLoc,
+            locationPermission: perm,
+          ),
+        );
+        if (itemId != null && itemId.isNotEmpty) {
+          ackIds.add(itemId);
+        }
+      }
+
+      if (ackIds.isNotEmpty) {
+        await NativeTrackingPlatform.ackBackgroundPings(ackIds);
+      }
+    } catch (e) {
+      developer.log(
+        'Native background ping ingest notice: $e',
+        name: 'LocationTracking',
+      );
+    }
+  }
+
+  void _logPingOutcome({
+    required int? statusCode,
+    required bool succeeded,
+    required int itemCount,
+    required String trackingKey,
+    required String reason,
+    Object? responseBody,
+  }) {
+    final bodyText = responseBody?.toString() ?? '';
+    _updateStatus(
+      _status.copyWith(
+        lastPingStatusCode: statusCode,
+        lastPingSucceeded: succeeded,
+        lastPingResponse: bodyText,
+      ),
+    );
+    final statusLabel = statusCode != null ? 'HTTP $statusCode' : 'NO RESPONSE';
+    final banner = succeeded
+        ? '✅ PINGS API SUCCESS ($statusLabel | $reason)'
+        : '❌ PINGS API FAILED ($statusLabel | $reason)';
+    final sep = '────────────────────────────────────────';
+    debugPrint(sep);
+    debugPrint(banner);
+    debugPrint('  Key   : $trackingKey | Sent: $itemCount item(s)');
+    debugPrint('  Body  : $bodyText');
+    debugPrint(sep);
+  }
+
+  DateTime? _parseServerLastPingAt(dynamic rawData) {
+    if (rawData is! Map) return null;
+    final top = rawData['lastPingAt']?.toString();
+    final nested = (rawData['tracking'] is Map)
+        ? (rawData['tracking'] as Map)['lastPingAt']?.toString()
+        : null;
+    return DateTime.tryParse(top ?? nested ?? '')?.toUtc();
+  }
+
+  Future<_BatchPingOutcome> _postBatchPayload(
     Map<String, dynamic> payload, {
     required String trackingKey,
-    void Function(Map<String, dynamic> tracking)? onServerTracking,
   }) async {
     const path = '/attendance/pings';
+    final itemCount = (payload['items'] as List?)?.length ?? 0;
+    debugPrint(
+      '📤 [PING REQUEST] POST /api/attendance/pings | items=$itemCount | key=$trackingKey',
+    );
     try {
       final response = await _dio.post(
         path,
@@ -758,10 +1321,14 @@ class LocationTrackingService with WidgetsBindingObserver {
         ),
       );
       final statusCode = response.statusCode ?? 200;
+      final parsedLastPingAt = _parseServerLastPingAt(response.data);
 
       if (statusCode == 200 || statusCode == 201) {
+        int? savedCount;
+        int? serverTotalPingCount;
         if (response.data is Map) {
           final data = Map<String, dynamic>.from(response.data as Map);
+          savedCount = (data['count'] as num?)?.toInt();
           applyPingIntervals(
             recommendedSeconds: (data['recommendedPingSeconds'] as num?)?.toInt(),
             minSeconds: (data['minPingIntervalSeconds'] as num?)?.toInt(),
@@ -769,61 +1336,154 @@ class LocationTrackingService with WidgetsBindingObserver {
             maxBatchItems: (data['maxBatchItems'] as num?)?.toInt(),
           );
           if (data['tracking'] is Map) {
-            onServerTracking?.call(
-              Map<String, dynamic>.from(data['tracking'] as Map),
-            );
+            final tracking = Map<String, dynamic>.from(data['tracking'] as Map);
+            final cnt = tracking['pingCount'];
+            if (cnt is num) serverTotalPingCount = cnt.toInt();
           }
         }
-        developer.log(
-          '📍 Location batch ping (${(payload['items'] as List).length} item(s)) sent for $trackingKey',
-          name: 'LocationTracking',
+        _logPingOutcome(
+          statusCode: statusCode,
+          succeeded: true,
+          itemCount: itemCount,
+          trackingKey: trackingKey,
+          reason: savedCount == 0 ? 'OK_ALL_SKIPPED' : 'OK',
+          responseBody: response.data,
         );
-        return true;
+        return _BatchPingOutcome(
+          succeeded: true,
+          count: savedCount,
+          lastPingAtUtc: parsedLastPingAt,
+          serverTotalPingCount: serverTotalPingCount,
+        );
       } else if (statusCode == 429) {
-        _backoffAfterRateLimit(trackingKey);
-        return false;
+        final bodyStr = (response.data?.toString() ?? '').toLowerCase();
+        final isBatchTooSoon = bodyStr.contains('starts too soon') ||
+            (bodyStr.contains('too soon') && bodyStr.contains('capturedat'));
+        _logPingOutcome(
+          statusCode: statusCode,
+          succeeded: false,
+          itemCount: itemCount,
+          trackingKey: trackingKey,
+          reason: isBatchTooSoon ? 'BATCH_TOO_SOON_30S' : 'RATE_LIMITED',
+          responseBody: response.data,
+        );
+        if (!isBatchTooSoon) {
+          _backoffAfterRateLimit(trackingKey);
+        }
+        return _BatchPingOutcome(
+          succeeded: false,
+          rateLimited: true,
+          batchStartsTooSoon: isBatchTooSoon,
+          lastPingAtUtc: parsedLastPingAt,
+        );
       }
-      return false;
+      _logPingOutcome(
+        statusCode: statusCode,
+        succeeded: false,
+        itemCount: itemCount,
+        trackingKey: trackingKey,
+        reason: 'UNEXPECTED_STATUS',
+        responseBody: response.data,
+      );
+      return _BatchPingOutcome(
+        succeeded: false,
+        lastPingAtUtc: parsedLastPingAt,
+      );
     } on DioException catch (e) {
       final statusCode = e.response?.statusCode;
-      final body = e.response?.data?.toString() ?? '';
+      final rawData = e.response?.data;
+      final parsedLastPingAt = _parseServerLastPingAt(rawData);
+
+      if (statusCode == 409) {
+        _logPingOutcome(
+          statusCode: statusCode,
+          succeeded: false,
+          itemCount: itemCount,
+          trackingKey: trackingKey,
+          reason: 'NO_OPEN_SESSION_409',
+          responseBody: rawData ?? e.message,
+        );
+        return _BatchPingOutcome(
+          succeeded: false,
+          sessionClosed: true,
+          lastPingAtUtc: parsedLastPingAt,
+        );
+      }
+
+      if (statusCode == 422) {
+        _logPingOutcome(
+          statusCode: statusCode,
+          succeeded: false,
+          itemCount: itemCount,
+          trackingKey: trackingKey,
+          reason: 'VALIDATION_OR_STALE_422',
+          responseBody: rawData ?? e.message,
+        );
+        return _BatchPingOutcome(
+          succeeded: false,
+          validationRejected: true,
+          lastPingAtUtc: parsedLastPingAt,
+        );
+      }
 
       if (statusCode == 429) {
-        _backoffAfterRateLimit(trackingKey);
-        return false;
+        final bodyStr = (rawData?.toString() ?? '').toLowerCase();
+        final isBatchTooSoon = bodyStr.contains('starts too soon') ||
+            (bodyStr.contains('too soon') && bodyStr.contains('capturedat'));
+        _logPingOutcome(
+          statusCode: statusCode,
+          succeeded: false,
+          itemCount: itemCount,
+          trackingKey: trackingKey,
+          reason: isBatchTooSoon ? 'BATCH_TOO_SOON_30S' : 'RATE_LIMITED',
+          responseBody: rawData ?? e.message,
+        );
+        if (!isBatchTooSoon) {
+          _backoffAfterRateLimit(trackingKey);
+        }
+        return _BatchPingOutcome(
+          succeeded: false,
+          rateLimited: true,
+          batchStartsTooSoon: isBatchTooSoon,
+          lastPingAtUtc: parsedLastPingAt,
+        );
       }
 
-      if (statusCode == 422 && body.contains('stale')) {
-        developer.log(
-          '⚠️ Server rejected stale timestamp; keeping queued items locally for next retry/clock-out.',
-          name: 'LocationTracking',
-        );
-        return false;
-      }
-      developer.log(
-        '❌ Location batch ping API error: ${e.message}',
-        name: 'LocationTracking',
+      _logPingOutcome(
+        statusCode: statusCode,
+        succeeded: false,
+        itemCount: itemCount,
+        trackingKey: trackingKey,
+        reason: 'DIO_ERROR:${e.type.name}',
+        responseBody: rawData ?? e.message,
       );
-      return false;
+      return _BatchPingOutcome(
+        succeeded: false,
+        lastPingAtUtc: parsedLastPingAt,
+      );
     } catch (e) {
-      developer.log(
-        '❌ Location batch ping error: $e',
-        name: 'LocationTracking',
+      _logPingOutcome(
+        statusCode: null,
+        succeeded: false,
+        itemCount: itemCount,
+        trackingKey: trackingKey,
+        reason: 'EXCEPTION',
+        responseBody: e.toString(),
       );
-      return false;
+      return const _BatchPingOutcome(succeeded: false);
     }
   }
 
-  /// Checks local SQLite for unsynced location records (e.g. sampled before the
-  /// 4.5-min flush interval) and sends them as an array to POST /attendance/pings
-  /// before clock-out closes the active session.
+  /// Checks local SQLite (and drains native background queue) for unsynced
+  /// location records and sends them as an array to POST /attendance/pings.
   Future<bool> flushPendingPings({String? siteId}) async {
     final trackingRepo = _openTrackingRepo();
     if (trackingRepo == null) return false;
 
     try {
+      await _ingestNativeBackgroundPings(trackingRepo);
       final pendingRecords =
-          await trackingRepo.getPendingLocations(limit: _maxBatchItems);
+          await trackingRepo.getPendingLocations(limit: _maxBatchItems * 3);
       if (pendingRecords.isEmpty) return false;
       developer.log(
         '📤 Flushing ${pendingRecords.length} pending local record(s) before checkout.',
@@ -843,6 +1503,58 @@ class LocationTrackingService with WidgetsBindingObserver {
     }
   }
 
+  /// Strictly flushes ALL locally cached (SQLite + native background) location
+  /// records to POST /attendance/pings before allowing Clock Out to proceed.
+  ///
+  /// Throws an [Exception] if offline or any batch fails to upload so Clock Out
+  /// is blocked and no unsent location data is erased.
+  Future<void> ensureAllPendingPingsSyncedForCheckout({String? siteId}) async {
+    final trackingRepo = _openTrackingRepo();
+    if (trackingRepo == null) {
+      throw Exception(
+        'Local location cache is unavailable. Please retry Check Out.',
+      );
+    }
+
+    await _ingestNativeBackgroundPings(trackingRepo);
+
+    while (true) {
+      final pendingRecords =
+          await trackingRepo.getPendingLocations(limit: _maxBatchItems * 3);
+      if (pendingRecords.isEmpty) {
+        return;
+      }
+
+      developer.log(
+        '📤 Syncing ${pendingRecords.length} pending location record(s) before checkout...',
+        name: 'LocationTracking',
+      );
+      final beforeCount = pendingRecords.length;
+      final sent = await _flushBatchRecords(
+        trackingRepo,
+        pendingRecords,
+        siteId: siteId,
+        isCheckoutFlush: true,
+      );
+      if (!sent) {
+        final remainingCount =
+            (await trackingRepo.getPendingLocations(limit: 1000)).length;
+        if (remainingCount == 0) {
+          // Remaining entries were all skipped as stale/too-close/invalid.
+          return;
+        }
+        if (remainingCount < beforeCount) {
+          // Dropped a conflicting head item (e.g. "Batch starts too soon"); continue uploading rest.
+          continue;
+        }
+        throw Exception(
+          'Unable to send $remainingCount offline location point(s) to the server. '
+          'Your location data is safely cached locally — please connect to the internet and try Check Out again.',
+        );
+      }
+    }
+  }
+
   /// Samples GPS locally every 30-60s (storing into local SQLite queue,
   /// including GPS-off heartbeats) and flushes queued points as an `items`
   /// array every ~270s (min 180s).
@@ -851,6 +1563,11 @@ class LocationTrackingService with WidgetsBindingObserver {
     if (!_status.isTracking) {
       _pingTimer?.cancel();
       _stopMovementStream();
+      return;
+    }
+
+    // Strict ownership: when app is in background, native Kotlin/Swift owns pings.
+    if (!_isAppInForeground) {
       return;
     }
 
@@ -871,17 +1588,22 @@ class LocationTrackingService with WidgetsBindingObserver {
       return;
     }
 
+    if (_isCheckingPing) return;
+    _isCheckingPing = true;
     try {
       final trackingRepo = _openTrackingRepo();
+      if (trackingRepo != null) {
+        await _ingestNativeBackgroundPings(trackingRepo);
+      }
       final sample = await LocationService.captureSample();
       final now = DateTime.now();
 
       bool shouldEnqueue = true;
       double? distance;
+      final compareLoc = _lastSampleLocation ?? _status.lastPingLocation;
 
       if (sample.gpsEnabled && sample.location != null) {
         final currentLoc = sample.location!;
-        final compareLoc = _lastSampleLocation ?? _status.lastPingLocation;
         distance = compareLoc != null
             ? LocationService.calculateDistance(
                 compareLoc.latitude,
@@ -891,31 +1613,22 @@ class LocationTrackingService with WidgetsBindingObserver {
               )
             : double.infinity;
 
-        final isStayingSameLocation = distance < holdDistanceThresholdMeters;
-        if (isStayingSameLocation && compareLoc != null) {
-          developer.log(
-            '⏸️ User staying at same location (${distance.toStringAsFixed(1)}m). Holding duplicate DB sample.',
-            name: 'LocationTracking',
-          );
-          _updateStatus(
-            _status.copyWith(
-              isOnHold: true,
-              distanceFromLastPing: distance,
-              message: 'On Hold: Stationary at current location',
-            ),
-          );
-          shouldEnqueue = false;
-        } else {
-          _updateStatus(
-            _status.copyWith(isOnHold: false, distanceFromLastPing: distance),
-          );
-        }
+        _updateStatus(
+          _status.copyWith(isOnHold: false, distanceFromLastPing: distance),
+        );
       }
 
-      // Respect minimum gap between queued points when movement stream fires rapidly
-      if (shouldEnqueue &&
-          _lastSampleTime != null &&
-          now.difference(_lastSampleTime!) < batchPointGap) {
+      // Capture all samples (including stationary points so backend can compute halt),
+      // while avoiding duplicate sub-30s stationary bursts at the exact same spot.
+      final movedMeaningfully =
+          distance != null && distance >= holdDistanceThresholdMeters;
+      final gpsStateChanged = _status.lastPingLocation != null &&
+          !sample.gpsEnabled;
+      if (_lastSampleTime != null &&
+          batchPointGap > Duration.zero &&
+          now.difference(_lastSampleTime!) < batchPointGap &&
+          !movedMeaningfully &&
+          !gpsStateChanged) {
         shouldEnqueue = false;
       }
 
@@ -923,7 +1636,12 @@ class LocationTrackingService with WidgetsBindingObserver {
       if (shouldEnqueue) {
         final rec = _recordFromSample(
           sample: sample,
-          sessionKey: activityId ?? siteId ?? sessionId ?? 'duty_tracking',
+          sessionKey: _status.activityId ??
+              _computeSessionKey(
+                activityId: activityId,
+                sessionId: sessionId,
+                siteId: siteId,
+              ),
           now: now,
         );
         latestSampled = rec;
@@ -952,8 +1670,12 @@ class LocationTrackingService with WidgetsBindingObserver {
 
       // Check flush interval (~270s recommended, >= 180s minimum)
       final lastPingTime = _status.lastPingTime;
-      final bool canFlushNow =
+      final bool intervalElapsed =
           lastPingTime == null || now.difference(lastPingTime) >= pingInterval;
+      final bool minIntervalElapsed =
+          lastPingTime == null || now.difference(lastPingTime) >= minPingInterval;
+      final bool canFlushNow =
+          intervalElapsed || (_hasPendingNetworkRetry && minIntervalElapsed);
 
       if (!canFlushNow) {
         final elapsedSec = now.difference(lastPingTime).inSeconds;
@@ -968,7 +1690,7 @@ class LocationTrackingService with WidgetsBindingObserver {
       if (trackingRepo != null) {
         try {
           pendingRecords =
-              await trackingRepo.getPendingLocations(limit: _maxBatchItems);
+              await trackingRepo.getPendingLocations(limit: _maxBatchItems * 3);
         } catch (_) {}
       }
 
@@ -992,6 +1714,8 @@ class LocationTrackingService with WidgetsBindingObserver {
           message: 'Ping error: ${e.toString().replaceAll('Exception: ', '')}',
         ),
       );
+    } finally {
+      _isCheckingPing = false;
     }
   }
 

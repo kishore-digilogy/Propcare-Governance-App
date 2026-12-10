@@ -1,5 +1,6 @@
 import CoreLocation
 import Flutter
+import Network
 import UIKit
 
 /// Core Location bridge.
@@ -33,6 +34,9 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         static let lastBufferedPingAt = "propcare.tracking.lastBufferedPingAt"
         static let lastLat = "propcare.tracking.lastLat"
         static let lastLng = "propcare.tracking.lastLng"
+        static let lastPingStatusCode = "propcare.tracking.lastPingStatusCode"
+        static let lastPingSucceeded = "propcare.tracking.lastPingSucceeded"
+        static let lastPingResponse = "propcare.tracking.lastPingResponse"
     }
 
     private let methodChannel: FlutterMethodChannel
@@ -63,10 +67,15 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
 
     private var lastLocationForPing: CLLocation?
     private let pingIntervalSeconds: TimeInterval = 270 // Recommended 270s (~4.5m) batch flush
+    private let sampleIntervalSeconds: TimeInterval = 45 // Periodic ~45s sampling (including stationary)
     private let batchPointGapSeconds: TimeInterval = 30
     private let maxBatchItems = 30
+    private let maxOfflinePingQueue = 2000
     private var pingTimer: Timer?
+    private var sampleTimer: Timer?
+    private var pathMonitor: NWPathMonitor?
     private var lastCapturedLocation: CLLocation?
+    private var lastBufferedLocation: CLLocation?
     private var capturedStationaryForCurrentLocation = false
     private var isAppInForeground: Bool = true
 
@@ -98,6 +107,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
 
         restoreConfig()
         restoreState()
+        startNetworkMonitor()
 
         if defaults.bool(forKey: Keys.tracking) {
             applyBackgroundLocationUpdatesIfAllowed()
@@ -154,6 +164,27 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             let ids = Set((args?["ids"] as? [String]) ?? [])
             TrackingStore.shared.ack(ids: ids)
             result(true)
+        case "getPendingBackgroundPings":
+            let queue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+            result(queue)
+        case "ackPendingBackgroundPings":
+            let args = call.arguments as? [String: Any]
+            let ids = Set((args?["ids"] as? [String]) ?? [])
+            if !ids.isEmpty {
+                var queue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+                queue.removeAll { item in
+                    guard let id = item["id"] as? String else { return false }
+                    return ids.contains(id)
+                }
+                defaults.set(queue, forKey: Keys.pendingPings)
+            }
+            result(true)
+        case "clearPendingBackgroundPings":
+            let args = call.arguments as? [String: Any]
+            let cutoffMs = (args?["cutoffMs"] as? NSNumber)?.doubleValue
+            let activeSessionId = args?["sessionId"] as? String
+            clearPendingBackgroundPingsQueue(cutoffMs: cutoffMs, activeSessionId: activeSessionId)
+            result(true)
         case "getBatteryLevel":
             result(batteryLevel())
         default:
@@ -170,7 +201,14 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             return
         }
 
+        let previousActivityId = defaults.string(forKey: Keys.activityId) ?? ""
         sessionId = requested
+        let newActivityId = (args["activityId"] as? String) ?? previousActivityId
+        if !newActivityId.isEmpty && !previousActivityId.isEmpty && newActivityId != previousActivityId {
+            clearPendingBackgroundPingsQueue(cutoffMs: nil, activeSessionId: newActivityId)
+            defaults.removeObject(forKey: Keys.lastPingAt)
+            defaults.removeObject(forKey: Keys.lastBufferedPingAt)
+        }
         employeeId = (args["employeeId"] as? String) ?? ""
         platform = (args["platform"] as? String) ?? "ios"
         if let value = args["intervalMs"] as? NSNumber {
@@ -269,6 +307,9 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         defaults.removeObject(forKey: Keys.siteId)
         defaults.removeObject(forKey: Keys.lastLat)
         defaults.removeObject(forKey: Keys.lastLng)
+        defaults.removeObject(forKey: Keys.pendingPings)
+        defaults.removeObject(forKey: Keys.lastPingAt)
+        defaults.removeObject(forKey: Keys.lastBufferedPingAt)
         emitStatus(false)
         result(true)
     }
@@ -417,33 +458,12 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
 
         let stationary = activeId != nil || (location.speed >= 0 && location.speed < 0.5)
 
-        // ── Smart local DB capture: capture on movement (bike), hold when stationary ──
+        // Capture all location fixes without stationary hold suppression so backend computes halt/travel
         let distFromLastCaptured = lastCapturedLocation != nil ? location.distance(from: lastCapturedLocation!) : Double.greatestFiniteMagnitude
-        let hasMoved = distFromLastCaptured >= distanceFilter
-        let isStayingSameLocation = distFromLastCaptured < stationaryRadius && (stationary || (location.speed >= 0 && location.speed < 0.8))
-
-        var shouldCaptureToLocalDb = false
-
-        if distFromLastCaptured >= stationaryRadius {
-            // User moved away to a new location (e.g. riding bike)!
-            capturedStationaryForCurrentLocation = false
-            shouldCaptureToLocalDb = true
-        } else if hasMoved && !isStayingSameLocation {
-            // Moving in progress (bike riding between points)
-            capturedStationaryForCurrentLocation = false
-            shouldCaptureToLocalDb = true
-        } else {
-            // Staying in the same location (distance < stationaryRadius)
-            if !capturedStationaryForCurrentLocation {
-                // Must capture at least 1 coordinate for this location!
-                capturedStationaryForCurrentLocation = true
-                shouldCaptureToLocalDb = true
-                print("📍 Native Swift: Captured 1st coordinate for stationary location. Holding duplicate captures.")
-            } else {
-                // User is staying in the same location: DO NOT capture again to local DB!
-                shouldCaptureToLocalDb = false
-            }
-        }
+        let timeFromLastFix = defaults.integer(forKey: Keys.lastFixAt) > 0
+            ? abs(now.timeIntervalSince1970 - Double(defaults.integer(forKey: Keys.lastFixAt)) / 1000.0)
+            : Double.greatestFiniteMagnitude
+        let shouldCaptureToLocalDb = distFromLastCaptured >= distanceFilter || timeFromLastFix >= batchPointGapSeconds
 
         var record: [String: Any] = [
             "type": "location",
@@ -477,9 +497,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             defaults.set(location.coordinate.longitude, forKey: Keys.lastLng)
         }
         if !isAppInForeground {
-            if shouldCaptureToLocalDb {
-                enqueueBackgroundPingItem(location)
-            }
+            enqueueBackgroundPingItem(location)
             let lastPing = defaults.double(forKey: Keys.lastPingAt)
             let nowMs = Date().timeIntervalSince1970 * 1000
             if lastPing == 0 || (nowMs - lastPing) >= (pingIntervalSeconds * 1000) {
@@ -490,10 +508,31 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
 
     // ── Native background location pings ─────────────────────────────────────
 
+    private func startNetworkMonitor() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                if !self.isAppInForeground && self.defaults.bool(forKey: Keys.tracking) {
+                    self.flushBackgroundPingBatch(fallbackLocation: self.lastLocationForPing)
+                }
+            }
+        }
+        monitor.start(queue: DispatchQueue.global(qos: .utility))
+        pathMonitor = monitor
+    }
+
     private func startPingTimer() {
         stopPingTimer()
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
+            self.sampleTimer = Timer.scheduledTimer(withTimeInterval: self.sampleIntervalSeconds, repeats: true) { [weak self] _ in
+                guard let self = self else { return }
+                if !self.isAppInForeground && self.defaults.bool(forKey: Keys.tracking) {
+                    self.enqueueBackgroundPingItem(self.lastLocationForPing ?? self.manager.location)
+                }
+            }
             self.pingTimer = Timer.scheduledTimer(withTimeInterval: self.pingIntervalSeconds, repeats: true) { [weak self] _ in
                 self?.triggerBackgroundPing()
             }
@@ -501,8 +540,48 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
     }
 
     private func stopPingTimer() {
+        sampleTimer?.invalidate()
+        sampleTimer = nil
         pingTimer?.invalidate()
         pingTimer = nil
+    }
+
+    private func parseIsoUtcMs(_ iso: String?) -> Double? {
+        guard let iso = iso, !iso.isEmpty else { return nil }
+        let iso1 = ISO8601DateFormatter()
+        iso1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = iso1.date(from: iso) {
+            return date.timeIntervalSince1970 * 1000
+        }
+        let iso2 = ISO8601DateFormatter()
+        iso2.formatOptions = [.withInternetDateTime]
+        if let date = iso2.date(from: iso) {
+            return date.timeIntervalSince1970 * 1000
+        }
+        return nil
+    }
+
+    private func clearPendingBackgroundPingsQueue(cutoffMs: Double?, activeSessionId: String?) {
+        if cutoffMs == nil && (activeSessionId == nil || activeSessionId!.isEmpty) {
+            defaults.removeObject(forKey: Keys.pendingPings)
+            return
+        }
+        var queue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+        queue.removeAll { item in
+            if let activeSession = activeSessionId, !activeSession.isEmpty,
+               let itemSession = item["sessionId"] as? String, !itemSession.isEmpty,
+               itemSession != activeSession {
+                return true
+            }
+            if let cutoffMs = cutoffMs,
+               let geo = item["geo"] as? [String: Any],
+               let capMs = parseIsoUtcMs(geo["capturedAt"] as? String),
+               capMs <= cutoffMs {
+                return true
+            }
+            return false
+        }
+        defaults.set(queue, forKey: Keys.pendingPings)
     }
 
     private func isoUtcString(_ date: Date = Date()) -> String {
@@ -516,8 +595,17 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
     private func enqueueBackgroundPingItem(_ location: CLLocation?) {
         let nowMs = Date().timeIntervalSince1970 * 1000
         let lastBufferedAt = defaults.double(forKey: Keys.lastBufferedPingAt)
-        if lastBufferedAt > 0 && (nowMs - lastBufferedAt) < (batchPointGapSeconds * 1000) {
+        var movedMeaningfully = false
+        if let loc = location, let prev = lastBufferedLocation,
+           loc.distance(from: prev) >= 20 {
+            movedMeaningfully = true
+        }
+        if lastBufferedAt > 0 && (nowMs - lastBufferedAt) < (batchPointGapSeconds * 1000) && !movedMeaningfully {
             return
+        }
+        if let loc = location,
+           abs(loc.coordinate.latitude) > 0.0001 || abs(loc.coordinate.longitude) > 0.0001 {
+            lastBufferedLocation = loc
         }
 
         let authStatus = CLLocationManager.authorizationStatus()
@@ -553,15 +641,25 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             }
         }
 
-        let item: [String: Any] = [
+        let actKey = defaults.string(forKey: Keys.activityId) ?? ""
+        let siteKey = defaults.string(forKey: Keys.siteId) ?? ""
+        let currentSessionKey = !actKey.isEmpty
+            ? actKey
+            : (!siteKey.isEmpty ? siteKey : sessionId)
+
+        var item: [String: Any] = [
+            "id": UUID().uuidString,
             "gpsEnabled": gpsOn,
             "geo": geo,
         ]
+        if !currentSessionKey.isEmpty {
+            item["sessionId"] = currentSessionKey
+        }
 
         var queue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
         queue.append(item)
-        if queue.count > maxBatchItems * 2 {
-            queue.removeFirst(queue.count - maxBatchItems * 2)
+        if queue.count > maxOfflinePingQueue {
+            queue.removeFirst(queue.count - maxOfflinePingQueue)
         }
         defaults.set(queue, forKey: Keys.pendingPings)
         defaults.set(nowMs, forKey: Keys.lastBufferedPingAt)
@@ -596,15 +694,96 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             return
         }
 
-        var queue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
-        if queue.isEmpty, let loc = fallbackLocation {
+        var rawQueue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+        if rawQueue.isEmpty, let loc = fallbackLocation {
             enqueueBackgroundPingItem(loc)
-            queue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+            rawQueue = defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
         }
-        guard !queue.isEmpty else { return }
+        guard !rawQueue.isEmpty else { return }
 
-        let batchCount = min(queue.count, maxBatchItems)
-        let itemsToSend = Array(queue.prefix(batchCount))
+        let activeSessionKey = !activityId.isEmpty
+            ? activityId
+            : (!siteId.isEmpty ? siteId : sessionKey)
+
+        var selectedItems: [[String: Any]] = []
+        var sentIds = Set<String>()
+        var firstSentId: String? = null
+        var remainingQueue: [[String: Any]] = []
+        var maxSentCapturedAtMs: Double = 0
+        var lastAcceptedMs: Double = 0
+        var lastAcceptedGps: Bool?
+        var lastAcceptedLoc: CLLocation?
+        var queuePruned = false
+
+        for item in rawQueue {
+            if let itemSession = item["sessionId"] as? String,
+               !itemSession.isEmpty,
+               !activeSessionKey.isEmpty,
+               itemSession != activeSessionKey {
+                queuePruned = true
+                continue
+            }
+            if selectedItems.count >= maxBatchItems {
+                remainingQueue.append(item)
+                continue
+            }
+
+            let gps = (item["gpsEnabled"] as? Bool) ?? true
+            var geo = item["geo"] as? [String: Any] ?? [:]
+            let lat = (geo["latitude"] as? NSNumber)?.doubleValue
+            let lng = (geo["longitude"] as? NSNumber)?.doubleValue
+            if gps {
+                guard let lat = lat, let lng = lng, (abs(lat) > 0.0001 || abs(lng) > 0.0001) else {
+                    queuePruned = true
+                    continue
+                }
+                let acc = (geo["accuracy"] as? NSNumber)?.doubleValue ?? 0
+                if acc <= 0 { geo["accuracy"] = 1.0 }
+            }
+
+            let capMs = parseIsoUtcMs(geo["capturedAt"] as? String) ?? 0
+            // Server requires batch to start >= ~30s by capturedAt after lastPingAt
+            if lastAcceptedGps == nil && lastPing > 0 && capMs > 0 && ((capMs - lastPing) / 1000.0) < batchPointGapSeconds {
+                queuePruned = true
+                continue
+            }
+            if let prevGps = lastAcceptedGps, capMs > 0, lastAcceptedMs > 0 {
+                let timeDiffSec = (capMs - lastAcceptedMs) / 1000.0
+                var movedMeters: CLLocationDistance = 0
+                if gps && prevGps, let prevLoc = lastAcceptedLoc, let lat = lat, let lng = lng {
+                    movedMeters = prevLoc.distance(from: CLLocation(latitude: lat, longitude: lng))
+                }
+                if gps == prevGps && timeDiffSec < batchPointGapSeconds && movedMeters < 20 {
+                    queuePruned = true
+                    continue
+                }
+            }
+
+            remainingQueue.append(item)
+            if let id = item["id"] as? String, !id.isEmpty {
+                if firstSentId == nil { firstSentId = id }
+                sentIds.insert(id)
+            }
+            if capMs > maxSentCapturedAtMs {
+                maxSentCapturedAtMs = capMs
+            }
+            selectedItems.append([
+                "gpsEnabled": gps,
+                "geo": geo,
+            ])
+            lastAcceptedMs = capMs
+            lastAcceptedGps = gps
+            if let lat = lat, let lng = lng {
+                lastAcceptedLoc = CLLocation(latitude: lat, longitude: lng)
+            }
+        }
+
+        if queuePruned {
+            defaults.set(remainingQueue, forKey: Keys.pendingPings)
+        }
+        guard !selectedItems.isEmpty else { return }
+        let batchCount = selectedItems.count
+        let itemsToSend = selectedItems
 
         let rawBase = defaults.string(forKey: Keys.baseUrl) ?? "https://stagegovernance.digilogy.dev/api"
         let cleanBase = rawBase.hasSuffix("/") ? rawBase : "\(rawBase)/"
@@ -651,27 +830,96 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         let label = !sessionKey.isEmpty
             ? sessionKey
             : (!siteId.isEmpty ? siteId : (!activityId.isEmpty ? activityId : "duty"))
-        let task = URLSession.shared.dataTask(with: request) { [weak self] _, response, error in
+        print("📤 [PING REQUEST] POST \(url.absoluteString) | items=\(batchCount) | key=\(label)")
+        let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             guard let self = self else { return }
+            let responseBody = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
             if let httpResponse = response as? HTTPURLResponse {
-                if httpResponse.statusCode == 200 || httpResponse.statusCode == 201 {
+                let statusCode = httpResponse.statusCode
+                let succeeded = (statusCode == 200 || statusCode == 201)
+                self.defaults.set(statusCode, forKey: Keys.lastPingStatusCode)
+                self.defaults.set(succeeded, forKey: Keys.lastPingSucceeded)
+                self.defaults.set(responseBody, forKey: Keys.lastPingResponse)
+
+                let json = (try? JSONSerialization.jsonObject(with: data ?? Data())) as? [String: Any]
+                let topLastPing = json?["lastPingAt"] as? String
+                let nestedLastPing = (json?["tracking"] as? [String: Any])?["lastPingAt"] as? String
+                let serverLastPingMs = self.parseIsoUtcMs(topLastPing ?? nestedLastPing)
+
+                if succeeded {
+                    let savedCount = (json?["count"] as? NSNumber)?.intValue
+                    let cutoffMs = serverLastPingMs ?? (maxSentCapturedAtMs > 0 ? maxSentCapturedAtMs : nil)
                     var currentQueue = self.defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
-                    if currentQueue.count >= batchCount {
+                    if !sentIds.isEmpty || cutoffMs != nil {
+                        currentQueue.removeAll { item in
+                            if let id = item["id"] as? String, sentIds.contains(id) {
+                                return true
+                            }
+                            if let cutoffMs = cutoffMs,
+                               let geo = item["geo"] as? [String: Any],
+                               let capMs = self.parseIsoUtcMs(geo["capturedAt"] as? String),
+                               capMs <= cutoffMs {
+                                return true
+                            }
+                            return false
+                        }
+                    } else if currentQueue.count >= batchCount {
                         currentQueue.removeFirst(batchCount)
                     } else {
                         currentQueue.removeAll()
                     }
                     self.defaults.set(currentQueue, forKey: Keys.pendingPings)
-                    self.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
-                    print("📍 Native Swift iOS batch ping (\(batchCount) items) SUCCESS for \(label) (HTTP \(httpResponse.statusCode))")
-                } else if httpResponse.statusCode == 429 {
-                    self.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
-                    print("⚠️ Native Swift iOS batch ping rate limited (429).")
+                    // Backend rule: count == 0 means all skipped (stale) -> clear up to lastPingAt, no 180s backoff.
+                    if savedCount == 0 {
+                        self.defaults.removeObject(forKey: Keys.lastPingAt)
+                    } else {
+                        self.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
+                    }
+                    print("📥 [PING RESPONSE] POST /api/attendance/pings | Status: \(statusCode) | Succeeded: true (count=\(savedCount?.description ?? "n/a")) | Items: \(batchCount) (\(label)) | Body: \(responseBody)")
+                } else if statusCode == 409 {
+                    self.clearPendingBackgroundPingsQueue(cutoffMs: nil, activeSessionId: nil)
+                    self.defaults.set(false, forKey: Keys.tracking)
+                    DispatchQueue.main.async {
+                        self.stopPingTimer()
+                        self.stopHeartbeat()
+                        self.manager.stopUpdatingLocation()
+                        self.manager.allowsBackgroundLocationUpdates = false
+                    }
+                    print("📥 [PING RESPONSE] POST /api/attendance/pings | Status: 409 | Succeeded: false (NO_OPEN_SESSION) — cleared queue & stopped tracking | Body: \(responseBody)")
+                } else if statusCode == 422 {
+                    self.clearPendingBackgroundPingsQueue(cutoffMs: serverLastPingMs, activeSessionId: nil)
+                    var currentQueue = self.defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+                    currentQueue.removeAll { item in
+                        guard let id = item["id"] as? String else { return false }
+                        return sentIds.contains(id)
+                    }
+                    self.defaults.set(currentQueue, forKey: Keys.pendingPings)
+                    print("📥 [PING RESPONSE] POST /api/attendance/pings | Status: 422 | Succeeded: false (VALIDATION_OR_STALE) — dropped rejected batch | Body: \(responseBody)")
+                } else if statusCode == 429 {
+                    if let serverLastPingMs = serverLastPingMs {
+                        self.clearPendingBackgroundPingsQueue(cutoffMs: serverLastPingMs, activeSessionId: nil)
+                    }
+                    let lowerBody = responseBody.lowercased()
+                    let isBatchTooSoon = lowerBody.contains("starts too soon") ||
+                        (lowerBody.contains("too soon") && lowerBody.contains("capturedat"))
+                    if isBatchTooSoon, let firstId = firstSentId {
+                        var currentQueue = self.defaults.array(forKey: Keys.pendingPings) as? [[String: Any]] ?? []
+                        currentQueue.removeAll { ($0["id"] as? String) == firstId }
+                        self.defaults.set(currentQueue, forKey: Keys.pendingPings)
+                        self.defaults.removeObject(forKey: Keys.lastPingAt)
+                    } else {
+                        self.defaults.set(Date().timeIntervalSince1970 * 1000, forKey: Keys.lastPingAt)
+                    }
+                    print("❌ [PING RESPONSE] POST /api/attendance/pings | Status: 429 | Succeeded: false (\(isBatchTooSoon ? "BATCH_TOO_SOON_30S" : "RATE_LIMITED")) | Items: \(batchCount) (\(label)) | Body: \(responseBody)")
                 } else {
-                    print("⚠️ Native Swift iOS batch ping response \(httpResponse.statusCode) for \(label)")
+                    print("📥 [PING RESPONSE] POST /api/attendance/pings | Status: \(statusCode) | Succeeded: false | Items: \(batchCount) (\(label)) | Body: \(responseBody)")
                 }
-            } else if let error = error {
-                print("❌ Native Swift iOS batch ping error: \(error.localizedDescription)")
+            } else {
+                let errMsg = error?.localizedDescription ?? "Unknown network error"
+                self.defaults.set(-1, forKey: Keys.lastPingStatusCode)
+                self.defaults.set(false, forKey: Keys.lastPingSucceeded)
+                self.defaults.set(errMsg, forKey: Keys.lastPingResponse)
+                print("📥 [PING RESPONSE] POST /api/attendance/pings | Status: nil | Succeeded: false (EXCEPTION) | Items: \(batchCount) (\(label)) | Error: \(errMsg) | Body: \(responseBody)")
             }
         }
         task.resume()

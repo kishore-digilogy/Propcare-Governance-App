@@ -193,7 +193,8 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
     try {
       final isCheckin = event.type.toLowerCase() == 'checkin';
       if (!isCheckin) {
-        await LocationTrackingService.instance.flushPendingPings();
+        await LocationTrackingService.instance
+            .ensureAllPendingPingsSyncedForCheckout();
       }
       final updated = await _dataSource.markAttendance(
         activityId: event.activityId,

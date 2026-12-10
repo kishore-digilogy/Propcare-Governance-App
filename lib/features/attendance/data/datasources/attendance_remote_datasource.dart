@@ -1192,6 +1192,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
             'total': 1,
             'session': map,
             'trailItems': nested,
+            if (map['timeline'] != null) 'timeline': map['timeline'],
           };
         }
       } else if (nested is! List) {
@@ -1199,6 +1200,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
           'items': [map],
           'total': 1,
           'session': map,
+          if (map['timeline'] != null) 'timeline': map['timeline'],
         };
       } else {
         // Empty ping list on a session object.
@@ -1207,6 +1209,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
           'total': 1,
           'session': map,
           'trailItems': nested,
+          if (map['timeline'] != null) 'timeline': map['timeline'],
         };
       }
     }

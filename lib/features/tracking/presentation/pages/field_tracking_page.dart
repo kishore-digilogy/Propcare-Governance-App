@@ -396,9 +396,8 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
           );
         }
         await LocationService.getCurrentLocation();
-        try {
-          await LocationTrackingService.instance.flushPendingPings();
-        } catch (_) {}
+        await LocationTrackingService.instance
+            .ensureAllPendingPingsSyncedForCheckout();
         await _controller.officeCheckOut();
         await LocationTrackingService.instance.stopTracking();
         if (mounted) {

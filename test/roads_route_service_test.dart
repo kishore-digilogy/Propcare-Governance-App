@@ -219,4 +219,49 @@ void main() {
       expect(second.points.length, expectedRoadPolyline.length);
     },
   );
+
+  test(
+    'snapOnlyToRoads uses Google Roads snapToRoads only and never calls Directions/Routes/OSRM',
+    () async {
+      final calls = <String>[];
+      final dio = Dio();
+      dio.httpClientAdapter = _FakeHttpClientAdapter((options) {
+        calls.add(options.uri.toString());
+        if (options.uri.host == 'roads.googleapis.com') {
+          return _jsonResponse({
+            'snappedPoints': [
+              {
+                'location': {'latitude': 12.97600, 'longitude': 80.25920},
+              },
+              {
+                'location': {'latitude': 12.97650, 'longitude': 80.25922},
+              },
+              {
+                'location': {'latitude': 12.97700, 'longitude': 80.25925},
+              },
+            ],
+          });
+        }
+        return _jsonResponse({}, statusCode: 500);
+      });
+
+      final service = RoadsRouteService.forTesting(
+        dio,
+        apiKeyProvider: () => 'test-key',
+      );
+      final pts = <LatLng>[
+        const LatLng(12.97603, 80.25921),
+        const LatLng(12.97652, 80.25924),
+        const LatLng(12.97701, 80.25926),
+      ];
+      final result = await service.snapOnlyToRoads(pts);
+
+      expect(result.isRoadSnapped, isTrue);
+      expect(result.points.length, 3);
+      expect(calls.every((u) => u.contains('roads.googleapis.com/v1/snapToRoads')), isTrue);
+      expect(calls.any((u) => u.contains('routes.googleapis.com')), isFalse);
+      expect(calls.any((u) => u.contains('directions/json')), isFalse);
+      expect(calls.any((u) => u.contains('project-osrm.org')), isFalse);
+    },
+  );
 }

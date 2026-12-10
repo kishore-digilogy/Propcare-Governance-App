@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_error_view.dart';
+import '../../../activities/data/datasources/activities_remote_datasource.dart';
 import '../../../attendance/data/datasources/attendance_remote_datasource.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/geo_address_text.dart';
@@ -14,12 +15,13 @@ import '../../data/attendance_trail_loader.dart';
 import '../../data/models/live_tracking_item_model.dart';
 import 'location_tracking_detail_page.dart';
 
-enum _TrackingMode { timeline, live }
-
-/// Mobile Location Tracking (Attendance tab).
-/// Unified user-based list via `/attendance/live` + `/attendance/mine`.
+/// Mobile Location Tracking (Attendance Timeline tab).
+/// Loads both live and completed sessions via `/activities/tracking/live?active=false`
+/// (with fallbacks to `/attendance/live` and `/attendance/mine`).
 class LocationTrackingPage extends StatefulWidget {
-  const LocationTrackingPage({super.key});
+  final Future<Map<String, dynamic>> Function(String date)? loadSessions;
+
+  const LocationTrackingPage({super.key, this.loadSessions});
 
   @override
   State<LocationTrackingPage> createState() => _LocationTrackingPageState();
@@ -27,9 +29,9 @@ class LocationTrackingPage extends StatefulWidget {
 
 class _LocationTrackingPageState extends State<LocationTrackingPage> {
   final _searchController = TextEditingController();
+  final _activitiesDs = ActivitiesRemoteDataSourceImpl();
   final _attendanceDs = AttendanceRemoteDataSourceImpl();
 
-  _TrackingMode _mode = _TrackingMode.timeline;
   DateTime _selectedDate = DateTime.now();
   bool _loading = true;
   String? _error;
@@ -75,13 +77,6 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
         _selectedDate.day == now.day;
   }
 
-  void _ensureTimelineIfPast() {
-    if (!_isTodaySelected && _mode == _TrackingMode.live) {
-      _mode = _TrackingMode.timeline;
-      _liveRefresh?.cancel();
-    }
-  }
-
   List<LiveTrackingItemModel> _parseSessionItems(Map<String, dynamic> full) {
     final raw = full['items'];
     if (raw is! List) return [];
@@ -102,27 +97,35 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
       });
     }
     try {
-      final activeOnly = _mode == _TrackingMode.live;
-      List<LiveTrackingItemModel> raw;
-      int total;
-
       Map<String, dynamic> full;
-      try {
-        full = await _attendanceDs.getLiveAttendance(
-          active: activeOnly,
-          date: activeOnly ? null : _dateParam,
-          limit: 50,
-          offset: 0,
-        );
-      } catch (_) {
-        // Fallback: mine sessions / active for field users without live admin access.
-        full = activeOnly
-            ? await _attendanceDs.getActiveAttendance()
-            : await _attendanceDs.getMineSessions(date: _dateParam);
+      final customLoader = widget.loadSessions;
+      if (customLoader != null) {
+        full = await customLoader(_dateParam);
+      } else {
+        try {
+          full = await _activitiesDs.getLiveTrackingFull(
+            activeOnly: false,
+            date: _dateParam,
+            limit: 100,
+            offset: 0,
+          );
+        } catch (_) {
+          // Fallback: attendance/live or mine sessions for roles without tracking/live access.
+          try {
+            full = await _attendanceDs.getLiveAttendance(
+              active: false,
+              date: _dateParam,
+              limit: 100,
+              offset: 0,
+            );
+          } catch (_) {
+            full = await _attendanceDs.getMineSessions(date: _dateParam);
+          }
+        }
       }
 
-      raw = _parseSessionItems(full);
-      total = (full['total'] as num?)?.toInt() ?? raw.length;
+      final raw = _parseSessionItems(full);
+      final total = (full['total'] as num?)?.toInt() ?? raw.length;
 
       if (!mounted) return;
       setState(() {
@@ -143,23 +146,16 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
 
   void _scheduleLiveRefresh() {
     _liveRefresh?.cancel();
-    if (_mode != _TrackingMode.live) return;
+    final hasLive = _isTodaySelected && _items.any((e) => e.isLive);
+    if (!hasLive) return;
     _liveRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) _load(silent: true);
     });
   }
 
-  void _setMode(_TrackingMode mode) {
-    if (mode == _TrackingMode.live && !_isTodaySelected) return;
-    if (_mode == mode) return;
-    setState(() => _mode = mode);
-    _load();
-  }
-
   Future<void> _shiftDate(int days) async {
     setState(() {
       _selectedDate = _selectedDate.add(Duration(days: days));
-      _ensureTimelineIfPast();
     });
     await _load();
   }
@@ -174,7 +170,6 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
     if (picked == null) return;
     setState(() {
       _selectedDate = picked;
-      _ensureTimelineIfPast();
     });
     await _load();
   }
@@ -199,8 +194,6 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
   List<LiveTrackingItemModel> get _teamItems =>
       _filtered.where((e) => !_isMine(e)).toList();
 
-  int get _liveCount => _items.where((e) => e.isLive).length;
-  int get _openVisits => _items.where((e) => e.isOpenVisit).length;
   int get _userCount =>
       _items.map((e) => e.userId).where((e) => e.isNotEmpty).toSet().length;
   int get _siteCount =>
@@ -240,7 +233,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Attendance tracking by user — live presence and day history.',
+                    'Attendance timeline — live presence and day history.',
                     style: GoogleFonts.outfit(
                       fontSize: 13,
                       fontWeight: FontWeight.w400,
@@ -249,23 +242,13 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  if (_isTodaySelected) ...[
-                    _ModeToggle(
-                      mode: _mode,
-                      onChanged: _setMode,
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_mode == _TrackingMode.timeline || !_isTodaySelected)
-                    _DateBar(
-                      date: _selectedDate,
-                      onPrev: () => _shiftDate(-1),
-                      onNext: () => _shiftDate(1),
-                      onPick: _pickDate,
-                      onRefresh: () => _load(),
-                    )
-                  else
-                    _LiveBar(onRefresh: () => _load()),
+                  _DateBar(
+                    date: _selectedDate,
+                    onPrev: () => _shiftDate(-1),
+                    onNext: () => _shiftDate(1),
+                    onPick: _pickDate,
+                    onRefresh: () => _load(),
+                  ),
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -281,12 +264,8 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
                       children: [
                         Expanded(
                           child: _MetricInline(
-                            label: _mode == _TrackingMode.live
-                                ? 'Live'
-                                : 'Users',
-                            value: _mode == _TrackingMode.live
-                                ? '$_liveCount'
-                                : '$_userCount',
+                            label: 'Users',
+                            value: '$_userCount',
                           ),
                         ),
                         Container(
@@ -296,12 +275,8 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
                         ),
                         Expanded(
                           child: _MetricInline(
-                            label: _mode == _TrackingMode.live
-                                ? 'Open'
-                                : 'Sessions',
-                            value: _mode == _TrackingMode.live
-                                ? '$_openVisits'
-                                : '$_total',
+                            label: 'Sessions',
+                            value: '$_total',
                           ),
                         ),
                         Container(
@@ -431,9 +406,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            _mode == _TrackingMode.live
-                ? 'No users checked in right now.'
-                : 'No attendance sessions for ${Fmt.dateShort(_selectedDate)}.',
+            'No attendance sessions for ${Fmt.dateShort(_selectedDate)}.',
             textAlign: TextAlign.center,
             style: GoogleFonts.outfit(
               fontSize: 14,
@@ -468,116 +441,6 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _ModeToggle extends StatelessWidget {
-  final _TrackingMode mode;
-  final ValueChanged<_TrackingMode> onChanged;
-
-  const _ModeToggle({required this.mode, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _ModeChip(
-              selected: mode == _TrackingMode.timeline,
-              title: 'Timeline',
-              subtitle: 'Day history + route',
-              icon: Icons.timeline_rounded,
-              onTap: () => onChanged(_TrackingMode.timeline),
-            ),
-          ),
-          Expanded(
-            child: _ModeChip(
-              selected: mode == _TrackingMode.live,
-              title: 'Live tracking',
-              subtitle: 'Field users now',
-              icon: Icons.sensors_rounded,
-              accentLive: true,
-              onTap: () => onChanged(_TrackingMode.live),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ModeChip extends StatelessWidget {
-  final bool selected;
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool accentLive;
-  final VoidCallback onTap;
-
-  const _ModeChip({
-    required this.selected,
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.onTap,
-    this.accentLive = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final color = accentLive ? const Color(0xFF059669) : AppColors.primary;
-    return Material(
-      color: selected ? color.withValues(alpha: 0.1) : Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? color : AppColors.grey,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: GoogleFonts.outfit(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: selected ? color : AppColors.secondary,
-                      ),
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.outfit(
-                        fontSize: 10.5,
-                        color: AppColors.grey,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -642,62 +505,6 @@ class _DateBar extends StatelessWidget {
             onPressed: onRefresh,
             icon: const Icon(Icons.refresh_rounded, size: 20),
             visualDensity: VisualDensity.compact,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LiveBar extends StatelessWidget {
-  final VoidCallback onRefresh;
-
-  const _LiveBar({required this.onRefresh});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: const BoxDecoration(
-              color: Color(0xFF10B981),
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Live right now · auto-refreshes every 30s',
-              style: GoogleFonts.outfit(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w500,
-                color: AppColors.secondary,
-              ),
-            ),
-          ),
-          TextButton.icon(
-            onPressed: onRefresh,
-            icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: Text(
-              'Refresh',
-              style: GoogleFonts.outfit(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.primary,
-              visualDensity: VisualDensity.compact,
-            ),
           ),
         ],
       ),

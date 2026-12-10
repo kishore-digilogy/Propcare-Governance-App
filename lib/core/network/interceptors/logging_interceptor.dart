@@ -1,5 +1,3 @@
-import 'dart:developer' as developer;
-
 import 'package:dio/dio.dart';
 
 import '../../utils/app_logger.dart';
@@ -24,31 +22,42 @@ class LoggingInterceptor extends Interceptor {
       }
     });
     if (options.data != null) {
-      log.writeln('  Body    : ${options.data}');
+      final rawStr = options.data.toString();
+      if (options.path.contains('/attendance/pings') && rawStr.length > 500) {
+        final count = (options.data is Map && options.data['items'] is List)
+            ? (options.data['items'] as List).length
+            : null;
+        log.writeln(
+          '  Body    : [Pings batch${count != null ? ' ($count items)' : ''} — truncated from ${rawStr.length} chars so response log stays unclipped]',
+        );
+      } else {
+        log.writeln('  Body    : $rawStr');
+      }
     } else {
       log.writeln('  Body    : (none)');
     }
     log.writeln(sep);
 
     AppLogger.info(log.toString());
-    developer.log(log.toString(), name: 'HTTP');
 
     super.onRequest(options, handler);
   }
 
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
+    final status = response.statusCode ?? 0;
+    final succeeded = status >= 200 && status < 300;
     final sep = '─' * 60;
     final log = StringBuffer()
       ..writeln(sep)
       ..writeln('📥  RESPONSE')
-      ..writeln('  Status  : ${response.statusCode}')
-      ..writeln('  URL     : ${response.requestOptions.uri}')
-      ..writeln('  Body    : ${response.data}')
+      ..writeln('  Status    : ${response.statusCode}')
+      ..writeln('  Succeeded : $succeeded')
+      ..writeln('  URL       : ${response.requestOptions.uri}')
+      ..writeln('  Body      : ${response.data}')
       ..writeln(sep);
 
     AppLogger.info(log.toString());
-    developer.log(log.toString(), name: 'HTTP');
 
     super.onResponse(response, handler);
   }
@@ -67,7 +76,6 @@ class LoggingInterceptor extends Interceptor {
         ..writeln('  Body    : ${err.response?.data}')
         ..writeln(sep);
       AppLogger.info(log.toString());
-      developer.log(log.toString(), name: 'HTTP');
       super.onError(err, handler);
       return;
     }
@@ -82,7 +90,6 @@ class LoggingInterceptor extends Interceptor {
       ..writeln(sep);
 
     AppLogger.error(log.toString(), err, err.stackTrace);
-    developer.log(log.toString(), name: 'HTTP', error: err);
 
     super.onError(err, handler);
   }
