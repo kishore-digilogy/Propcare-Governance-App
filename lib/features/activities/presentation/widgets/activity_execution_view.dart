@@ -114,6 +114,17 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   int _selectedMachineTab = 0;
   final Set<String> _expandedMachineUnits = {};
 
+  bool get _isClusterHeadChecklistHidden {
+    final actRole = widget.activityDetail.activity.role.trim().toUpperCase();
+    final isActivityClusterHead = actRole == 'CLUSTER_HEAD' ||
+        actRole == 'GROUP_CLUSTER_HEAD' ||
+        actRole == 'CLUSTER HEAD' ||
+        actRole == 'GROUP CLUSTER HEAD' ||
+        actRole.contains('CLUSTER_HEAD') ||
+        actRole.contains('CLUSTER HEAD');
+    return isActivityClusterHead || HiveStorage.isClusterHead;
+  }
+
   bool _isMomPointUpdating(String pointId) {
     final id = widget.updatingMomPointId;
     return id != null && id.isNotEmpty && id == pointId;
@@ -1230,10 +1241,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     bool isTablet,
   ) {
     final isCompleted = _isReadOnly;
-    // Walk-around from activity.template (EHS, Cluster Lead, etc.) — not gated
-    // on the logged-in user's role. Machine Tech uses Equipment - PPM instead.
-    final showWalkAroundChecklist = act.template.isNotEmpty;
-    final showEquipmentPpmChecklist = act.isMachineTechnician;
+    // Walk-around from activity.template (EHS, Cluster Lead, etc.) — hidden
+    // for Cluster Head roles. Machine Tech uses Equipment - PPM instead.
+    final hideChecklist = _isClusterHeadChecklistHidden;
+    final showWalkAroundChecklist = !hideChecklist && act.template.isNotEmpty;
+    final showEquipmentPpmChecklist = !hideChecklist && act.isMachineTechnician;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1521,7 +1533,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   final clientMetLabel = _clientMet == null
                       ? 'Not selected'
                       : (_clientMet! ? 'Yes' : 'No');
-                  if (act.template.isNotEmpty) {
+                  if (!_isClusterHeadChecklistHidden && act.template.isNotEmpty) {
                     final answeredCount = act.template
                         .where(
                           (t) => _checklistStatus[t.key]?.isNotEmpty == true,
@@ -5339,7 +5351,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               _buildMasterRow(
                 'Current Step',
                 _currentStep == 0
-                    ? (isTablet ? 'Walk Around Checklist' : 'Checklist')
+                    ? (_isClusterHeadChecklistHidden
+                        ? 'Visit Details'
+                        : (isTablet ? 'Walk Around Checklist' : 'Checklist'))
                     : (isTablet ? 'MOM & Email' : 'MOM'),
               ),
               _buildMasterRow('Status', act.statusLabel, isStatus: true),
@@ -5520,7 +5534,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     final site = widget.activityDetail.site;
     final missingRemarks = <String>[];
 
-    if (act.template.isNotEmpty) {
+    if (!_isClusterHeadChecklistHidden && act.template.isNotEmpty) {
       for (final item in act.template) {
         final status = _checklistStatus[item.key];
         final remarks = _remarksControllers[item.key]?.text.trim() ?? '';
@@ -5530,7 +5544,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       }
     }
 
-    if (act.isMachineTechnician) {
+    if (!_isClusterHeadChecklistHidden && act.isMachineTechnician) {
       for (final row in MachineryPpmCatalog.expandAll(site.ppmMachinery)) {
         final status = _checklistStatus[row.key];
         final remarks = _remarksControllers[row.key]?.text.trim() ?? '';
