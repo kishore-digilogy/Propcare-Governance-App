@@ -83,6 +83,22 @@ class LiveTrackingItemModel {
     return act.isEmpty || act.toLowerCase() == 'null';
   }
 
+  /// Display title normalizing legacy `"Daily site check-in"` to `"Daily check-in"`.
+  static String normalizeTitle(String? raw, {required bool hasActivity}) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty || trimmed.toLowerCase() == 'null') {
+      return hasActivity ? 'Visit' : 'Daily check-in';
+    }
+    final lower = trimmed.toLowerCase();
+    if (lower == 'daily site check-in' || lower == 'daily site check in') {
+      return 'Daily check-in';
+    }
+    return trimmed;
+  }
+
+  String get displayTitle =>
+      normalizeTitle(title, hasActivity: activityId.isNotEmpty);
+
   /// Key used to load a trail: activity for site visits, session for daily duty.
   String get trailKey {
     if (!isDailyDuty && activityId.isNotEmpty) return activityId;
@@ -152,17 +168,19 @@ class LiveTrackingItemModel {
     return LiveTrackingItemModel(
       sessionId: sessionId,
       activityId: activityId,
-      title: json['title']?.toString() ??
-          (activityId.isEmpty ? 'Daily site check-in' : 'Visit'),
+      title: normalizeTitle(
+        json['title']?.toString(),
+        hasActivity: activityId.isNotEmpty,
+      ),
       status: json['status']?.toString() ?? '',
       role: json['role']?.toString() ?? json['userRole']?.toString() ?? '',
       scheduledDate: json['scheduledDate']?.toString(),
       dueDate: json['dueDate']?.toString(),
       visitDate: json['visitDate']?.toString(),
       day: json['day']?.toString(),
-      siteId: json['siteId']?.toString() ?? '',
-      siteName: json['siteName']?.toString() ?? 'Site',
-      siteCode: json['siteCode']?.toString() ?? '',
+      siteId: nullish(json['siteId']) ?? '',
+      siteName: nullish(json['siteName']) ?? '',
+      siteCode: nullish(json['siteCode']) ?? '',
       siteLatitude: parseD(json['siteLatitude']),
       siteLongitude: parseD(json['siteLongitude']),
       geoRadiusMeters: parseD(json['geoRadiusMeters']) ?? 150,

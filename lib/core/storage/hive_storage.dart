@@ -264,6 +264,23 @@ class HiveStorage {
         upper.contains('CLUSTER EXECUTIVE');
   }
 
+  /// Whether [raw] represents the Machine Technician / Equipment PPM role.
+  static bool isMachineTechnicianRole(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return false;
+    final upper = raw.trim().toUpperCase().replaceAll('-', '_');
+    return upper == 'MACHINE_TECHNICIAN' ||
+        upper == 'MACHINE TECHNICIAN' ||
+        upper == 'EQUIPMENT_PPM' ||
+        upper == 'EQUIPMENT PPM' ||
+        upper.contains('MACHINE_TECHNICIAN') ||
+        upper.contains('MACHINE TECHNICIAN') ||
+        upper.contains('EQUIPMENT_PPM') ||
+        upper.contains('EQUIPMENT PPM');
+  }
+
+  /// Whether the logged-in user specifically has a Machine Technician / Equipment PPM role.
+  static bool get isMachineTechnician => isMachineTechnicianRole(userRole);
+
   /// Whether the logged-in user specifically has a COO role.
   static bool get isCoo {
     final raw = userRole;

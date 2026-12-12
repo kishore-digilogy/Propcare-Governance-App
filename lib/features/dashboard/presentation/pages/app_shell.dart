@@ -347,12 +347,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
             isSelected: _activePageIndex == 11,
             onTap: () => setState(() => _activePageIndex = 11),
           ),
-          NavItemData(
-            label: 'Team',
-            icon: Icons.groups_rounded,
-            isSelected: _activePageIndex == 27,
-            onTap: () => setState(() => _activePageIndex = 27),
-          ),
+          // Team tab hidden in Training bottom nav for now.
           NavItemData(
             label: 'Observations',
             icon: Icons.find_in_page_outlined,

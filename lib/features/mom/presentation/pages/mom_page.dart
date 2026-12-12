@@ -11,6 +11,7 @@ import '../bloc/mom_bloc.dart';
 import '../bloc/mom_event.dart';
 import '../bloc/mom_state.dart';
 import '../widgets/mom_activity_form_view.dart';
+import '../widgets/mom_filter_bar.dart';
 
 const _kBlue = Color(0xFF1A73E8);
 const _kSlate = Color(0xFF64748B);
@@ -427,58 +428,101 @@ class _MomViewState extends State<_MomView> {
               ),
               const SizedBox(height: 18),
 
-              // ── Search Input ──────────────────────────────────────────────
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: _kBorder),
-                ),
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (val) {
-                    context.read<MomBloc>().add(SearchMomQueryChanged(val));
-                  },
-                  style: GoogleFonts.outfit(
-                    fontSize: 13,
-                    color: _kDarkText,
+              // ── Search + Filter Row ──────────────────────────────────────
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _kBorder),
+                      ),
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (val) {
+                          context.read<MomBloc>().add(SearchMomQueryChanged(val));
+                        },
+                        style: GoogleFonts.outfit(
+                          fontSize: 13,
+                          color: _kDarkText,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Search site, activity, cluster or zone...',
+                          hintStyle: GoogleFonts.outfit(
+                            fontSize: 13,
+                            color: _kSlate.withValues(alpha: 0.7),
+                          ),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            color: _kSlate,
+                            size: 20,
+                          ),
+                          suffixIcon: _searchController.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(
+                                    Icons.clear_rounded,
+                                    color: _kSlate,
+                                    size: 18,
+                                  ),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    context
+                                        .read<MomBloc>()
+                                        .add(const SearchMomQueryChanged(''));
+                                  },
+                                )
+                              : null,
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  decoration: InputDecoration(
-                    hintText: 'Search site, activity, cluster or zone...',
-                    hintStyle: GoogleFonts.outfit(
-                      fontSize: 13,
-                      color: _kSlate.withValues(alpha: 0.7),
-                    ),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      color: _kSlate,
-                      size: 20,
-                    ),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(
-                              Icons.clear_rounded,
-                              color: _kSlate,
-                              size: 18,
-                            ),
-                            onPressed: () {
-                              _searchController.clear();
-                              context
-                                  .read<MomBloc>()
-                                  .add(const SearchMomQueryChanged(''));
-                            },
-                          )
-                        : null,
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
+                  const SizedBox(width: 10),
+                  MomFilterButton(
+                    activeCount: state.activeFilterCount,
+                    onTap: () => showMomFilterBottomSheet(
+                      context: context,
+                      state: state,
+                      onApply: (selection) {
+                        context.read<MomBloc>().add(
+                              ApplyMomFilters(
+                                zoneId: selection.zoneId,
+                                clusterId: selection.clusterId,
+                                siteId: selection.siteId,
+                                datePreset: selection.datePreset,
+                                fromDate: selection.fromDate,
+                                toDate: selection.toDate,
+                              ),
+                            );
+                      },
                     ),
                   ),
-                ),
+                ],
               ),
-              const SizedBox(height: 18),
-
+              MomActiveFiltersStrip(
+                state: state,
+                onClearAll: () {
+                  context.read<MomBloc>().add(const ApplyMomFilters());
+                },
+              ),
+              if (state.isFiltering) ...[
+                const SizedBox(height: 10),
+                const ClipRRect(
+                  borderRadius: BorderRadius.all(Radius.circular(4)),
+                  child: LinearProgressIndicator(
+                    minHeight: 3,
+                    color: Color(0xFFEA580C),
+                    backgroundColor: Color(0xFFFFEDD5),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
               // ── Activities Table / Mobile Cards / Sites Fallback ───────────
               if (hasActivities)
                 (isWide
@@ -1345,6 +1389,7 @@ class _MomViewState extends State<_MomView> {
 
   Widget _buildEmptyState(MomLoaded state) {
     final isSearchActive = state.searchQuery.isNotEmpty;
+    final hasFilters = state.hasActiveFilters;
 
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
@@ -1366,7 +1411,7 @@ class _MomViewState extends State<_MomView> {
           ),
           const SizedBox(height: 16),
           Text(
-            isSearchActive
+            (isSearchActive || hasFilters)
                 ? 'No matching activities found'
                 : 'No Activities in this view',
             style: GoogleFonts.outfit(
@@ -1377,12 +1422,35 @@ class _MomViewState extends State<_MomView> {
           ),
           const SizedBox(height: 6),
           Text(
-            isSearchActive
-                ? 'Try adjusting your search keywords.'
+            (isSearchActive || hasFilters)
+                ? 'Try adjusting your search or filter selections.'
                 : 'Governance visits will appear here.',
             textAlign: TextAlign.center,
             style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
           ),
+          if (hasFilters) ...[
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () {
+                context.read<MomBloc>().add(const ApplyMomFilters());
+              },
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: Text(
+                'Clear Filters',
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFEA580C),
+                side: const BorderSide(color: Color(0xFFFDBA74)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1444,14 +1512,19 @@ class _MetricCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  title,
-                  style: GoogleFonts.outfit(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: isSelected ? activeColor : _kSlate,
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: isSelected ? activeColor : _kSlate,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 4),
                 Icon(
                   icon,
                   size: 16,

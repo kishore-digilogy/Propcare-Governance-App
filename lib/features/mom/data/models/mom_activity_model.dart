@@ -202,7 +202,9 @@ class MomActivityModel {
   final String siteName;
   final String siteCode;
   final String siteCity;
+  final String zoneId;
   final String zoneName;
+  final String clusterId;
   final String clusterName;
   final String role;
   final String roleLabel;
@@ -227,7 +229,9 @@ class MomActivityModel {
     required this.siteName,
     this.siteCode = '',
     this.siteCity = '',
+    this.zoneId = '',
     this.zoneName = '',
+    this.clusterId = '',
     this.clusterName = '',
     required this.role,
     required this.roleLabel,
@@ -259,7 +263,9 @@ class MomActivityModel {
       siteName: json['siteName']?.toString() ?? '',
       siteCode: json['siteCode']?.toString() ?? '',
       siteCity: json['siteCity']?.toString() ?? '',
+      zoneId: json['zoneId']?.toString() ?? '',
       zoneName: json['zoneName']?.toString() ?? '',
+      clusterId: json['clusterId']?.toString() ?? '',
       clusterName: json['clusterName']?.toString() ?? '',
       role: json['role']?.toString() ?? '',
       roleLabel: json['roleLabel']?.toString() ?? (json['role']?.toString() ?? ''),

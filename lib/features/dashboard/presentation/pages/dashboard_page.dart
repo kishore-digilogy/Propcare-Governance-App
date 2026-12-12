@@ -51,7 +51,8 @@ const _kBg = Colors.white;
 // ─────────────────────────────────────────────────────────────────────────────
 
 class DashboardPage extends StatelessWidget {
-  const DashboardPage({super.key});
+  final DashboardBloc? bloc;
+  const DashboardPage({super.key, this.bloc});
 
   @visibleForTesting
   static Widget testableStatGrid({required DashboardModel data}) =>
@@ -59,6 +60,12 @@ class DashboardPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (bloc != null) {
+      return BlocProvider.value(
+        value: bloc!,
+        child: const _DashboardView(),
+      );
+    }
     return BlocProvider(
       create: (_) =>
           DashboardBloc(dataSource: DashboardRemoteDataSourceImpl())
@@ -762,7 +769,24 @@ class _BodyState extends State<_Body> {
     );
   }
 
+  bool _isMachineTechnicianScope(DashboardModel data) {
+    final selected = widget.selectedRole
+        ?.split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (selected != null && selected.isNotEmpty) {
+      return selected.every(HiveStorage.isMachineTechnicianRole);
+    }
+    final apiRole = data.overview.selectedRole.trim();
+    if (apiRole.isNotEmpty && apiRole.toUpperCase() != 'OVERALL') {
+      return HiveStorage.isMachineTechnicianRole(apiRole);
+    }
+    return HiveStorage.isMachineTechnician;
+  }
+
   Widget _buildGovernanceOverviewPage(DashboardModel data) {
+    final hideRenewalsAndSurveys = _isMachineTechnicianScope(data);
     return LayoutBuilder(
       builder: (context, constraints) {
         // final isWide = constraints.maxWidth >= 720;
@@ -826,21 +850,21 @@ class _BodyState extends State<_Body> {
                 ),
                 const SizedBox(height: 14),
 
-                // ── Unique & attractive divider
-             //   const _DueSitesDivider(),
-                const SizedBox(height: 14),
-
-                // ── Due sites bar (Calendar icon + 30d/60d/90d dot stats)
-                _DueSitesBar(renewals: data.renewals),
-                const SizedBox(height: 14),
+                if (!hideRenewalsAndSurveys) ...[
+                  // ── Due sites bar (Calendar icon + 30d/60d/90d dot stats)
+                  _DueSitesBar(renewals: data.renewals),
+                  const SizedBox(height: 14),
+                ],
 
                 // ── Governance Compliance Donut Card (with % On Track + Breakdown)
                 _GovernanceCard(overview: data.overview),
                 const SizedBox(height: 14),
 
-                // ── Surveys Card matching Web design
-                _WebSurveysCard(surveys: data.overview.surveys),
-                const SizedBox(height: 14),
+                if (!hideRenewalsAndSurveys) ...[
+                  // ── Surveys Card matching Web design
+                  _WebSurveysCard(surveys: data.overview.surveys),
+                  const SizedBox(height: 14),
+                ],
 
                 // ── Governance Parameters Grid matching Web design
                 if (data.overview.governanceParams.isNotEmpty) ...[
@@ -7492,11 +7516,10 @@ class _GovernanceCardState extends State<GovernanceCard> {
   @override
   Widget build(BuildContext context) {
     final completed = widget.overview.governanceCompleted;
-    // Pending = due + pending (matches governance.open); Planned = open + completed
     final pendingDue = widget.overview.governanceDue +
         widget.overview.governancePending;
-    final planned =
-        widget.overview.governanceOpen + widget.overview.governanceCompleted;
+    // Planned = Completed + Pending across all roles.
+    final planned = completed + pendingDue;
     final total = planned + completed + pendingDue;
     final categories =
         _computeCategories(planned, completed, pendingDue, total);

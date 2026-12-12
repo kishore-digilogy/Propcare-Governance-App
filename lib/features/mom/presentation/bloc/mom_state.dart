@@ -21,8 +21,16 @@ class MomLoading extends MomState {
 class MomLoaded extends MomState {
   final MomBySiteModel data;
   final List<MomActivityModel> allActivities;
+  final List<MomActivityModel> baseActivities;
   final int selectedTabIndex; // 0 = All, 1 = Pending, 2 = Completed
   final String searchQuery;
+  final String? selectedZoneId;
+  final String? selectedClusterId;
+  final String? selectedSiteId;
+  final String? selectedDatePreset;
+  final String? fromDate;
+  final String? toDate;
+  final bool isFiltering;
 
   // Selected site and activities
   final MomSiteItemModel? selectedSite;
@@ -41,8 +49,16 @@ class MomLoaded extends MomState {
   const MomLoaded({
     required this.data,
     this.allActivities = const [],
+    this.baseActivities = const [],
     this.selectedTabIndex = 0,
     this.searchQuery = '',
+    this.selectedZoneId,
+    this.selectedClusterId,
+    this.selectedSiteId,
+    this.selectedDatePreset,
+    this.fromDate,
+    this.toDate,
+    this.isFiltering = false,
     this.selectedSite,
     this.isSiteActivitiesLoading = false,
     this.siteActivities = const [],
@@ -54,20 +70,51 @@ class MomLoaded extends MomState {
     this.updatingMomPointId,
   });
 
+  bool get hasActiveFilters => activeFilterCount > 0;
+
+  int get activeFilterCount {
+    int count = 0;
+    if (selectedZoneId != null && selectedZoneId!.isNotEmpty) count++;
+    if (selectedClusterId != null && selectedClusterId!.isNotEmpty) count++;
+    if (selectedSiteId != null && selectedSiteId!.isNotEmpty) count++;
+    if ((fromDate != null && fromDate!.isNotEmpty) ||
+        (toDate != null && toDate!.isNotEmpty) ||
+        (selectedDatePreset != null &&
+            selectedDatePreset!.isNotEmpty &&
+            selectedDatePreset != 'all')) {
+      count++;
+    }
+    return count;
+  }
+
+  /// Unfiltered MOM list used to populate Site/Zone/Cluster filter choices
+  /// so irrelevant or random sites outside the current list are never shown.
+  List<MomActivityModel> get filterSourceActivities {
+    final source = baseActivities.isNotEmpty ? baseActivities : allActivities;
+    if (selectedTabIndex == 1) {
+      final pending = source.where((a) => a.isPending).toList();
+      if (pending.isNotEmpty) return pending;
+    } else if (selectedTabIndex == 2) {
+      final completed = source.where((a) => a.isSent).toList();
+      if (completed.isNotEmpty) return completed;
+    }
+    return source;
+  }
+
   /// Total count across all activities
-  int get allCount => allActivities.isNotEmpty
+  int get allCount => (allActivities.isNotEmpty || hasActiveFilters)
       ? allActivities.length
       : data.items.fold(0, (sum, item) => sum + item.total);
 
   /// Pending count (where MOM is pending / not sent)
-  int get pendingCount => allActivities.isNotEmpty
+  int get pendingCount => (allActivities.isNotEmpty || hasActiveFilters)
       ? allActivities.where((a) => a.isPending).length
       : (data.pending > 0
           ? data.pending
           : data.items.fold(0, (sum, item) => sum + item.pending));
 
   /// Completed count (where MOM is sent)
-  int get completedCount => allActivities.isNotEmpty
+  int get completedCount => (allActivities.isNotEmpty || hasActiveFilters)
       ? allActivities.where((a) => a.isSent).length
       : (data.completed > 0
           ? data.completed
@@ -107,6 +154,7 @@ class MomLoaded extends MomState {
 
   /// Filtered sites list fallback if activities aren't loaded individually
   List<MomSiteItemModel> get filteredItems {
+    if (hasActiveFilters) return const [];
     final query = searchQuery.trim().toLowerCase();
 
     return data.items.where((item) {
@@ -136,8 +184,16 @@ class MomLoaded extends MomState {
   MomLoaded copyWith({
     MomBySiteModel? data,
     List<MomActivityModel>? allActivities,
+    List<MomActivityModel>? baseActivities,
     int? selectedTabIndex,
     String? searchQuery,
+    String? Function()? selectedZoneId,
+    String? Function()? selectedClusterId,
+    String? Function()? selectedSiteId,
+    String? Function()? selectedDatePreset,
+    String? Function()? fromDate,
+    String? Function()? toDate,
+    bool? isFiltering,
     MomSiteItemModel? Function()? selectedSite,
     bool? isSiteActivitiesLoading,
     List<MomActivityModel>? siteActivities,
@@ -151,8 +207,22 @@ class MomLoaded extends MomState {
     return MomLoaded(
       data: data ?? this.data,
       allActivities: allActivities ?? this.allActivities,
+      baseActivities: baseActivities ?? this.baseActivities,
       selectedTabIndex: selectedTabIndex ?? this.selectedTabIndex,
       searchQuery: searchQuery ?? this.searchQuery,
+      selectedZoneId:
+          selectedZoneId != null ? selectedZoneId() : this.selectedZoneId,
+      selectedClusterId: selectedClusterId != null
+          ? selectedClusterId()
+          : this.selectedClusterId,
+      selectedSiteId:
+          selectedSiteId != null ? selectedSiteId() : this.selectedSiteId,
+      selectedDatePreset: selectedDatePreset != null
+          ? selectedDatePreset()
+          : this.selectedDatePreset,
+      fromDate: fromDate != null ? fromDate() : this.fromDate,
+      toDate: toDate != null ? toDate() : this.toDate,
+      isFiltering: isFiltering ?? this.isFiltering,
       selectedSite:
           selectedSite != null ? selectedSite() : this.selectedSite,
       isSiteActivitiesLoading:
@@ -176,8 +246,16 @@ class MomLoaded extends MomState {
   List<Object?> get props => [
         data,
         allActivities,
+        baseActivities,
         selectedTabIndex,
         searchQuery,
+        selectedZoneId,
+        selectedClusterId,
+        selectedSiteId,
+        selectedDatePreset,
+        fromDate,
+        toDate,
+        isFiltering,
         selectedSite,
         isSiteActivitiesLoading,
         siteActivities,

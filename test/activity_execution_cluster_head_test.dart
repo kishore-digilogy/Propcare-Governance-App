@@ -14,6 +14,7 @@ class _StubActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
 ActivityDetailModel _makeDetail({
   required String role,
   required List<ActivityTemplateItemModel> template,
+  String status = 'OPEN',
 }) {
   return ActivityDetailModel(
     activity: ActivityItemDetailModel(
@@ -22,8 +23,8 @@ ActivityDetailModel _makeDetail({
       role: role,
       kind: 'GOVERNANCE',
       title: '$role Visit',
-      status: 'OPEN',
-      statusLabel: 'Scheduled',
+      status: status,
+      statusLabel: status == 'COMPLETED' ? 'Completed' : 'Scheduled',
       clientType: 'A+',
       code: 'ACT-09006',
       functionLabel: role,
@@ -138,5 +139,66 @@ void main() {
     expect(find.textContaining('Walk Around Checklist'), findsNothing);
     expect(find.text('Client Meeting'), findsNothing);
     expect(find.text('Visit Details'), findsWidgets);
+  });
+
+  testWidgets('Governance MOM uses Points Discussed card UI with Add Point and Raise Ticket', (tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    HiveStorage.mockUserRole = 'CRRM';
+    final detail = _makeDetail(role: 'EHS', template: templateItems, status: 'COMPLETED');
+    final bloc = ActivitiesBloc(remoteDataSource: _StubActivitiesRemoteDataSource());
+    addTearDown(bloc.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ActivityExecutionView(
+            activityDetail: detail,
+            isSubmittingVisit: false,
+            isSendingMom: false,
+            bloc: bloc,
+            onBack: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Add Point'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Add Point'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('PropCare Attendees', skipOffstage: false), findsOneWidget);
+    expect(find.text('Meeting Attendees', skipOffstage: false), findsNothing);
+    expect(find.text('Points Discussed'), findsOneWidget);
+    expect(find.text('Capture actions, owners & target dates'), findsOneWidget);
+    expect(find.text('No points yet'), findsOneWidget);
+
+    await tester.tap(find.text('Add Point'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No points yet'), findsNothing);
+    expect(find.text('1'), findsWidgets);
+    expect(find.text('Observation / Action'), findsOneWidget);
+    expect(find.text('Operations'), findsOneWidget);
+    expect(find.text('Raise Ticket'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Raise Ticket'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Raise Ticket'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Coming Soon'), findsOneWidget);
+    await tester.tap(find.text('Got it'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Coming Soon'), findsNothing);
   });
 }

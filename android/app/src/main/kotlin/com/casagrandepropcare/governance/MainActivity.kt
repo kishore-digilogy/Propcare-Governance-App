@@ -5,10 +5,14 @@ import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
     private var bridge: TrackingBridge? = null
+    private var speechBridge: SpeechBridge? = null
+    private var pdfBridge: PdfDownloadBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         bridge = TrackingBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        speechBridge = SpeechBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        pdfBridge = PdfDownloadBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onStart() {
@@ -30,6 +34,10 @@ class MainActivity : FlutterActivity() {
         TrackingService.setAppInForeground(this, false)
         bridge?.dispose()
         bridge = null
+        speechBridge?.dispose()
+        speechBridge = null
+        pdfBridge?.dispose()
+        pdfBridge = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

@@ -9,7 +9,15 @@ import '../models/mom_by_site_model.dart';
 
 abstract class MomRemoteDataSource {
   Future<MomBySiteModel> getMomBySite();
-  Future<List<MomActivityModel>> getGovernanceActivities();
+  Future<List<MomActivityModel>> getGovernanceActivities({
+    String? zoneId,
+    String? clusterId,
+    String? siteId,
+    String? fromDate,
+    String? toDate,
+    int limit = 200,
+    int offset = 0,
+  });
   Future<List<MomActivityModel>> getSiteMomActivities({required String siteId});
   Future<MomActivityModel> sendMomEmail({
     required String activityId,
@@ -48,14 +56,29 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
   }
 
   @override
-  Future<List<MomActivityModel>> getGovernanceActivities() async {
+  Future<List<MomActivityModel>> getGovernanceActivities({
+    String? zoneId,
+    String? clusterId,
+    String? siteId,
+    String? fromDate,
+    String? toDate,
+    int limit = 200,
+    int offset = 0,
+  }) async {
     // MOM & Email list must use /activities/mom — same as web.
     // /activities?kind=GOVERNANCE also returns open visits that are not
     // MOM-eligible, which inflated All/Pending counts (e.g. 4 vs API total 3).
     const path = '/activities/mom';
-    final queryParams = {
-      'limit': 200,
-      'offset': 0,
+    final queryParams = <String, dynamic>{
+      if (zoneId != null && zoneId.trim().isNotEmpty) 'zoneId': zoneId.trim(),
+      if (clusterId != null && clusterId.trim().isNotEmpty)
+        'clusterId': clusterId.trim(),
+      if (siteId != null && siteId.trim().isNotEmpty) 'siteId': siteId.trim(),
+      if (fromDate != null && fromDate.trim().isNotEmpty)
+        'fromDate': fromDate.trim(),
+      if (toDate != null && toDate.trim().isNotEmpty) 'toDate': toDate.trim(),
+      'limit': limit,
+      'offset': offset,
       '_t': DateTime.now().millisecondsSinceEpoch,
     };
     final options = Options(

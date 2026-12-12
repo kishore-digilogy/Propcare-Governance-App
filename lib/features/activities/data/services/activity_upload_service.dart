@@ -32,7 +32,7 @@ class ActivityUploadService {
 
   final Dio _dio;
 
-  Future<EmailAttachmentModel> uploadFile({
+  Future<(Map<String, dynamic>?, String, String?)> _uploadRaw({
     required String fileName,
     Uint8List? bytes,
     String? filePath,
@@ -68,12 +68,38 @@ class ActivityUploadService {
 
     // Prefer explicit upload id keys used by Digilogy /uploads
     final id = (obj?['id'] ??
-            obj?['uploadId'] ??
-            obj?['fileId'] ??
-            (data is Map ? data['uploadId'] : null))
-        ?.toString()
-        .trim() ??
+                obj?['uploadId'] ??
+                obj?['fileId'] ??
+                (data is Map ? data['uploadId'] : null))
+            ?.toString()
+            .trim() ??
         '';
+
+    final directUrl = (obj?['url'] ??
+            obj?['fileUrl'] ??
+            obj?['downloadUrl'] ??
+            obj?['path'] ??
+            (data is Map ? data['url'] : null))
+        ?.toString()
+        .trim();
+
+    if (id.isEmpty && (directUrl == null || directUrl.isEmpty)) {
+      throw Exception('Invalid upload response');
+    }
+
+    return (obj, id, directUrl);
+  }
+
+  Future<EmailAttachmentModel> uploadFile({
+    required String fileName,
+    Uint8List? bytes,
+    String? filePath,
+  }) async {
+    final (obj, id, _) = await _uploadRaw(
+      fileName: fileName,
+      bytes: bytes,
+      filePath: filePath,
+    );
     if (id.isEmpty) {
       throw Exception('Invalid upload response');
     }
@@ -82,6 +108,25 @@ class ActivityUploadService {
       'id': id,
       if ((obj?['name']?.toString() ?? '').isEmpty) 'name': fileName,
     });
+  }
+
+  /// Uploads a photo via `/uploads` and returns its persisted URL.
+  Future<String> uploadPhotoUrl({
+    required String fileName,
+    Uint8List? bytes,
+    String? filePath,
+  }) async {
+    final (_, id, directUrl) = await _uploadRaw(
+      fileName: fileName,
+      bytes: bytes,
+      filePath: filePath,
+    );
+    if (directUrl != null && directUrl.isNotEmpty) {
+      return directUrl;
+    }
+    final base = _dio.options.baseUrl.replaceAll(RegExp(r'/$'), '');
+    if (base.isEmpty) return '/uploads/$id?view=1';
+    return '$base/uploads/$id?view=1';
   }
 
   /// Downloads attachment bytes via authenticated [Dio] for in-app preview.

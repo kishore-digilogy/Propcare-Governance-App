@@ -23,6 +23,7 @@ class MomBloc extends Bloc<MomEvent, MomState> {
             activitiesDataSource ?? ActivitiesRemoteDataSourceImpl(),
         super(const MomInitial()) {
     on<LoadMomBySite>(_onLoadMomBySite);
+    on<ApplyMomFilters>(_onApplyMomFilters);
     on<ChangeMomTab>(_onChangeMomTab);
     on<SearchMomQueryChanged>(_onSearchMomQueryChanged);
     on<SelectMomSite>(_onSelectMomSite);
@@ -34,6 +35,111 @@ class MomBloc extends Bloc<MomEvent, MomState> {
     on<UpdateMomPointStatusAction>(_onUpdateMomPointStatusAction);
   }
 
+  MomBySiteModel _synthesizeSiteData(List<MomActivityModel> activities) {
+    if (activities.isEmpty) return MomBySiteModel.empty;
+    final siteMap = <String, List<MomActivityModel>>{};
+    for (final a in activities) {
+      final sid = a.siteId.isNotEmpty ? a.siteId : 'default_site';
+      siteMap.putIfAbsent(sid, () => []).add(a);
+    }
+
+    final siteItems = <MomSiteItemModel>[];
+    int pending = 0;
+    int completed = 0;
+    for (final entry in siteMap.entries) {
+      final acts = entry.value;
+      final first = acts.first;
+      final p = acts.where((a) => a.isPending).length;
+      final c = acts.where((a) => a.isSent).length;
+      pending += p;
+      completed += c;
+
+      siteItems.add(
+        MomSiteItemModel(
+          siteId: entry.key,
+          siteName: first.siteName.isNotEmpty ? first.siteName : 'Site',
+          siteCode: first.siteCode,
+          siteCity: first.siteCity,
+          siteClientType: first.clientType,
+          zoneName: first.zoneName,
+          clusterName: first.clusterName,
+          siteStatus: 'LIVE',
+          pending: p,
+          completed: c,
+          total: acts.length,
+        ),
+      );
+    }
+
+    return MomBySiteModel(
+      items: siteItems,
+      pending: pending,
+      completed: completed,
+    );
+  }
+
+  Future<(MomBySiteModel, List<MomActivityModel>)> _fetchMomData({
+    String? zoneId,
+    String? clusterId,
+    String? siteId,
+    String? fromDate,
+    String? toDate,
+  }) async {
+    final hasQueryFilters = (zoneId != null && zoneId.trim().isNotEmpty) ||
+        (clusterId != null && clusterId.trim().isNotEmpty) ||
+        (siteId != null && siteId.trim().isNotEmpty) ||
+        (fromDate != null && fromDate.trim().isNotEmpty) ||
+        (toDate != null && toDate.trim().isNotEmpty);
+
+    List<MomActivityModel> activities = [];
+    try {
+      activities = await dataSource.getGovernanceActivities(
+        zoneId: zoneId,
+        clusterId: clusterId,
+        siteId: siteId,
+        fromDate: fromDate,
+        toDate: toDate,
+      );
+    } catch (e) {
+      developer.log('Failed to fetch governance activities: $e', name: 'MOM');
+    }
+
+    if (hasQueryFilters) {
+      return (_synthesizeSiteData(activities), activities);
+    }
+
+    MomBySiteModel siteData = MomBySiteModel.empty;
+    try {
+      siteData = await dataSource.getMomBySite();
+    } catch (e) {
+      developer.log('Failed to fetch mom by site: $e', name: 'MOM');
+    }
+
+    if (siteData.items.isEmpty && activities.isNotEmpty) {
+      siteData = _synthesizeSiteData(activities);
+    } else if (activities.isEmpty && siteData.items.isNotEmpty) {
+      // Fallback: pull per-site from /activities/mom — never invent placeholder rows.
+      final fetched = <MomActivityModel>[];
+      for (final site in siteData.items) {
+        try {
+          final siteActs =
+              await dataSource.getSiteMomActivities(siteId: site.siteId);
+          fetched.addAll(siteActs);
+        } catch (e) {
+          developer.log(
+            'Failed to fetch site activities for ${site.siteId}: $e',
+            name: 'MOM',
+          );
+        }
+      }
+      if (fetched.isNotEmpty) {
+        activities = fetched;
+      }
+    }
+
+    return (siteData, activities);
+  }
+
   Future<void> _onLoadMomBySite(
     LoadMomBySite event,
     Emitter<MomState> emit,
@@ -43,92 +149,32 @@ class MomBloc extends Bloc<MomEvent, MomState> {
       emit(const MomLoading());
     }
 
+    final activeLoaded =
+        (event.isRefresh && currentState is MomLoaded) ? currentState : null;
+
     try {
-      // 1. Fetch activities & sites
-      List<MomActivityModel> activities = [];
-      try {
-        activities = await dataSource.getGovernanceActivities();
-      } catch (e) {
-        developer.log('Failed to fetch governance activities: $e', name: 'MOM');
-      }
-
-      MomBySiteModel siteData = MomBySiteModel.empty;
-      try {
-        siteData = await dataSource.getMomBySite();
-      } catch (e) {
-        developer.log('Failed to fetch mom by site: $e', name: 'MOM');
-      }
-
-      // If siteData is empty but activities exist, synthesize siteData
-      if (siteData.items.isEmpty && activities.isNotEmpty) {
-        final siteMap = <String, List<MomActivityModel>>{};
-        for (final a in activities) {
-          final sid = a.siteId.isNotEmpty ? a.siteId : 'default_site';
-          siteMap.putIfAbsent(sid, () => []).add(a);
-        }
-
-        final siteItems = <MomSiteItemModel>[];
-        int pending = 0;
-        int completed = 0;
-        for (final entry in siteMap.entries) {
-          final acts = entry.value;
-          final first = acts.first;
-          final p = acts.where((a) => a.isPending).length;
-          final c = acts.where((a) => a.isSent).length;
-          pending += p;
-          completed += c;
-
-          siteItems.add(
-            MomSiteItemModel(
-              siteId: entry.key,
-              siteName: first.siteName.isNotEmpty ? first.siteName : 'Site',
-              siteCode: first.siteCode,
-              siteCity: first.siteCity,
-              siteClientType: first.clientType,
-              zoneName: first.zoneName,
-              clusterName: first.clusterName,
-              siteStatus: 'LIVE',
-              pending: p,
-              completed: c,
-              total: acts.length,
-            ),
-          );
-        }
-
-        siteData = MomBySiteModel(
-          items: siteItems,
-          pending: pending,
-          completed: completed,
-        );
-      } else if (activities.isEmpty && siteData.items.isNotEmpty) {
-        // Fallback: pull per-site from /activities/mom — never invent placeholder rows.
-        final fetched = <MomActivityModel>[];
-        for (final site in siteData.items) {
-          try {
-            final siteActs =
-                await dataSource.getSiteMomActivities(siteId: site.siteId);
-            fetched.addAll(siteActs);
-          } catch (e) {
-            developer.log(
-              'Failed to fetch site activities for ${site.siteId}: $e',
-              name: 'MOM',
-            );
-          }
-        }
-        if (fetched.isNotEmpty) {
-          activities = fetched;
-        }
-      }
+      final (siteData, activities) = await _fetchMomData(
+        zoneId: activeLoaded?.selectedZoneId,
+        clusterId: activeLoaded?.selectedClusterId,
+        siteId: activeLoaded?.selectedSiteId,
+        fromDate: activeLoaded?.fromDate,
+        toDate: activeLoaded?.toDate,
+      );
 
       if (currentState is MomLoaded) {
+        final preserveBase =
+            activeLoaded != null && activeLoaded.hasActiveFilters;
         emit(currentState.copyWith(
           data: siteData,
           allActivities: activities,
+          baseActivities: preserveBase ? currentState.baseActivities : activities,
+          isFiltering: false,
         ));
       } else {
         emit(MomLoaded(
           data: siteData,
           allActivities: activities,
+          baseActivities: activities,
         ));
       }
     } on DioException catch (e) {
@@ -138,6 +184,83 @@ class MomBloc extends Bloc<MomEvent, MomState> {
       emit(MomError(msg?.toString() ?? 'Unable to connect to server.'));
     } catch (e) {
       emit(MomError(e.toString()));
+    }
+  }
+
+  Future<void> _onApplyMomFilters(
+    ApplyMomFilters event,
+    Emitter<MomState> emit,
+  ) async {
+    final currentState = state;
+    if (currentState is MomLoaded) {
+      emit(currentState.copyWith(
+        selectedZoneId: () => event.zoneId,
+        selectedClusterId: () => event.clusterId,
+        selectedSiteId: () => event.siteId,
+        selectedDatePreset: () => event.datePreset,
+        fromDate: () => event.fromDate,
+        toDate: () => event.toDate,
+        isFiltering: true,
+        actionError: () => null,
+      ));
+    } else {
+      emit(const MomLoading());
+    }
+
+    try {
+      final (siteData, activities) = await _fetchMomData(
+        zoneId: event.zoneId,
+        clusterId: event.clusterId,
+        siteId: event.siteId,
+        fromDate: event.fromDate,
+        toDate: event.toDate,
+      );
+
+      final hasQueryFilters = (event.zoneId != null && event.zoneId!.trim().isNotEmpty) ||
+          (event.clusterId != null && event.clusterId!.trim().isNotEmpty) ||
+          (event.siteId != null && event.siteId!.trim().isNotEmpty) ||
+          (event.fromDate != null && event.fromDate!.trim().isNotEmpty) ||
+          (event.toDate != null && event.toDate!.trim().isNotEmpty);
+
+      final latest = state;
+      if (latest is MomLoaded) {
+        emit(latest.copyWith(
+          data: siteData,
+          allActivities: activities,
+          baseActivities: hasQueryFilters && latest.baseActivities.isNotEmpty
+              ? latest.baseActivities
+              : activities,
+          selectedZoneId: () => event.zoneId,
+          selectedClusterId: () => event.clusterId,
+          selectedSiteId: () => event.siteId,
+          selectedDatePreset: () => event.datePreset,
+          fromDate: () => event.fromDate,
+          toDate: () => event.toDate,
+          isFiltering: false,
+        ));
+      } else {
+        emit(MomLoaded(
+          data: siteData,
+          allActivities: activities,
+          baseActivities: activities,
+          selectedZoneId: event.zoneId,
+          selectedClusterId: event.clusterId,
+          selectedSiteId: event.siteId,
+          selectedDatePreset: event.datePreset,
+          fromDate: event.fromDate,
+          toDate: event.toDate,
+        ));
+      }
+    } catch (e) {
+      final latest = state;
+      if (latest is MomLoaded) {
+        emit(latest.copyWith(
+          isFiltering: false,
+          actionError: () => 'Failed to load filtered MOM activities.',
+        ));
+      } else {
+        emit(MomError(e.toString()));
+      }
     }
   }
 

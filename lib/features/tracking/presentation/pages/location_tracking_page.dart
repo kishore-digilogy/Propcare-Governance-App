@@ -651,9 +651,10 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
     final item = widget.item;
     final isMine = widget.isMine;
     final title = _displayName;
+    final roleText = item.userRole.isNotEmpty ? item.userRole : item.role;
     final subtitle = isMine
-        ? item.title
-        : '${item.userRole.isNotEmpty ? item.userRole : item.role} · ${item.siteName}';
+        ? (item.displayTitle.isNotEmpty ? item.displayTitle : roleText)
+        : roleText;
     final colors = _avatarColors;
 
     return Container(
@@ -734,28 +735,17 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
                       ],
                     ),
                     const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.outfit(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                    if (item.siteCode.isNotEmpty) ...[
-                      const SizedBox(height: 6),
+                    if (subtitle.isNotEmpty)
                       Text(
-                        item.siteCode,
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.outfit(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.3,
-                          color: const Color(0xFF94A3B8),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF64748B),
                         ),
                       ),
-                    ],
                   ],
                 ),
               ),
@@ -775,7 +765,7 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    item.title,
+                    item.displayTitle,
                     style: GoogleFonts.outfit(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -823,9 +813,6 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
                       checkOutLng: _checkOutLng ??
                           item.checkOutLongitude ??
                           item.lastLongitude,
-                      siteLat: item.siteLatitude,
-                      siteLng: item.siteLongitude,
-                      siteName: item.siteName,
                       checkInBattery: item.checkInBatteryPercent,
                       checkOutBattery: item.checkOutBatteryPercent,
                       lastBattery: item.lastBatteryPercent,
@@ -903,9 +890,6 @@ class _CheckTrack extends StatelessWidget {
   final double? checkInLng;
   final double? checkOutLat;
   final double? checkOutLng;
-  final double? siteLat;
-  final double? siteLng;
-  final String siteName;
   final int? checkInBattery;
   final int? checkOutBattery;
   final int? lastBattery;
@@ -918,9 +902,6 @@ class _CheckTrack extends StatelessWidget {
     this.checkInLng,
     this.checkOutLat,
     this.checkOutLng,
-    required this.siteLat,
-    required this.siteLng,
-    required this.siteName,
     this.checkInBattery,
     this.checkOutBattery,
     this.lastBattery,
@@ -929,11 +910,11 @@ class _CheckTrack extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasOut = checkOutAt != null;
-    // Address must reflect GPS of the event — site master lat/lng only as last resort.
-    final inLat = checkInLat ?? siteLat;
-    final inLng = checkInLng ?? siteLng;
-    final outLat = checkOutLat ?? siteLat;
-    final outLng = checkOutLng ?? siteLng;
+    // Address must reflect GPS of the event only (no fallback to default site coords/name).
+    final inLat = checkInLat;
+    final inLng = checkInLng;
+    final outLat = checkOutLat;
+    final outLng = checkOutLng;
     return Column(
       children: [
         _TrackStep(
@@ -947,7 +928,7 @@ class _CheckTrack extends StatelessWidget {
           address: _addressBlock(
             lat: inLat,
             lng: inLng,
-            fallback: siteName,
+            emptyText: '—',
           ),
         ),
         _TrackStep(
@@ -965,7 +946,7 @@ class _CheckTrack extends StatelessWidget {
           address: _addressBlock(
             lat: outLat,
             lng: outLng,
-            fallback: hasOut || isLive ? siteName : 'No checkout yet',
+            emptyText: hasOut || isLive ? '—' : 'No checkout yet',
           ),
         ),
       ],
@@ -975,7 +956,7 @@ class _CheckTrack extends StatelessWidget {
   Widget _addressBlock({
     required double? lat,
     required double? lng,
-    required String fallback,
+    required String emptyText,
   }) {
     if (lat != null && lng != null && lat != 0 && lng != 0) {
       return GeoAddressText(
@@ -984,7 +965,6 @@ class _CheckTrack extends StatelessWidget {
         // Live GPS path — do not snap to registered office/site labels.
         liveGps: true,
         showCoordinatesFallback: true,
-        fallbackText: fallback,
         maxLines: 2,
         style: GoogleFonts.outfit(
           fontSize: 12,
@@ -995,7 +975,7 @@ class _CheckTrack extends StatelessWidget {
       );
     }
     return Text(
-      fallback,
+      emptyText,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: GoogleFonts.outfit(

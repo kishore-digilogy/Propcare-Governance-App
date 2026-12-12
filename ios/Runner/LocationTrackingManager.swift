@@ -785,7 +785,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         let batchCount = selectedItems.count
         let itemsToSend = selectedItems
 
-        let rawBase = defaults.string(forKey: Keys.baseUrl) ?? "https://stagegovernance.digilogy.dev/api"
+        let rawBase = defaults.string(forKey: Keys.baseUrl) ?? "https://governance.digilogy.dev/api"
         let cleanBase = rawBase.hasSuffix("/") ? rawBase : "\(rawBase)/"
         let normalizedBase = cleanBase.hasSuffix("api/") ? cleanBase : "\(cleanBase)api/"
         guard let url = URL(string: "\(normalizedBase)attendance/pings") else { return }
@@ -797,7 +797,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("1", forHTTPHeaderField: "X-PropCare-Request")
 
-        let origin = defaults.string(forKey: Keys.origin) ?? "https://stagegovernance.digilogy.dev"
+        let origin = defaults.string(forKey: Keys.origin) ?? "https://governance.digilogy.dev"
         request.setValue(origin, forHTTPHeaderField: "Origin")
 
         if let sessionCookie = defaults.string(forKey: Keys.sessionCookie), !sessionCookie.isEmpty {

@@ -34,6 +34,28 @@ class SearchMomQueryChanged extends MomEvent {
   List<Object?> get props => [query];
 }
 
+class ApplyMomFilters extends MomEvent {
+  final String? zoneId;
+  final String? clusterId;
+  final String? siteId;
+  final String? datePreset;
+  final String? fromDate;
+  final String? toDate;
+
+  const ApplyMomFilters({
+    this.zoneId,
+    this.clusterId,
+    this.siteId,
+    this.datePreset,
+    this.fromDate,
+    this.toDate,
+  });
+
+  @override
+  List<Object?> get props =>
+      [zoneId, clusterId, siteId, datePreset, fromDate, toDate];
+}
+
 class SelectMomSite extends MomEvent {
   final MomSiteItemModel site;
   const SelectMomSite(this.site);

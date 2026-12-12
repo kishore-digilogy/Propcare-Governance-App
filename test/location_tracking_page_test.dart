@@ -65,10 +65,71 @@ void main() {
       expect(find.text('Ganga Ganesh'), findsOneWidget);
       expect(find.text('Live'), findsOneWidget);
 
+      expect(find.text('Daily site check-in'), findsNothing);
+
       // Summary shows total Users / Sessions / Sites for the day.
       expect(find.text('Users'), findsOneWidget);
       expect(find.text('Sessions'), findsOneWidget);
       expect(find.text('Sites'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Shows roles only on user cards without site name or site code',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LocationTrackingPage(
+            loadSessions: (date) async => {
+              'date': date,
+              'total': 2,
+              'items': [
+                {
+                  'sessionId': 'sess-no-site',
+                  'activityId': null,
+                  'title': 'Daily site check-in',
+                  'status': 'CHECKED_OUT',
+                  'role': 'MACHINE_TECHNICIAN',
+                  'siteId': 'site-1',
+                  'siteName': 'Casagrande propcare',
+                  'siteCode': 'casa21',
+                  'userId': 'u-sabari',
+                  'userName': 'Sabarinathan',
+                  'userRole': 'MACHINE_TECHNICIAN',
+                  'checkInAt': '2026-12-10T06:11:00.000Z',
+                  'checkOutAt': '2026-12-10T06:33:00.000Z',
+                  'trackingActive': false,
+                },
+                {
+                  'sessionId': 'sess-with-site',
+                  'activityId': 'act-2',
+                  'title': 'Site Visit',
+                  'status': 'CHECKED_OUT',
+                  'role': 'LD_HEAD',
+                  'siteId': 'site-2',
+                  'siteName': 'Casagrande propcare',
+                  'siteCode': 'casa21',
+                  'userId': 'u-ganga',
+                  'userName': 'Ganga Ganesh',
+                  'userRole': 'LD_HEAD',
+                  'checkInAt': '2026-12-10T09:31:10.179Z',
+                  'checkOutAt': '2026-12-10T10:14:20.456Z',
+                  'trackingActive': false,
+                },
+              ],
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sabarinathan'), findsOneWidget);
+      expect(find.text('MACHINE_TECHNICIAN'), findsOneWidget);
+      expect(find.text('Ganga Ganesh'), findsOneWidget);
+      expect(find.text('LD_HEAD'), findsOneWidget);
+      expect(find.textContaining('Casagrande'), findsNothing);
+      expect(find.text('casa21'), findsNothing);
     },
   );
 }

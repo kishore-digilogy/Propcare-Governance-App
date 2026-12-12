@@ -78,6 +78,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('VISIT'), findsOneWidget);
+      expect(find.text('Daily check-in'), findsOneWidget);
+      expect(find.text('Daily site check-in'), findsNothing);
       expect(find.text('Completed'), findsOneWidget);
       expect(find.text('CHECK-IN'), findsOneWidget);
       expect(find.text('CHECK-OUT'), findsOneWidget);
@@ -240,7 +242,8 @@ void main() {
         find.text('Blue route shown · tap again for full route'),
         findsNothing,
       );
-      expect(find.text('Route · Apple', skipOffstage: false), findsOneWidget);
+      expect(find.text('Route', skipOffstage: false), findsOneWidget);
+      expect(find.textContaining('Route · ', skipOffstage: false), findsNothing);
     },
   );
 

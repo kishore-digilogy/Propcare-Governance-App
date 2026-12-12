@@ -420,5 +420,29 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'Training submenu hides Team tab while preserving Activities, Observations, and Reports',
+      (tester) async {
+        HiveStorage.mockUserRole = 'LD_HEAD';
+        final testPages = List.generate(29, (i) => Scaffold(body: Text('Page $i')));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AppShell(pages: testPages),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Training'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Back'), findsOneWidget);
+        expect(find.text('Activities'), findsOneWidget);
+        expect(find.text('Team'), findsNothing);
+        expect(find.text('Observations'), findsOneWidget);
+        expect(find.text('Reports'), findsOneWidget);
+      },
+    );
   });
 }

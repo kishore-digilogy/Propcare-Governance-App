@@ -90,5 +90,9 @@
 		<string>PropCare Governance requires camera access to capture odometer photos during attendance check-in/out, and to upload photos for site audits, issues, and checklist verification.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>PropCare Governance requires photo library access to upload documentation, audit evidence, and issue reports.</string>
+		<key>NSMicrophoneUsageDescription</key>
+		<string>PropCare Governance uses your microphone for voice-to-text input when logging site observations.</string>
+		<key>NSSpeechRecognitionUsageDescription</key>
+		<string>PropCare Governance uses speech recognition to convert your voice notes into site observation text.</string>
 	</dict>
 </plist>

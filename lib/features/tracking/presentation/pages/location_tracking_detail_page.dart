@@ -827,7 +827,7 @@ class _LocationTrackingDetailPageState
       MaterialPageRoute(
         builder: (_) => _FullscreenRouteMapPage(
           title: item.userName,
-          subtitle: item.siteName,
+          subtitle: item.userRole.isNotEmpty ? item.userRole : item.role,
           initialCamera: _initialCamera,
           markers: _markers(),
           polylines: _polylines(),
@@ -1186,7 +1186,7 @@ class _LocationTrackingDetailPageState
               ),
             ),
             Text(
-              '${item.userRole.isNotEmpty ? item.userRole : item.role} · ${item.siteName}',
+              item.userRole.isNotEmpty ? item.userRole : item.role,
               style: GoogleFonts.outfit(
                 fontSize: 11.5,
                 color: AppColors.grey,
@@ -1231,7 +1231,7 @@ class _LocationTrackingDetailPageState
                       _MetricsGrid(
                         checkIn: _checkInLabel,
                         checkOut: _checkOutLabel,
-                        visit: item.title,
+                        visit: item.displayTitle,
                         status: _statusLabel,
                         isLive: item.isLive,
                       ),
@@ -1245,7 +1245,7 @@ class _LocationTrackingDetailPageState
                             ? 'Travel · ${_selectedTravelStartAt != null ? Fmt.time(_selectedTravelStartAt) : 'Start'} → ${_selectedTravelEndAt != null ? Fmt.time(_selectedTravelEndAt) : 'End'}'
                             : item.isLive
                                 ? 'Live · ${item.userName}'
-                                : 'Route · ${item.siteName}',
+                                : 'Route',
                         onMapCreated: (c) => _mapController = c,
                         onFullscreen: _openFullscreenMap,
                         pointCount: _selectedTravelPoints != null

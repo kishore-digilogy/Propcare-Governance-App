@@ -457,11 +457,11 @@ class TrackingService : Service(), LocationListener {
         val siteId = prefs.getString(KEY_SITE_ID, "") ?: ""
         val sessionKey = prefs.getString(KEY_SESSION_ID, "") ?: ""
         val tracking = prefs.getBoolean(KEY_TRACKING, false)
-        val baseUrl = prefs.getString(KEY_BASE_URL, "https://stagegovernance.digilogy.dev/api") ?: "https://stagegovernance.digilogy.dev/api"
+        val baseUrl = prefs.getString(KEY_BASE_URL, "https://governance.digilogy.dev/api") ?: "https://governance.digilogy.dev/api"
         val sessionCookie = prefs.getString(KEY_SESSION_COOKIE, "") ?: ""
         val csrfToken = prefs.getString(KEY_CSRF_TOKEN, "") ?: ""
         val authToken = prefs.getString(KEY_AUTH_TOKEN, "") ?: ""
-        val origin = prefs.getString(KEY_ORIGIN, "https://stagegovernance.digilogy.dev") ?: "https://stagegovernance.digilogy.dev"
+        val origin = prefs.getString(KEY_ORIGIN, "https://governance.digilogy.dev") ?: "https://governance.digilogy.dev"
 
         if (!tracking && siteId.isEmpty() && activityId.isEmpty() && sessionKey.isEmpty()) return
 

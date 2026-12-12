@@ -1241,13 +1241,13 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         ),
         const SizedBox(height: 14),
 
-        // Meeting Attendees
-        _fieldLabel('Meeting Attendees'),
+        // PropCare Attendees
+        _fieldLabel('PropCare Attendees'),
         _readonlyOrEditableField(
           controller: _meetingAttendeesController,
           isReadonly: isSent,
           maxLines: 2,
-          hint: 'Names Of People Who Attended This Meeting',
+          hint: 'Names Of PropCare Attendees',
         ),
         const SizedBox(height: 14),
 
