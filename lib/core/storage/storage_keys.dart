@@ -15,6 +15,11 @@ class StorageKeys {
   static const String userName = 'user_name';
   static const String userRole = 'user_role';
 
+  /// L&D module gates from GET /ld-transition/access
+  static const String ldAccessAllowed = 'ld_access_allowed';
+  static const String ldAccessTransition = 'ld_access_transition';
+  static const String ldAccessTraining = 'ld_access_training';
+
   // App flags & history
   /// Legacy boolean flag (pre story v2). Prefer [onboardingVersion].
   static const String isOnboardingSeen = 'is_onboarding_seen';

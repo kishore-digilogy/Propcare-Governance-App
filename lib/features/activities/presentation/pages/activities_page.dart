@@ -167,13 +167,15 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     final clusterId = widget.initialClusterId?.trim().isEmpty == true
         ? null
         : widget.initialClusterId;
+    // Banner ("Showing: …") only for dashboard-pushed filter snapshots.
+    // Shell tabs (e.g. Training Activities with initialKind) keep metric cards.
     _fromDashboardStatus = status != null ||
         widget.initialOps ||
         role != null ||
-        kind != null ||
         zoneId != null ||
         clusterId != null ||
-        _isolateFromDashboard;
+        widget.initialIncludeTraining ||
+        (_isolateFromDashboard && kind != null);
 
     final period = _resolvedPeriod();
     if (!_isolateFromDashboard) {

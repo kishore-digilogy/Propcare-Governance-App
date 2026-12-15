@@ -1,8 +1,10 @@
 package com.casagrandepropcare.governance
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 
 /**
@@ -18,6 +20,17 @@ class BootReceiver : BroadcastReceiver() {
         val prefs = context.getSharedPreferences(TrackingService.PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(TrackingService.KEY_TRACKING, false)) return
         val sessionId = prefs.getString(TrackingService.KEY_SESSION_ID, null) ?: return
+
+        val fine = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        // Starting FGS without location permission kills the process on many real devices.
+        if (!fine && !coarse) return
 
         val service = Intent(context, TrackingService::class.java).apply {
             action = TrackingService.ACTION_START

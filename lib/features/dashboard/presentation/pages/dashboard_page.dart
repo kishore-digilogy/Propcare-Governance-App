@@ -23,6 +23,7 @@ import '../../../attendance/presentation/pages/attendance_page.dart';
 import '../../../governance_matrix/presentation/pages/governance_matrix_page.dart';
 import '../../../issues/presentation/pages/issues_page.dart';
 import '../../../reports/presentation/pages/reports_page.dart';
+import '../../../role_access/presentation/pages/role_access_page.dart';
 import '../../../sites/presentation/pages/all_sites_page.dart';
 import '../../../sites/presentation/pages/renewal_sites_page.dart';
 import '../../../sites/presentation/pages/site_detail_page.dart';
@@ -635,6 +636,11 @@ class _BodyState extends State<_Body> {
     super.initState();
     _activeToggle = widget.isOverviewRestricted ? 1 : 0;
     _pageController = PageController(initialPage: _activeToggle);
+    HiveStorage.ldAccessNotifier.addListener(_onLdAccessChanged);
+  }
+
+  void _onLdAccessChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -647,6 +653,7 @@ class _BodyState extends State<_Body> {
 
   @override
   void dispose() {
+    HiveStorage.ldAccessNotifier.removeListener(_onLdAccessChanged);
     _pageController.dispose();
     _scrollController.dispose();
     _scrollOffset.dispose();
@@ -794,6 +801,8 @@ class _BodyState extends State<_Body> {
         return RefreshIndicator(
           color: _kBlue,
           onRefresh: () async {
+            // Flip Check in / Open from GET /attendance/active (not only KPI cards).
+            DutyUiSync.requestServerRefresh();
             final overall = (widget.selectedDueFrom == null ||
                     widget.selectedDueFrom!.isEmpty) &&
                 (widget.selectedDueTo == null ||
@@ -857,7 +866,67 @@ class _BodyState extends State<_Body> {
                 ],
 
                 // ── Governance Compliance Donut Card (with % On Track + Breakdown)
-                _GovernanceCard(overview: data.overview),
+                Builder(
+                  builder: (context) {
+                    final zoneId = widget.selectedZoneId?.trim();
+                    final clusterId = widget.selectedClusterId?.trim();
+                    final roleCode = widget.selectedRole?.trim();
+
+                    String? zoneLabel;
+                    if (zoneId != null && zoneId.isNotEmpty) {
+                      zoneLabel = data.workspace.zones
+                              .where((z) => z.id == zoneId)
+                              .firstOrNull
+                              ?.name ??
+                          zoneId;
+                    }
+
+                    String? clusterLabel;
+                    if (clusterId != null && clusterId.isNotEmpty) {
+                      clusterLabel = data.workspace.clusters
+                              .where((c) => c.id == clusterId)
+                              .firstOrNull
+                              ?.name ??
+                          clusterId;
+                    }
+
+                    // Role badge only for a non-default applied role
+                    // (hidden on first visit with own role / OVERALL).
+                    String? roleLabel;
+                    if (roleCode != null && roleCode.isNotEmpty) {
+                      final parts = roleCode
+                          .split(',')
+                          .map((e) => e.trim())
+                          .where((e) => e.isNotEmpty);
+                      final mine =
+                          HiveStorage.userRole?.trim().toUpperCase() ?? '';
+                      final active = parts.where((r) {
+                        final u = r.toUpperCase();
+                        if (u == 'OVERALL' || u == 'ALL') return false;
+                        if (u == 'CRRM' ||
+                            u == 'SUPER_ADMIN' ||
+                            u == 'SUPERADMIN' ||
+                            u == 'ADMIN') {
+                          return false;
+                        }
+                        if (mine.isNotEmpty && u == mine) return false;
+                        return true;
+                      });
+                      if (active.isNotEmpty) {
+                        final first = active.first;
+                        roleLabel = HiveStorage.knownRoles[first.toUpperCase()] ??
+                            first;
+                      }
+                    }
+
+                    return _GovernanceCard(
+                      overview: data.overview,
+                      selectedRoleLabel: roleLabel,
+                      selectedZoneLabel: zoneLabel,
+                      selectedClusterLabel: clusterLabel,
+                    );
+                  },
+                ),
                 const SizedBox(height: 14),
 
                 if (!hideRenewalsAndSurveys) ...[
@@ -932,8 +1001,10 @@ class _BodyState extends State<_Body> {
   Widget _buildQuickActionsPage(DashboardModel data) {
     return RefreshIndicator(
       color: _kBlue,
-      onRefresh: () async =>
-          context.read<DashboardBloc>().add(const LoadDashboard()),
+      onRefresh: () async {
+        DutyUiSync.requestServerRefresh();
+        context.read<DashboardBloc>().add(const LoadDashboard());
+      },
       child: ListView(
         key: const PageStorageKey('quick_actions_page'),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -1378,13 +1449,14 @@ class _QuickActionsGridView extends StatelessWidget {
           iconColor: const Color(0xFF2563EB),
           bgColor: const Color(0xFFEFF6FF),
         ),
-        (
-          title: 'Training',
-          subtitle: 'Training modules, sessions & certifications',
-          icon: Icons.school_outlined,
-          iconColor: const Color(0xFF2563EB),
-          bgColor: const Color(0xFFEFF6FF),
-        ),
+        if (HiveStorage.ldTrainingAccess)
+          (
+            title: 'Training',
+            subtitle: 'Training modules, sessions & certifications',
+            icon: Icons.school_outlined,
+            iconColor: const Color(0xFF2563EB),
+            bgColor: const Color(0xFFEFF6FF),
+          ),
         (
           title: 'Role & Access',
           subtitle: 'User roles, permissions & site scope',
@@ -1638,11 +1710,7 @@ class _QuickActionsGridView extends StatelessWidget {
     if (title == 'Role & Access' || title == 'Roles') {
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => const PlaceholderPageView(
-            title: 'Role & Access',
-            parentTitle: 'Role & Access management is coming soon',
-            icon: Icons.badge_outlined,
-          ),
+          builder: (_) => const RoleAccessPage(showBackButton: true),
         ),
       );
       return;
@@ -3217,6 +3285,10 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
   /// don't rewrite what counts as the default/current role.
   String? _sessionBaselineRole;
 
+  /// True after the user taps Apply with any non-default filter.
+  /// First dashboard visit stays false so Period stays un-highlighted.
+  bool _userAppliedFilters = false;
+
   /// Default / current-role scope from API or logged-in user.
   /// Applied for data, but must not count as a user-applied filter.
   String? get _baselineRole {
@@ -3226,15 +3298,21 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
     final fromApi = widget.data.overview.selectedRole.trim();
     final mineUpper = mine?.toUpperCase();
 
+    // Elevated roles start from OVERALL — never lock baseline to a picked API role.
     if (mineUpper == 'CRRM' ||
         mineUpper == 'SUPER_ADMIN' ||
         mineUpper == 'SUPERADMIN' ||
-        mineUpper == 'ADMIN') {
-      _sessionBaselineRole = fromApi.isNotEmpty ? fromApi : 'OVERALL';
+        mineUpper == 'ADMIN' ||
+        mineUpper == 'CEO' ||
+        mineUpper == 'COO') {
+      _sessionBaselineRole = 'OVERALL';
     } else if (mine != null && mine.isNotEmpty) {
       _sessionBaselineRole = mine;
     } else {
-      _sessionBaselineRole = fromApi.isNotEmpty ? fromApi : 'OVERALL';
+      _sessionBaselineRole =
+          (fromApi.isNotEmpty && fromApi.toUpperCase() != 'OVERALL')
+              ? fromApi
+              : 'OVERALL';
     }
     return _sessionBaselineRole;
   }
@@ -3251,7 +3329,12 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
       return true;
     }
     final baseline = _baselineRole?.trim().toUpperCase();
-    if (baseline != null && baseline.isNotEmpty && u == baseline) return true;
+    if (baseline != null &&
+        baseline.isNotEmpty &&
+        baseline != 'OVERALL' &&
+        u == baseline) {
+      return true;
+    }
     final mine = HiveStorage.userRole?.trim().toUpperCase();
     if (mine != null && mine.isNotEmpty && u == mine) return true;
     return false;
@@ -3263,6 +3346,24 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
     if (roles.isEmpty) return false;
     if (roles.length == 1 && _isDefaultRole(roles.first)) return false;
     return roles.any((r) => !_isDefaultRole(r));
+  }
+
+  bool _isDefaultThisMonthDates(String? from, String? to) {
+    if ((from == null || from.isEmpty) && (to == null || to.isEmpty)) {
+      return false; // Overall
+    }
+    if (from == null || to == null || from.isEmpty || to.isEmpty) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    String api(DateTime d) {
+      final y = d.year.toString().padLeft(4, '0');
+      final m = d.month.toString().padLeft(2, '0');
+      final day = d.day.toString().padLeft(2, '0');
+      return '$y-$m-$day';
+    }
+    final monthFrom = api(DateTime(today.year, today.month, 1));
+    final monthTo = api(DateTime(today.year, today.month + 1, 0));
+    return from == monthFrom && to == monthTo;
   }
 
   List<String> _splitCsv(String? raw) {
@@ -3923,7 +4024,9 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
     final bool hasRoleFilter =
         !HiveStorage.isClusterExecutive && roles.isNotEmpty;
 
-    // This Month is the default period — applied for API, but not shown as "active" UI.
+    // This Month is the default period — alone it does not count as "active".
+    // After the user Applies any non-default filter (role/zone/cluster/period),
+    // Period container stays highlighted even if period remains This Month.
     final periodLabel = _periodChipLabel();
     final isDefaultThisMonth = periodLabel == 'This Month';
     final hasNonDefaultDateFilter =
@@ -3935,7 +4038,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
         (selectedClusterIds.isNotEmpty ? 1 : 0) +
         (hasRoleFilter && _isRoleFilterActive ? 1 : 0) +
         (hasNonDefaultDateFilter ? 1 : 0);
-    final filterActive = activeFilterCount > 0;
+    final filterActive = _userAppliedFilters || activeFilterCount > 0;
 
     return Row(
       children: [
@@ -4083,10 +4186,19 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
             Navigator.of(sheetCtx).pop();
             final overall = (dueFrom == null || dueFrom.isEmpty) &&
                 (dueTo == null || dueTo.isEmpty);
+            final roleParam =
+                roleCodes.isEmpty ? _baselineRole : _joinCsv(roleCodes);
+            final roleActive = _splitCsv(roleParam).any((r) => !_isDefaultRole(r));
+            final applied = zoneIds.isNotEmpty ||
+                clusterIds.isNotEmpty ||
+                roleActive ||
+                overall ||
+                !_isDefaultThisMonthDates(dueFrom, dueTo);
+            setState(() => _userAppliedFilters = applied);
             widget.onFilterChanged(
               _joinCsv(zoneIds),
               _joinCsv(clusterIds),
-              roleCodes.isEmpty ? _baselineRole : _joinCsv(roleCodes),
+              roleParam,
               dueFrom,
               dueTo,
               overall,
@@ -4297,6 +4409,61 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
     super.dispose();
   }
 
+  Widget _filterHighlightChip({
+    required IconData icon,
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+    bool accent = false,
+  }) {
+    final fg = accent
+        ? const Color(0xFFEA580C)
+        : active
+            ? const Color(0xFF1D4ED8)
+            : const Color(0xFF64748B);
+    final bg = accent
+        ? const Color(0xFFFFF7ED)
+        : active
+            ? const Color(0xFFEFF6FF)
+            : const Color(0xFFF8FAFC);
+    final border = accent
+        ? const Color(0xFFFDBA74)
+        : active
+            ? const Color(0xFFBFDBFE)
+            : const Color(0xFFE2E8F0);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: fg),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final zones = widget.data.workspace.zones;
@@ -4418,12 +4585,39 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
       required VoidCallback onToggle,
       required Widget search,
       required List<Widget> children,
+      bool highlighted = false,
+      bool accent = false,
     }) {
+      final borderColor = accent
+          ? const Color(0xFFFDBA74)
+          : highlighted
+              ? const Color(0xFF93C5FD)
+              : const Color(0xFFE2E8F0);
+      final iconBg = accent
+          ? const Color(0xFFFFF7ED)
+          : highlighted
+              ? const Color(0xFFEFF6FF)
+              : const Color(0xFFF1F5F9);
+      final iconFg = accent
+          ? const Color(0xFFEA580C)
+          : highlighted
+              ? const Color(0xFF1D4ED8)
+              : const Color(0xFF64748B);
+      final labelFg = accent
+          ? const Color(0xFFEA580C)
+          : highlighted
+              ? const Color(0xFF1D4ED8)
+              : const Color(0xFF94A3B8);
+
       return Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: accent
+              ? const Color(0xFFFFFBF5)
+              : highlighted
+                  ? const Color(0xFFF8FBFF)
+                  : Colors.white,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          border: Border.all(color: borderColor, width: (highlighted || accent) ? 1.4 : 1),
         ),
         child: Column(
           children: [
@@ -4437,11 +4631,11 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                     Container(
                       width: 36,
                       height: 36,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFF1F5F9),
+                      decoration: BoxDecoration(
+                        color: iconBg,
                         shape: BoxShape.circle,
                       ),
-                      child: Icon(icon, size: 18, color: const Color(0xFF64748B)),
+                      child: Icon(icon, size: 18, color: iconFg),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -4454,15 +4648,17 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.6,
-                              color: const Color(0xFF94A3B8),
+                              color: labelFg,
                             ),
                           ),
                           Text(
                             summary,
                             style: GoogleFonts.outfit(
                               fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF0F172A),
+                              fontWeight: FontWeight.w700,
+                              color: accent
+                                  ? const Color(0xFFC2410C)
+                                  : const Color(0xFF0F172A),
                             ),
                           ),
                         ],
@@ -4472,7 +4668,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                       expanded
                           ? Icons.keyboard_arrow_up_rounded
                           : Icons.keyboard_arrow_down_rounded,
-                      color: const Color(0xFF94A3B8),
+                      color: iconFg,
                     ),
                   ],
                 ),
@@ -4646,7 +4842,68 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
+            // Sticky applied-filter highlights (stay visible while scrolling)
+            SizedBox(
+              height: 34,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  _filterHighlightChip(
+                    icon: Icons.location_city_rounded,
+                    label: zoneLabel(),
+                    active: _draftZones.isNotEmpty,
+                    onTap: () => setState(() {
+                      _expandZone = true;
+                      _expandCluster = false;
+                      _expandRole = false;
+                    }),
+                  ),
+                  const SizedBox(width: 8),
+                  _filterHighlightChip(
+                    icon: Icons.apartment_rounded,
+                    label: clusterLabel(),
+                    active: _draftClusters.isNotEmpty,
+                    onTap: () => setState(() {
+                      _expandCluster = true;
+                      _expandZone = false;
+                      _expandRole = false;
+                    }),
+                  ),
+                  if (widget.hasRoleFilter) ...[
+                    const SizedBox(width: 8),
+                    _filterHighlightChip(
+                      icon: Icons.badge_outlined,
+                      label: roleLabel(),
+                      active: _draftRoles.isNotEmpty,
+                      accent: true,
+                      onTap: () => setState(() {
+                        _expandRole = true;
+                        _expandZone = false;
+                        _expandCluster = false;
+                      }),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  _filterHighlightChip(
+                    icon: Icons.calendar_month_rounded,
+                    label: switch (_periodKey) {
+                      'overall' => 'Overall',
+                      'this_month' => 'This Month',
+                      'this_week' => 'This Week',
+                      'last_7' => 'Last 7 Days',
+                      'last_month' => 'Last Month',
+                      _ => _draftDueFrom != null && _draftDueTo != null
+                          ? '${_formatDisplayDate(_draftDueFrom)} – ${_formatDisplayDate(_draftDueTo)}'
+                          : 'Period',
+                    },
+                    active: _periodKey != 'this_month',
+                    onTap: () {},
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
             Flexible(
               child: SingleChildScrollView(
                 child: Column(
@@ -4656,6 +4913,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                       icon: Icons.location_city_rounded,
                       summary: zoneLabel(),
                       expanded: _expandZone,
+                      highlighted: _draftZones.isNotEmpty,
                       onToggle: () =>
                           setState(() => _expandZone = !_expandZone),
                       search: searchField(
@@ -4704,6 +4962,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                       icon: Icons.apartment_rounded,
                       summary: clusterLabel(),
                       expanded: _expandCluster,
+                      highlighted: _draftClusters.isNotEmpty,
                       onToggle: () =>
                           setState(() => _expandCluster = !_expandCluster),
                       search: searchField(
@@ -4752,6 +5011,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                         icon: Icons.badge_outlined,
                         summary: roleLabel(),
                         expanded: _expandRole,
+                        accent: _draftRoles.isNotEmpty,
                         onToggle: () =>
                             setState(() => _expandRole = !_expandRole),
                         search: searchField(
@@ -7330,7 +7590,17 @@ typedef _SitesByZoneCard = SitesByZoneCard;
 
 class GovernanceCard extends StatefulWidget {
   final OverviewModel overview;
-  const GovernanceCard({super.key, required this.overview});
+  final String? selectedRoleLabel;
+  final String? selectedZoneLabel;
+  final String? selectedClusterLabel;
+
+  const GovernanceCard({
+    super.key,
+    required this.overview,
+    this.selectedRoleLabel,
+    this.selectedZoneLabel,
+    this.selectedClusterLabel,
+  });
 
   @override
   State<GovernanceCard> createState() => _GovernanceCardState();
@@ -7524,6 +7794,54 @@ class _GovernanceCardState extends State<GovernanceCard> {
     final categories =
         _computeCategories(planned, completed, pendingDue, total);
     final compliancePct = widget.overview.compliancePct;
+    final roleLabel = widget.selectedRoleLabel?.trim();
+    final zoneLabel = widget.selectedZoneLabel?.trim();
+    final clusterLabel = widget.selectedClusterLabel?.trim();
+    final hasRoleHighlight =
+        roleLabel != null && roleLabel.isNotEmpty;
+    final hasZoneHighlight =
+        zoneLabel != null && zoneLabel.isNotEmpty;
+    final hasClusterHighlight =
+        clusterLabel != null && clusterLabel.isNotEmpty;
+    final hasFilterHighlights =
+        hasRoleHighlight || hasZoneHighlight || hasClusterHighlight;
+
+    Widget filterChip({
+      required IconData icon,
+      required String label,
+      required Color fg,
+      required Color bg,
+      required Color border,
+    }) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: fg),
+            const SizedBox(width: 5),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 110),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 11.5,
+                  color: fg,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     _RingCategoryLayout? highlightedCat;
     if (_highlightedStatus != null) {
@@ -7605,7 +7923,50 @@ class _GovernanceCardState extends State<GovernanceCard> {
                     ],
                   ),
                 ),
-                if (compliancePct > 0)
+                if (hasFilterHighlights)
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        reverse: true,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (hasZoneHighlight) ...[
+                              filterChip(
+                                icon: Icons.location_city_rounded,
+                                label: zoneLabel!,
+                                fg: const Color(0xFF1D4ED8),
+                                bg: const Color(0xFFEFF6FF),
+                                border: const Color(0xFFBFDBFE),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            if (hasClusterHighlight) ...[
+                              filterChip(
+                                icon: Icons.apartment_rounded,
+                                label: clusterLabel!,
+                                fg: const Color(0xFF0F766E),
+                                bg: const Color(0xFFF0FDFA),
+                                border: const Color(0xFF99F6E4),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            if (hasRoleHighlight)
+                              filterChip(
+                                icon: Icons.person_outline_rounded,
+                                label: roleLabel!,
+                                fg: const Color(0xFFEA580C),
+                                bg: const Color(0xFFFFF7ED),
+                                border: const Color(0xFFFDBA74),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else if (compliancePct > 0)
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,

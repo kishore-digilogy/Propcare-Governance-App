@@ -249,7 +249,7 @@ class _ClockInPageState extends State<ClockInPage> {
           _linkableVisits = [];
         });
       }
-      DutyUiSync.notifyChanged();
+      DutyUiSync.notifyFromApi(checkedIn: false);
     } catch (e) {
       developer.log('ClockIn status sync: $e', name: 'ClockInPage');
       // Offline/error: keep local duty flags if already tracking.
@@ -279,11 +279,11 @@ class _ClockInPageState extends State<ClockInPage> {
   Future<bool> _ensureLocationPermissionsForDuty({
     String actionLabel = 'check in',
   }) {
-    return ensureGpsEnabledForDuty(
+    // Blocks check-in/out API until GPS on + Always + notifications.
+    return ensureDutyPermissionsForApi(
       context,
       actionLabel: actionLabel,
       requireMobile: _controller.isMobile,
-      requestBackgroundPermission: actionLabel == 'check in',
     );
   }
 
@@ -561,10 +561,11 @@ class _ClockInPageState extends State<ClockInPage> {
   Future<LocationResult> _resolveDutyLocation() async {
     final point = _controller.position;
     final at = _controller.positionAt;
+    // 2 minutes: map already has a live fix on this page — skip cold GPS.
     if (point != null &&
         at != null &&
         !_controller.positionSimulated &&
-        DateTime.now().difference(at) < const Duration(seconds: 60)) {
+        DateTime.now().difference(at) < const Duration(minutes: 2)) {
       final battery = await LocationService.readBatteryPercent();
       return LocationResult(
         latitude: point.latitude,
@@ -616,14 +617,29 @@ class _ClockInPageState extends State<ClockInPage> {
         );
       }
 
+      final prepSw = Stopwatch()..start();
       final uploadFuture = () async {
+        final sw = Stopwatch()..start();
         try {
-          return await _uploadOdometerPhoto(capture.photoPath);
+          final id = await _uploadOdometerPhoto(capture.photoPath);
+          developer.log(
+            '⏱ odometer upload ${sw.elapsedMilliseconds}ms',
+            name: 'ClockInPage',
+          );
+          return id;
         } catch (e) {
           throw Exception('Odometer upload failed: $e');
         }
       }();
-      final locFuture = _resolveDutyLocation();
+      final locFuture = () async {
+        final sw = Stopwatch()..start();
+        final loc = await _resolveDutyLocation();
+        developer.log(
+          '⏱ GPS ${sw.elapsedMilliseconds}ms',
+          name: 'ClockInPage',
+        );
+        return loc;
+      }();
       final deviceFuture = DeviceInfoService.buildDevicePayload();
 
       final results = await Future.wait<Object?>([
@@ -631,12 +647,18 @@ class _ClockInPageState extends State<ClockInPage> {
         locFuture,
         deviceFuture,
       ]);
+      developer.log(
+        '⏱ check-in prep total ${prepSw.elapsedMilliseconds}ms '
+        '(upload+GPS+device in parallel)',
+        name: 'ClockInPage',
+      );
       final uploadId = results[0] as String?;
       final loc = results[1] as LocationResult;
       final device = results[2]! as Map<String, dynamic>;
 
       AttendanceDutyResult duty;
       try {
+        final apiSw = Stopwatch()..start();
         duty = await _attendanceDs.dutyCheckIn(
           latitude: loc.latitude,
           longitude: loc.longitude,
@@ -650,6 +672,11 @@ class _ClockInPageState extends State<ClockInPage> {
           // Always false — mock GPS is rejected by stage with 422
           mockLocation: false,
           locationPermission: 'granted',
+        );
+        developer.log(
+          '⏱ check-in API wait ${apiSw.elapsedMilliseconds}ms '
+          '(prep was ${prepSw.elapsedMilliseconds}ms)',
+          name: 'ClockInPage',
         );
       } on AttendanceConflictException catch (e) {
         developer.log('Check-in conflict: $e', name: 'ClockInPage');
@@ -722,6 +749,9 @@ class _ClockInPageState extends State<ClockInPage> {
         }());
       }
 
+      // Drive dashboard CTA from this API success.
+      DutyUiSync.notifyFromApi(checkedIn: true);
+
       if (mounted) {
         setState(() {
           _isServerCheckedIn = true;
@@ -729,7 +759,6 @@ class _ClockInPageState extends State<ClockInPage> {
           _linkableVisits = duty.linkableVisits;
           _selectedVisit = null;
         });
-        DutyUiSync.notifyChanged();
         AppSnackBar.success(
           context,
           title: 'Checked In',
@@ -827,19 +856,41 @@ class _ClockInPageState extends State<ClockInPage> {
         );
       }
 
+      final prepSw = Stopwatch()..start();
       final uploadFuture = () async {
+        final sw = Stopwatch()..start();
         try {
-          return await _uploadOdometerPhoto(capture.photoPath);
+          final id = await _uploadOdometerPhoto(capture.photoPath);
+          developer.log(
+            '⏱ odometer upload ${sw.elapsedMilliseconds}ms',
+            name: 'ClockInPage',
+          );
+          return id;
         } catch (e) {
           throw Exception('Odometer upload failed: $e');
         }
       }();
-      final locFuture = _resolveDutyLocation();
+      final locFuture = () async {
+        final sw = Stopwatch()..start();
+        final loc = await _resolveDutyLocation();
+        developer.log(
+          '⏱ GPS ${sw.elapsedMilliseconds}ms',
+          name: 'ClockInPage',
+        );
+        return loc;
+      }();
       final deviceFuture = DeviceInfoService.buildDevicePayload();
       // Strictly sync all offline/pending location pings BEFORE allowing checkout.
       // If offline or ping API fails, this throws and prevents dutyCheckOut.
-      final flushFuture = LocationTrackingService.instance
-          .ensureAllPendingPingsSyncedForCheckout();
+      final flushFuture = () async {
+        final sw = Stopwatch()..start();
+        await LocationTrackingService.instance
+            .ensureAllPendingPingsSyncedForCheckout();
+        developer.log(
+          '⏱ pending ping flush ${sw.elapsedMilliseconds}ms',
+          name: 'ClockInPage',
+        );
+      }();
 
       final results = await Future.wait<Object?>([
         uploadFuture,
@@ -847,11 +898,17 @@ class _ClockInPageState extends State<ClockInPage> {
         deviceFuture,
         flushFuture,
       ]);
+      developer.log(
+        '⏱ check-out prep total ${prepSw.elapsedMilliseconds}ms '
+        '(upload+GPS+device+ping flush)',
+        name: 'ClockInPage',
+      );
       final uploadId = results[0] as String?;
       final loc = results[1] as LocationResult;
       final device = results[2]! as Map<String, dynamic>;
 
       try {
+        final apiSw = Stopwatch()..start();
         await _attendanceDs.dutyCheckOut(
           latitude: loc.latitude,
           longitude: loc.longitude,
@@ -865,6 +922,11 @@ class _ClockInPageState extends State<ClockInPage> {
           // Always false — mock GPS is rejected by stage with 422
           mockLocation: false,
           locationPermission: 'granted',
+        );
+        developer.log(
+          '⏱ check-out API wait ${apiSw.elapsedMilliseconds}ms '
+          '(prep was ${prepSw.elapsedMilliseconds}ms)',
+          name: 'ClockInPage',
         );
       } catch (e) {
         developer.log('Check-out API error: $e', name: 'ClockInPage');
@@ -890,6 +952,8 @@ class _ClockInPageState extends State<ClockInPage> {
       await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
       await HiveStorage.delete(StorageKeys.activeTrackingSiteId);
       await HiveStorage.delete(StorageKeys.activeTrackingSessionId);
+      await HiveStorage.delete(StorageKeys.activeTrackingStartTime);
+      await HiveStorage.delete(StorageKeys.activeTrackingSiteName);
 
       if (_controller.isCheckedIn) {
         unawaited(() async {
@@ -899,6 +963,9 @@ class _ClockInPageState extends State<ClockInPage> {
         }());
       }
 
+      // Drive dashboard CTA from this API success (before pop / hot restart).
+      DutyUiSync.notifyFromApi(checkedIn: false);
+
       if (mounted) {
         setState(() {
           _isServerCheckedIn = false;
@@ -906,7 +973,6 @@ class _ClockInPageState extends State<ClockInPage> {
           _selectedVisit = null;
           _linkableVisits = [];
         });
-        DutyUiSync.notifyChanged();
         AppSnackBar.success(
           context,
           title: 'Checked Out',

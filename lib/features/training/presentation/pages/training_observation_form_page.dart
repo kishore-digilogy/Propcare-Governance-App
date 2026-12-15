@@ -376,13 +376,8 @@ class _TrainingObservationFormPageState
         'zoneName': _zoneName,
         'clusterId': _clusterId,
         'clusterName': _clusterName,
-        // Send beforePhoto and afterPhoto as null when submitting for now.
-        'items': _items
-            .map((e) => e
-                .toModel()
-                .copyWith(beforePhoto: () => null, afterPhoto: () => null)
-                .toPayloadJson())
-            .toList(),
+        // Photos uploaded via /uploads → send {id} (or null if not uploaded).
+        'items': _items.map((e) => e.toModel().toPayloadJson()).toList(),
       };
 
       final saved = _isEditing

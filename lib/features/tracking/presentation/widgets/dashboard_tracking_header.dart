@@ -27,8 +27,44 @@ class DutyUiSync {
   DutyUiSync._();
   static final ValueNotifier<int> tick = ValueNotifier<int>(0);
 
+  /// Last duty flag from Clock In page API handling (`null` = unknown).
+  static bool? lastCheckedInFromApi;
+
+  /// When set, ignore a brief stale `/attendance/active=true` after checkout.
+  static DateTime? _checkedOutAtUtc;
+
+  static bool get recentlyCheckedOut {
+    final at = _checkedOutAtUtc;
+    if (at == null) return false;
+    return DateTime.now().toUtc().difference(at) < const Duration(seconds: 20);
+  }
+
   static void notifyChanged() {
     tick.value++;
+  }
+
+  /// Call after check-in / check-out API succeeds on Clock In page.
+  static void notifyFromApi({required bool checkedIn}) {
+    lastCheckedInFromApi = checkedIn;
+    _checkedOutAtUtc = checkedIn ? null : DateTime.now().toUtc();
+    tick.value++;
+  }
+
+  /// Dashboard tab / pull-to-refresh: re-read GET /attendance/active as source of truth.
+  static void requestServerRefresh() {
+    // Drop sticky Clock In override so server can flip Check in ↔ Open correctly.
+    if (!recentlyCheckedOut) {
+      lastCheckedInFromApi = null;
+    }
+    tick.value++;
+  }
+
+  /// Align override with authoritative /attendance/active result.
+  static void syncFromActiveApi({required bool checkedIn}) {
+    lastCheckedInFromApi = checkedIn;
+    if (checkedIn) {
+      _checkedOutAtUtc = null;
+    }
   }
 }
 
@@ -71,13 +107,31 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
     _trackingSub = LocationTrackingService.instance.statusStream.listen((_) {
       if (mounted) setState(() {});
     });
-    _checkServerAttendanceStatus();
+    // Cold start / first paint: always resolve CTA from /attendance/active.
+    DutyUiSync.requestServerRefresh();
   }
 
   void _onDutyUiSync() {
     if (!mounted) return;
-    _applyLocalDutyFromHive();
-    setState(() {});
+    final fromApi = DutyUiSync.lastCheckedInFromApi;
+    if (fromApi != null) {
+      // Trust Clock In page API result immediately (don't wait for /active).
+      if (fromApi) {
+        _applyLocalDutyFromHive();
+      } else {
+        _isServerCheckedIn = false;
+        _serverCheckedInActivityId = null;
+        _serverCheckInAt = null;
+        _cachedServerCheckedIn = false;
+        _cachedServerActivityId = null;
+        _cachedServerCheckInAt = null;
+      }
+      setState(() {});
+    } else {
+      // Dashboard refresh / tab return — paint from Hive, then trust /active.
+      _applyLocalDutyFromHive();
+      setState(() {});
+    }
     unawaited(_checkServerAttendanceStatus());
   }
 
@@ -128,15 +182,24 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
   }
 
   Future<void> _checkServerAttendanceStatus() async {
+    if (_isLoadingServerStatus) return;
+    if (mounted) {
+      setState(() => _isLoadingServerStatus = true);
+    } else {
+      _isLoadingServerStatus = true;
+    }
     try {
       // Optimistic local paint while /attendance/active loads.
+      // Skip optimistic "on duty" if we just checked out (stale Hive / tracking).
       final storedCheckedIn =
           HiveStorage.get<bool>(StorageKeys.isDutyCheckedIn) ?? false;
       final savedActivityId =
           LocationTrackingService.instance.activeActivityId ??
               HiveStorage.getString(StorageKeys.activeTrackingActivityId);
+      final optimisticOnDuty = !DutyUiSync.recentlyCheckedOut &&
+          (storedCheckedIn || LocationTrackingService.instance.isTracking);
 
-      if (storedCheckedIn || LocationTrackingService.instance.isTracking) {
+      if (optimisticOnDuty) {
         if (mounted) {
           setState(() {
             _isServerCheckedIn = true;
@@ -170,6 +233,33 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
       );
 
       if (active.active) {
+        // Only ignore stale /active=true during the short post-checkout window.
+        // Do NOT permanently block on lastCheckedInFromApi == false (that froze
+        // the CTA on "Check in" even after a real active session).
+        if (DutyUiSync.recentlyCheckedOut) {
+          developer.log(
+            'Ignoring stale /attendance/active=true after checkout',
+            name: 'Dashboard',
+          );
+          await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
+          await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
+          await HiveStorage.delete(StorageKeys.activeTrackingStartTime);
+          await HiveStorage.delete(StorageKeys.activeTrackingSessionId);
+          await HiveStorage.delete(StorageKeys.activeTrackingSiteId);
+          _cachedServerCheckedIn = false;
+          _cachedServerActivityId = null;
+          _cachedServerCheckInAt = null;
+          if (mounted) {
+            setState(() {
+              _isServerCheckedIn = false;
+              _serverCheckedInActivityId = null;
+              _serverCheckInAt = null;
+            });
+          }
+          return;
+        }
+        DutyUiSync.syncFromActiveApi(checkedIn: true);
+
         // /active sometimes omits checkInAt — fall back to /attendance/mine?active=true.
         var apiCheckInAt = _parseApiCheckInAt(active.checkInAt);
         if (apiCheckInAt == null) {
@@ -264,6 +354,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
         return;
       }
 
+      DutyUiSync.syncFromActiveApi(checkedIn: false);
       await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
       await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
       await HiveStorage.delete(StorageKeys.activeTrackingStartTime);
@@ -395,9 +486,18 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
     )
         .then((_) async {
       if (!mounted) return;
-      // Immediate CTA flip from local duty flags, then confirm with API.
-      _applyLocalDutyFromHive();
-      setState(() {});
+      // Prefer Clock In page API result when returning to dashboard.
+      final fromApi = DutyUiSync.lastCheckedInFromApi;
+      if (fromApi == false) {
+        setState(() {
+          _isServerCheckedIn = false;
+          _serverCheckedInActivityId = null;
+          _serverCheckInAt = null;
+        });
+      } else {
+        _applyLocalDutyFromHive();
+        setState(() {});
+      }
       await _checkServerAttendanceStatus();
     });
   }
@@ -411,110 +511,13 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
   Future<bool> _ensureLocationPermissionsForDuty({
     String actionLabel = 'check in',
     bool checkAlways = true,
-  }) async {
-    if (_controller.isMobile && checkAlways) {
-      final permission = await Geolocator.checkPermission();
-      final needsPrompt = permission == LocationPermission.denied ||
-          permission == LocationPermission.whileInUse;
-      if (needsPrompt) {
-        if (!mounted) return false;
-        final accepted = await showBackgroundLocationDisclosureDialog(context);
-        if (!accepted || !mounted) return false;
-      }
-    }
-
-    if (!mounted) return false;
-    final ready = await ensureGpsEnabledForDuty(
+  }) {
+    // Hard gate: GPS on + Always + notifications before check-in/out API.
+    return ensureDutyPermissionsForApi(
       context,
       actionLabel: actionLabel,
       requireMobile: _controller.isMobile,
-      // Disclosure already shown above — skip nested disclosure in ensureGps
-      requestBackgroundPermission: false,
-      showDisclosure: false,
     );
-    if (!ready || !checkAlways || !_controller.isMobile) return ready;
-
-    // 3. Check for "Always Allow" background location
-    final permission = await Geolocator.checkPermission();
-    if (permission != LocationPermission.always) {
-      try {
-        final bgStatus = await Permission.locationAlways.request();
-        if (bgStatus.isGranted) return true;
-      } catch (_) {}
-
-      final rechecked = await Geolocator.checkPermission();
-      if (rechecked == LocationPermission.always) return true;
-
-      if (!mounted) return false;
-      final continueAnyway = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              const Icon(Icons.share_location_rounded, color: Color(0xFF2563EB), size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text('Always Allow Needed', style: GoogleFonts.outfit(fontWeight: FontWeight.w700, fontSize: 16)),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'To track your field duty route continuously even when your phone is locked or in your pocket, location access must be set to "Always Allow".',
-                style: GoogleFonts.outfit(fontSize: 13.5, color: const Color(0xFF334155), height: 1.4),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFDBEAFE)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF2563EB)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Settings → Location → Select "Always"',
-                        style: GoogleFonts.outfit(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF1E40AF)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text('Cancel', style: GoogleFonts.outfit(color: const Color(0xFF64748B))),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2563EB),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: () {
-                Navigator.pop(ctx, false);
-                openAppSettings();
-              },
-              child: Text('Open Settings', style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
-            ),
-          ],
-        ),
-      );
-
-      return continueAnyway == true;
-    }
-
-    return true;
   }
 
   Future<void> _handleOfficeCheckIn() async {

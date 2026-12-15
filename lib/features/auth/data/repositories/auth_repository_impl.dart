@@ -2,6 +2,7 @@ import 'package:dartz/dartz.dart';
 
 import '../../../../../core/errors/exceptions.dart';
 import '../../../../../core/errors/failures.dart';
+import '../../../../../core/services/ld_access_service.dart';
 import '../../../../../core/storage/hive_storage.dart';
 import '../../domain/entities/user_entity.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -39,6 +40,9 @@ class AuthRepositoryImpl implements AuthRepository {
       // Persist auth token
       final token = user.token ?? user.sessionCookie ?? '';
       await HiveStorage.saveAuthToken(token);
+
+      // L&D: Transition / Training tab gates
+      await LdAccessService.refreshIfNeeded();
 
       return Right(user);
     } on ServerException catch (e) {

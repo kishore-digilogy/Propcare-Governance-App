@@ -4,8 +4,22 @@ import '../../utils/app_logger.dart';
 
 /// Logs every HTTP request and response in debug mode.
 class LoggingInterceptor extends Interceptor {
+  /// High-frequency polls — one-line logs only (full body floods the console).
+  static bool _isNoisyPoll(String path) {
+    return path.contains('/activities/tracking/live') ||
+        path.contains('/attendance/live') ||
+        path.contains('/attendance/active') ||
+        path.contains('/attendance/pings');
+  }
+
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    if (_isNoisyPoll(options.path)) {
+      AppLogger.info('📤  ${options.method} ${options.uri}');
+      super.onRequest(options, handler);
+      return;
+    }
+
     final sep = '─' * 60;
     final log = StringBuffer()
       ..writeln(sep)
@@ -47,6 +61,22 @@ class LoggingInterceptor extends Interceptor {
   void onResponse(Response response, ResponseInterceptorHandler handler) {
     final status = response.statusCode ?? 0;
     final succeeded = status >= 200 && status < 300;
+    final path = response.requestOptions.path;
+
+    if (_isNoisyPoll(path)) {
+      final data = response.data;
+      final count = data is Map && data['items'] is List
+          ? (data['items'] as List).length
+          : null;
+      AppLogger.info(
+        '📥  $status ${response.requestOptions.uri}'
+        '${count != null ? ' ($count items)' : ''}'
+        '${succeeded ? '' : ' FAILED'}',
+      );
+      super.onResponse(response, handler);
+      return;
+    }
+
     final sep = '─' * 60;
     final log = StringBuffer()
       ..writeln(sep)
@@ -76,6 +106,24 @@ class LoggingInterceptor extends Interceptor {
         ..writeln('  Body    : ${err.response?.data}')
         ..writeln(sep);
       AppLogger.info(log.toString());
+      super.onError(err, handler);
+      return;
+    }
+
+    // Transient socket drops / keep-alive closes — soft log (retries handle these).
+    final rawMsg = '${err.message ?? ''} ${err.error ?? ''}';
+    final isConnectionClosed =
+        err.type == DioExceptionType.connectionError ||
+        err.type == DioExceptionType.connectionTimeout ||
+        rawMsg.contains('Connection closed before full header');
+    if (isConnectionClosed) {
+      final log = StringBuffer()
+        ..writeln(sep)
+        ..writeln('⚠️  CONNECTION')
+        ..writeln('  URL     : ${err.requestOptions.uri}')
+        ..writeln('  Message : ${err.message}')
+        ..writeln(sep);
+      AppLogger.warning(log.toString());
       super.onError(err, handler);
       return;
     }

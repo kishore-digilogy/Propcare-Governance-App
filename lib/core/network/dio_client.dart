@@ -30,8 +30,9 @@ class DioClient {
     final dio = Dio(
       BaseOptions(
         baseUrl: AppConfig.baseUrl,
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 30),
+        // Default; attendance check-in/out override receive/send to 30s per request.
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 20),
         validateStatus: (status) =>
             status != null && status >= 200 && status < 400,
         headers: {
@@ -54,7 +55,8 @@ class DioClient {
   }
 }
 
-/// Automatically attempts the fallback API host if the primary host is unreachable due to network connection issues.
+/// Same-host retry for dropped keep-alive sockets. Does **not** cross stage↔live
+/// (that added multi-second delays and could hit the wrong environment).
 class FallbackHostInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
@@ -63,15 +65,22 @@ class FallbackHostInterceptor extends Interceptor {
         rawMsg.contains('Connection closed before full header') ||
         err.type == DioExceptionType.connectionError;
 
-    // 1. First attempt: Auto-retry on the SAME host to resolve socket reuse / keep-alive race conditions
+    final path = err.requestOptions.path;
+    final isAttendanceCritical = path.contains('/attendance/checkin') ||
+        path.contains('/attendance/checkout');
+
+    // One quick same-host retry for socket reuse races (attendance: faster delay).
     final retryCount = (err.requestOptions.extra['retry_count'] as int?) ?? 0;
-    if (isConnectionClosed && retryCount < 2) {
+    final maxRetries = isAttendanceCritical ? 1 : 2;
+    if (isConnectionClosed && retryCount < maxRetries) {
+      final delayMs = isAttendanceCritical ? 120 : (200 * (retryCount + 1));
       developer.log(
-        '🔄 Connection dropped or closed by server (${err.requestOptions.path}). Retrying (attempt ${retryCount + 1}/2)...',
+        '🔄 Connection dropped (${err.requestOptions.path}). '
+        'Retrying (attempt ${retryCount + 1}/$maxRetries) after ${delayMs}ms...',
         name: 'DioClient',
       );
 
-      await Future.delayed(Duration(milliseconds: 400 * (retryCount + 1)));
+      await Future.delayed(Duration(milliseconds: delayMs));
 
       try {
         final dio = DioClient.instance;
@@ -93,63 +102,8 @@ class FallbackHostInterceptor extends Interceptor {
       }
     }
 
-    final isConnectionFailure =
-        err.type == DioExceptionType.connectionError ||
-        err.type == DioExceptionType.connectionTimeout;
-
-    if (isConnectionFailure &&
-        err.requestOptions.extra['retried_fallback'] != true) {
-      final fallbackBase = AppConfig.fallbackBaseUrl;
-      final currentBase = err.requestOptions.baseUrl.isNotEmpty
-          ? err.requestOptions.baseUrl
-          : AppConfig.baseUrl;
-
-      if (fallbackBase != currentBase) {
-        developer.log(
-          '⚠️ Primary API host unreachable ($currentBase). Retrying with fallback host: $fallbackBase',
-          name: 'FallbackHost',
-        );
-
-        try {
-          final fallbackDio = Dio(
-            BaseOptions(
-              baseUrl: fallbackBase,
-              connectTimeout: const Duration(seconds: 15),
-              receiveTimeout: const Duration(seconds: 15),
-              validateStatus: (status) =>
-                  status != null && status >= 200 && status < 400,
-              headers: err.requestOptions.headers,
-            ),
-          );
-
-          final retryOptions = Options(
-            method: err.requestOptions.method,
-            headers: err.requestOptions.headers,
-            extra: {...err.requestOptions.extra, 'retried_fallback': true},
-          );
-
-          final response = await fallbackDio.request(
-            err.requestOptions.path,
-            data: err.requestOptions.data,
-            queryParameters: err.requestOptions.queryParameters,
-            options: retryOptions,
-          );
-
-          developer.log(
-            '✅ Fallback request succeeded [${response.statusCode}] on $fallbackBase',
-            name: 'FallbackHost',
-          );
-
-          return handler.resolve(response);
-        } catch (fallbackError) {
-          developer.log(
-            '❌ Fallback host also failed: $fallbackError',
-            name: 'FallbackHost',
-          );
-        }
-      }
-    }
-
+    // Cross-environment fallback intentionally disabled — it slowed check-in/out
+    // and could authenticate against the wrong host.
     super.onError(err, handler);
   }
 }

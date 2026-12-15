@@ -114,6 +114,9 @@ class ObservationAuthenticatedImage extends StatefulWidget {
   final String? fileName;
   final String emptyLabel;
   final double height;
+  /// When set, tapping a non-previewable photo (failed / document placeholder)
+  /// shows this snackbar instead of opening a document viewer.
+  final String? unavailableMessage;
 
   const ObservationAuthenticatedImage({
     super.key,
@@ -121,6 +124,7 @@ class ObservationAuthenticatedImage extends StatefulWidget {
     this.fileName,
     this.emptyLabel = 'No Photo',
     this.height = 140,
+    this.unavailableMessage,
   });
 
   @override
@@ -664,14 +668,33 @@ class _ObservationAuthenticatedImageState
     );
   }
 
+  void _showUnavailableSnack(BuildContext context) {
+    final msg = widget.unavailableMessage?.trim();
+    if (msg == null || msg.isEmpty) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg, style: GoogleFonts.outfit()),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
   Widget _buildDocumentTile(BuildContext context) {
     final ext = _displayExtLabel();
     final color = _badgeColor(ext);
     final label = _resolvedName.isNotEmpty ? _resolvedName : '$ext Document';
     final compact = widget.height <= 80;
+    final useComingSoon = (widget.unavailableMessage ?? '').trim().isNotEmpty;
 
     return GestureDetector(
-      onTap: () => _openDocumentPreview(context),
+      onTap: () {
+        if (useComingSoon) {
+          _showUnavailableSnack(context);
+          return;
+        }
+        _openDocumentPreview(context);
+      },
       child: Container(
         height: widget.height,
         width: double.infinity,
@@ -764,28 +787,32 @@ class _ObservationAuthenticatedImageState
       );
     }
 
-    return Container(
-      height: widget.height,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            _failed ? Icons.broken_image_outlined : Icons.image_outlined,
-            size: 24,
-            color: const Color(0xFF94A3B8),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _failed ? 'Unable to load image' : widget.emptyLabel,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.outfit(
-              fontSize: 12,
+    final useComingSoon = (widget.unavailableMessage ?? '').trim().isNotEmpty;
+    return GestureDetector(
+      onTap: useComingSoon ? () => _showUnavailableSnack(context) : null,
+      child: Container(
+        height: widget.height,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              _failed ? Icons.broken_image_outlined : Icons.image_outlined,
+              size: 24,
               color: const Color(0xFF94A3B8),
             ),
-          ),
-        ],
+            const SizedBox(height: 6),
+            Text(
+              _failed ? 'Unable to load image' : widget.emptyLabel,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.outfit(
+                fontSize: 12,
+                color: const Color(0xFF94A3B8),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

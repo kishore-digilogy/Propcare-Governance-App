@@ -349,6 +349,237 @@ Future<void> showLocationPermissionDialog(
   );
 }
 
+class DutyPermissionStatus {
+  final bool gpsOn;
+  final bool locationGranted;
+  final bool alwaysAllow;
+  final bool notifications;
+
+  const DutyPermissionStatus({
+    required this.gpsOn,
+    required this.locationGranted,
+    required this.alwaysAllow,
+    required this.notifications,
+  });
+
+  bool get isReady =>
+      gpsOn && locationGranted && alwaysAllow && notifications;
+
+  List<String> get pending {
+    final items = <String>[];
+    if (!gpsOn) items.add('Turn on GPS / Location Services');
+    if (!locationGranted) items.add('Allow location access');
+    if (!alwaysAllow) {
+      items.add('Set location to “Allow all the time” / Always');
+    }
+    if (!notifications) items.add('Allow notifications');
+    return items;
+  }
+}
+
+Future<DutyPermissionStatus> _readDutyPermissionStatus() async {
+  final gpsOn = await Geolocator.isLocationServiceEnabled();
+  final geo = await Geolocator.checkPermission();
+  final locationGranted = geo == LocationPermission.whileInUse ||
+      geo == LocationPermission.always;
+  final alwaysStatus = await Permission.locationAlways.status;
+  final alwaysAllow =
+      geo == LocationPermission.always || alwaysStatus.isGranted;
+  final notifications = (await Permission.notification.status).isGranted;
+  return DutyPermissionStatus(
+    gpsOn: gpsOn,
+    locationGranted: locationGranted,
+    alwaysAllow: alwaysAllow,
+    notifications: notifications,
+  );
+}
+
+/// Alert listing why permissions are needed + what is still pending.
+Future<void> showDutyPermissionsPendingDialog(
+  BuildContext context, {
+  required String actionLabel,
+  required DutyPermissionStatus status,
+}) async {
+  if (!context.mounted) return;
+  final pending = status.pending;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: [
+          const Icon(
+            Icons.privacy_tip_outlined,
+            color: Color(0xFFEA580C),
+            size: 22,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Permissions required',
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w700,
+                fontSize: 16,
+              ),
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Before you can $actionLabel, PropCare needs these so we can verify attendance, keep your field route accurate when the phone is locked, and alert you while tracking is active.',
+              style: GoogleFonts.outfit(
+                fontSize: 13.5,
+                color: const Color(0xFF475569),
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Why we need them',
+              style: GoogleFonts.outfit(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF0F172A),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _PermissionWhyRow(
+              icon: Icons.gps_fixed_rounded,
+              title: 'GPS on',
+              detail: 'Confirm you are at the site when you check in or out.',
+            ),
+            const SizedBox(height: 8),
+            _PermissionWhyRow(
+              icon: Icons.all_inclusive_rounded,
+              title: 'Allow all the time',
+              detail:
+                  'Continue route tracking in the background when the app is closed or the screen is off.',
+            ),
+            const SizedBox(height: 8),
+            _PermissionWhyRow(
+              icon: Icons.notifications_active_outlined,
+              title: 'Notifications',
+              detail:
+                  'Show the ongoing tracking notice and important duty alerts.',
+            ),
+            if (pending.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                'Still pending',
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFFB45309),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...pending.map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.warning_amber_rounded,
+                          size: 16,
+                          color: Color(0xFFEA580C),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          item,
+                          style: GoogleFonts.outfit(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF9A3412),
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            Navigator.pop(ctx);
+            if (!status.gpsOn) {
+              Geolocator.openLocationSettings();
+            } else {
+              openAppSettings();
+            }
+          },
+          child: Text(!status.gpsOn ? 'Turn On GPS' : 'Open Settings'),
+        ),
+      ],
+    ),
+  );
+}
+
+class _PermissionWhyRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String detail;
+
+  const _PermissionWhyRow({
+    required this.icon,
+    required this.title,
+    required this.detail,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: const Color(0xFF2563EB)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+              Text(
+                detail,
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  color: const Color(0xFF64748B),
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Ensures GPS is switched on and location permission is granted on mobile before
 /// allowing duty check-in or check-out.
 Future<bool> ensureGpsEnabledForDuty(
@@ -358,46 +589,91 @@ Future<bool> ensureGpsEnabledForDuty(
   bool requestBackgroundPermission = false,
   bool showDisclosure = true,
 }) async {
+  // Full gate: GPS + Always + Notifications (blocks API until ready).
+  return ensureDutyPermissionsForApi(
+    context,
+    actionLabel: actionLabel,
+    requireMobile: requireMobile,
+    showDisclosure: showDisclosure,
+  );
+}
+
+/// Hard gate before check-in / check-out API: GPS on, Allow all the time,
+/// and notifications. Shows why + pending items if anything is missing.
+Future<bool> ensureDutyPermissionsForApi(
+  BuildContext context, {
+  required String actionLabel,
+  bool requireMobile = true,
+  bool showDisclosure = true,
+}) async {
   if (!requireMobile) return true;
 
-  final isGpsEnabled = await Geolocator.isLocationServiceEnabled();
-  if (!isGpsEnabled) {
-    if (context.mounted) {
-      await showTurnOnGpsDialog(context, actionLabel: actionLabel);
-    }
-    return false;
-  }
+  var status = await _readDutyPermissionStatus();
+  if (status.isReady) return true;
 
-  var permission = await Geolocator.checkPermission();
-  final willRequestForeground = permission == LocationPermission.denied;
-  final willRequestBackground = requestBackgroundPermission &&
-      permission != LocationPermission.always &&
-      permission != LocationPermission.deniedForever;
+  final needsOsPrompt = !status.locationGranted ||
+      !status.alwaysAllow ||
+      !status.notifications;
 
-  if (showDisclosure && (willRequestForeground || willRequestBackground)) {
+  if (showDisclosure && needsOsPrompt) {
     if (!context.mounted) return false;
     final accepted = await showBackgroundLocationDisclosureDialog(context);
     if (!accepted || !context.mounted) return false;
   }
 
-  if (permission == LocationPermission.denied) {
-    permission = await Geolocator.requestPermission();
-  }
-  if (permission == LocationPermission.denied ||
-      permission == LocationPermission.deniedForever) {
+  // Request missing permissions in order.
+  if (!status.gpsOn) {
     if (context.mounted) {
-      await showLocationPermissionDialog(context, actionLabel: actionLabel);
+      await showDutyPermissionsPendingDialog(
+        context,
+        actionLabel: actionLabel,
+        status: status,
+      );
     }
     return false;
   }
 
-  if (requestBackgroundPermission && permission != LocationPermission.always) {
+  var geo = await Geolocator.checkPermission();
+  if (geo == LocationPermission.denied) {
+    geo = await Geolocator.requestPermission();
+  }
+  if (geo == LocationPermission.denied ||
+      geo == LocationPermission.deniedForever) {
+    status = await _readDutyPermissionStatus();
+    if (context.mounted) {
+      await showDutyPermissionsPendingDialog(
+        context,
+        actionLabel: actionLabel,
+        status: status,
+      );
+    }
+    return false;
+  }
+
+  if (geo != LocationPermission.always) {
     try {
       await Permission.locationAlways.request();
     } catch (_) {}
   }
 
-  return true;
+  final notif = await Permission.notification.status;
+  if (!notif.isGranted) {
+    try {
+      await Permission.notification.request();
+    } catch (_) {}
+  }
+
+  status = await _readDutyPermissionStatus();
+  if (status.isReady) return true;
+
+  if (context.mounted) {
+    await showDutyPermissionsPendingDialog(
+      context,
+      actionLabel: actionLabel,
+      status: status,
+    );
+  }
+  return false;
 }
 
 /// Shows an informative alert dialog whenever check-in or check-out fails.

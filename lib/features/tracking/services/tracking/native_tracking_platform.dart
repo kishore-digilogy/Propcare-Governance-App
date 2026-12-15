@@ -73,6 +73,27 @@ class NativeTrackingPlatform implements TrackingPlatform {
     } catch (_) {}
   }
 
+  /// Starts the native Android/iOS foreground location service (static; no event leak).
+  static Future<bool> startForegroundTracking(TrackingConfig config) async {
+    try {
+      final result =
+          await _channel.invokeMethod<bool>('startTracking', config.toMap());
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Stops the native foreground location service.
+  static Future<bool> stopForegroundTracking() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('stopTracking');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Updates native configuration (e.g. activity ID, auth tokens, base URL, lastPingAt)
   /// so that the native foreground service can send location pings directly in background.
   static Future<bool> syncNativeConfig({

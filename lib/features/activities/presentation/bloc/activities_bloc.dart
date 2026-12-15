@@ -322,6 +322,25 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
   ) async {
     final currentState = state;
     if (currentState is ActivitiesLoaded) {
+      // Metric card shows 0 → skip API, show empty list immediately (keep counts sticky).
+      if (event.status != null &&
+          _metricCountForStatus(
+                event.status,
+                currentState.activitiesResponse.counts,
+              ) <=
+              0) {
+        emit(currentState.copyWith(
+          selectedStatus: () => event.status,
+          isLoadingActivities: false,
+          activitiesResponse: currentState.activitiesResponse.copyWith(
+            items: const [],
+            total: 0,
+            offset: 0,
+          ),
+        ));
+        return;
+      }
+
       emit(currentState.copyWith(
         selectedStatus: () => event.status,
         isLoadingActivities: true,
@@ -348,6 +367,26 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           emit(latest.copyWith(isLoadingActivities: false));
         }
       }
+    }
+  }
+
+  /// Resolves the dashboard metric count used for a status-chip tap.
+  int _metricCountForStatus(String? status, SiteActivityCountsModel counts) {
+    switch ((status ?? '').toLowerCase()) {
+      case 'completed':
+        return counts.completed;
+      case 'pending':
+      case 'upcoming':
+        return counts.summaryPending;
+      case 'due':
+      case 'overdue':
+        return counts.summaryOverdue;
+      case 'pending,due':
+        return counts.summaryPending + counts.summaryOverdue;
+      default:
+        return counts.summaryTotal > 0
+            ? counts.summaryTotal
+            : counts.all;
     }
   }
 

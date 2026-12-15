@@ -91,7 +91,7 @@ class TrackingService : Service(), LocationListener {
 
         private const val CHANNEL_ID = "propcare_tracking"
         private const val NOTIFICATION_ID = 4711
-        private const val MAX_ACCURACY = 80.0
+        private const val MAX_ACCURACY = 50.0
         private const val BREAK_HYSTERESIS = 1.6
         private const val MAX_OFFLINE_PING_QUEUE = 2000
         private val PING_QUEUE_LOCK = Any()
@@ -226,7 +226,7 @@ class TrackingService : Service(), LocationListener {
     private var employeeId = ""
     private var platform = "android"
     private var intervalMs = 12_000L
-    private var distanceFilter = 5f
+    private var distanceFilter = 50f
     private var stationaryRadius = 30.0
     private var stationarySeconds = 120L
 
@@ -251,9 +251,11 @@ class TrackingService : Service(), LocationListener {
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val pingIntervalMs = 270 * 1000L // Recommended 270s (~4.5m) batch flush interval
-    private val sampleIntervalMs = 45 * 1000L // Periodic ~45s sampling (including stationary)
-    private val batchPointGapMs = 30 * 1000L // ~30s min gap between buffered batch items
+    private val sampleIntervalMs = 15 * 1000L // Periodic ~15s sampling (including stationary)
+    private val batchPointGapMs = 10 * 1000L // ~10s min gap between buffered batch items
     private val maxBatchItems = 30
+    private val moveThresholdMeters = 50.0
+    private val maxEnqueueAccuracyMeters = 50.0
     private var lastCapturedLat = Double.NaN
     private var lastCapturedLng = Double.NaN
     private var lastBufferedLat = Double.NaN
@@ -365,8 +367,12 @@ class TrackingService : Service(), LocationListener {
         val movedMeaningfully = location != null &&
             !lastBufferedLat.isNaN() &&
             !lastBufferedLng.isNaN() &&
-            distanceBetween(lastBufferedLat, lastBufferedLng, location.latitude, location.longitude) >= 20.0
+            distanceBetween(lastBufferedLat, lastBufferedLng, location.latitude, location.longitude) >= moveThresholdMeters
         if (lastBufferedAt > 0 && (now - lastBufferedAt) < batchPointGapMs && !movedMeaningfully) {
+            return
+        }
+        // Drop poor GPS fixes before buffering (check-in/out use separate attendance APIs).
+        if (location != null && location.accuracy > maxEnqueueAccuracyMeters) {
             return
         }
         if (location != null && isValidCoords(location.latitude, location.longitude)) {
@@ -541,7 +547,7 @@ class TrackingService : Service(), LocationListener {
                         Location.distanceBetween(lastAcceptedLat, lastAcceptedLng, lat, lng, res)
                         movedMeters = res[0]
                     }
-                    if (gps == lastAcceptedGps && timeDiff < batchPointGapMs && movedMeters < 20f) {
+                    if (gps == lastAcceptedGps && timeDiff < batchPointGapMs && movedMeters < moveThresholdMeters.toFloat()) {
                         if (id.isNotEmpty()) dropIds.add(id)
                         continue
                     }
@@ -874,37 +880,74 @@ class TrackingService : Service(), LocationListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        try {
+            if (intent?.action == ACTION_STOP) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+
+            val starting = intent?.action == ACTION_START || intent == null
+            if (starting) {
+                val previousActivityId = prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
+                readConfig(intent)
+                val newActivityId = prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
+                if (intent?.action == ACTION_START &&
+                    newActivityId.isNotEmpty() &&
+                    previousActivityId.isNotEmpty() &&
+                    newActivityId != previousActivityId
+                ) {
+                    clearPendingBackgroundPings(this, activeSessionId = newActivityId)
+                    prefs.edit()
+                        .putLong(KEY_LAST_PING_AT, 0L)
+                        .putLong(KEY_LAST_BUFFERED_PING_AT, 0L)
+                        .apply()
+                }
+                prefs.edit()
+                    .putBoolean(KEY_TRACKING, true)
+                    .putString(KEY_SESSION_ID, sessionId)
+                    .putString(KEY_EMPLOYEE_ID, employeeId)
+                    .apply()
+                // Must call startForeground after startForegroundService or Android
+                // kills the whole process (common on real devices / Android 12–14).
+                val foregroundOk = startForegroundCompat()
+                if (!foregroundOk) {
+                    return START_NOT_STICKY
+                }
+                if (!hasLocationPermission()) {
+                    // Promoted to FGS safely, but cannot track — stop cleanly.
+                    prefs.edit().putBoolean(KEY_TRACKING, false).apply()
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                startUpdates()
+                broadcast(
+                    JSONObject()
+                        .put("type", "status")
+                        .put("tracking", true)
+                        .put("sessionId", sessionId),
+                )
+            }
+            return START_STICKY
+        } catch (error: Exception) {
+            android.util.Log.e("TrackingService", "onStartCommand failed: ${error.message}", error)
+            // Satisfy FGS contract if we were started via startForegroundService.
+            startForegroundCompat()
+            prefs.edit().putBoolean(KEY_TRACKING, false).apply()
             stopSelf()
             return START_NOT_STICKY
         }
+    }
 
-        val starting = intent?.action == ACTION_START || intent == null
-        if (starting) {
-            val previousActivityId = prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
-            readConfig(intent)
-            val newActivityId = prefs.getString(KEY_ACTIVITY_ID, "") ?: ""
-            if (intent?.action == ACTION_START &&
-                newActivityId.isNotEmpty() &&
-                previousActivityId.isNotEmpty() &&
-                newActivityId != previousActivityId
-            ) {
-                clearPendingBackgroundPings(this, activeSessionId = newActivityId)
-                prefs.edit()
-                    .putLong(KEY_LAST_PING_AT, 0L)
-                    .putLong(KEY_LAST_BUFFERED_PING_AT, 0L)
-                    .apply()
-            }
-            prefs.edit()
-                .putBoolean(KEY_TRACKING, true)
-                .putString(KEY_SESSION_ID, sessionId)
-                .putString(KEY_EMPLOYEE_ID, employeeId)
-                .apply()
-            startForegroundCompat()
-            startUpdates()
-            broadcast(JSONObject().put("type", "status").put("tracking", true).put("sessionId", sessionId))
-        }
-        return START_STICKY
+    private fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
     }
 
     override fun onDestroy() {
@@ -1307,12 +1350,64 @@ class TrackingService : Service(), LocationListener {
         manager.createNotificationChannel(channel)
     }
 
-    private fun startForegroundCompat() {
+    /**
+     * Always attempts to satisfy the startForegroundService contract.
+     * Returning false means tracking should not continue; the notification
+     * may still have been posted so Android does not kill the app process.
+     */
+    private fun startForegroundCompat(): Boolean {
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        // Preferred path: location-typed FGS (matches manifest).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasLocationPermission()) {
+            try {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+                )
+                return true
+            } catch (error: Exception) {
+                android.util.Log.e(
+                    "TrackingService",
+                    "startForeground(LOCATION) failed: ${error.message}",
+                    error,
+                )
+            }
+        }
+        // Fallback: still call startForeground so the system does not kill us with
+        // "Context.startForegroundService() did not then call Service.startForeground()".
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+                    )
+                } catch (_: SecurityException) {
+                    @Suppress("DEPRECATION")
+                    startForeground(NOTIFICATION_ID, notification)
+                } catch (_: Exception) {
+                    @Suppress("DEPRECATION")
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            // Fallback promotion only keeps process alive — do not continue tracking.
+            false
+        } catch (error: Exception) {
+            android.util.Log.e(
+                "TrackingService",
+                "startForeground fallback failed: ${error.message}",
+                error,
+            )
+            try {
+                prefs.edit().putBoolean(KEY_TRACKING, false).apply()
+            } catch (_: Exception) {
+            }
+            stopSelf()
+            false
         }
     }
 

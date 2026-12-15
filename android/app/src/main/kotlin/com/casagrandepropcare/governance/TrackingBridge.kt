@@ -1,10 +1,12 @@
 package com.casagrandepropcare.governance
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -125,10 +127,33 @@ class TrackingBridge(
         }
     }
 
+    private fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
     private fun startTracking(call: MethodCall, result: MethodChannel.Result) {
         val sessionId = call.argument<String>("sessionId") ?: ""
         if (sessionId.isEmpty()) {
             result.error("invalid_config", "A tracking session id is required.", null)
+            return
+        }
+        // Real devices (Android 14+): startForegroundService without location
+        // permission → startForeground throws → process killed. Never start FGS
+        // until we can legally promote to location foreground.
+        if (!hasLocationPermission()) {
+            result.error(
+                "permission_denied",
+                "Location permission is required before starting background tracking.",
+                null,
+            )
             return
         }
         val intent = Intent(context, TrackingService::class.java).apply {
@@ -138,11 +163,11 @@ class TrackingBridge(
             putExtra(TrackingService.KEY_PLATFORM, call.argument<String>("platform") ?: "android")
             putExtra(
                 TrackingService.KEY_INTERVAL,
-                (call.argument<Any>("intervalMs") as? Number)?.toLong() ?: 12_000L,
+                (call.argument<Any>("intervalMs") as? Number)?.toLong() ?: 15_000L,
             )
             putExtra(
                 TrackingService.KEY_DISTANCE_FILTER,
-                (call.argument<Any>("distanceFilterMeters") as? Number)?.toFloat() ?: 5f,
+                (call.argument<Any>("distanceFilterMeters") as? Number)?.toFloat() ?: 50f,
             )
             putExtra(
                 TrackingService.KEY_STATIONARY_RADIUS,

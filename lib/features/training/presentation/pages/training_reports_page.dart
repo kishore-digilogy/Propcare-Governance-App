@@ -418,12 +418,12 @@ class _TrainingReportsPageState extends State<TrainingReportsPage> {
                                         .map(
                                           (z) => DropdownItemOption<String>(
                                             value: z,
-                                            label: z == 'All' ? 'Zone' : z,
+                                            label: z == 'All' ? 'All Zones' : z,
                                           ),
                                         )
                                         .toList(),
                                     selectedValue: safeZone,
-                                    placeholder: 'Zone',
+                                    placeholder: 'All Zones',
                                     enableSearch: true,
                                     searchHint: 'Search zone...',
                                     onSelect: (v) {
@@ -441,12 +441,12 @@ class _TrainingReportsPageState extends State<TrainingReportsPage> {
                                         .map(
                                           (c) => DropdownItemOption<String>(
                                             value: c,
-                                            label: c == 'All' ? 'Cluster' : c,
+                                            label: c == 'All' ? 'All Clusters' : c,
                                           ),
                                         )
                                         .toList(),
                                     selectedValue: safeCluster,
-                                    placeholder: 'Cluster',
+                                    placeholder: 'All Clusters',
                                     enableSearch: true,
                                     searchHint: 'Search cluster...',
                                     onSelect: (v) {

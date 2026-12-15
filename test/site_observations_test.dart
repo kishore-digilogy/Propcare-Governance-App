@@ -314,6 +314,35 @@ void main() {
       expect(adapter.lastRequest?.path, '/site-observations/rep-1');
     });
 
+    test('SiteObservationItemModel parses {id} photos and payload sends {id}', () {
+      final item = SiteObservationItemModel.fromJson({
+        'id': 'item-1',
+        'observation': 'Leak',
+        'category': 'Safety',
+        'severity': 'Medium',
+        'status': 'Open',
+        'beforePhoto': {'id': '4d15d3d3-f49b-4f32-86ff-6b95c2ad6ecb'},
+        'afterPhoto': {'id': '397a9afb-1313-475b-ba7e-d4d9d100bf16'},
+      });
+      expect(
+        item.beforePhoto,
+        '/uploads/4d15d3d3-f49b-4f32-86ff-6b95c2ad6ecb?view=1',
+      );
+      expect(
+        item.afterPhoto,
+        '/uploads/397a9afb-1313-475b-ba7e-d4d9d100bf16?view=1',
+      );
+
+      final withUrl = item.copyWith(
+        beforePhoto: () =>
+            'https://cdn.example/uploads/aaa-bbb-ccc?view=1',
+        afterPhoto: () => null,
+      );
+      final payload = withUrl.toPayloadJson();
+      expect(payload['beforePhoto'], {'id': 'aaa-bbb-ccc'});
+      expect(payload['afterPhoto'], isNull);
+    });
+
     test('ActivityUploadService.uploadPhotoUrl returns server URL or fallback upload URL',
         () async {
       final adapter = _RecordingAdapter();

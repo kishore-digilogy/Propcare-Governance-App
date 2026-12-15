@@ -21,7 +21,14 @@ import 'location_tracking_detail_page.dart';
 class LocationTrackingPage extends StatefulWidget {
   final Future<Map<String, dynamic>> Function(String date)? loadSessions;
 
-  const LocationTrackingPage({super.key, this.loadSessions});
+  /// When false (IndexedStack off-tab), skip load/poll so logs stay quiet.
+  final bool isActive;
+
+  const LocationTrackingPage({
+    super.key,
+    this.loadSessions,
+    this.isActive = true,
+  });
 
   @override
   State<LocationTrackingPage> createState() => _LocationTrackingPageState();
@@ -38,6 +45,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
   List<LiveTrackingItemModel> _items = [];
   int _total = 0;
   Timer? _liveRefresh;
+  bool _loadInFlight = false;
 
   String? get _myUserId => HiveStorage.userId;
   String? get _myUserName => HiveStorage.userName?.trim().toLowerCase();
@@ -58,7 +66,22 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
   void initState() {
     super.initState();
     _searchController.addListener(() => setState(() {}));
-    _load();
+    if (widget.isActive) {
+      _load();
+    } else {
+      _loading = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant LocationTrackingPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive && widget.isActive) {
+      _load();
+    } else if (oldWidget.isActive && !widget.isActive) {
+      _liveRefresh?.cancel();
+      _liveRefresh = null;
+    }
   }
 
   @override
@@ -90,6 +113,9 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
   }
 
   Future<void> _load({bool silent = false}) async {
+    if (!widget.isActive) return;
+    if (_loadInFlight) return;
+    _loadInFlight = true;
     if (!silent) {
       setState(() {
         _loading = true;
@@ -141,15 +167,20 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
         _loading = false;
         _error = e.toString().replaceAll('Exception: ', '');
       });
+    } finally {
+      _loadInFlight = false;
     }
   }
 
   void _scheduleLiveRefresh() {
     _liveRefresh?.cancel();
+    _liveRefresh = null;
+    // Only poll while this tab is visible and someone is live today.
+    if (!widget.isActive) return;
     final hasLive = _isTodaySelected && _items.any((e) => e.isLive);
     if (!hasLive) return;
-    _liveRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) _load(silent: true);
+    _liveRefresh = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted && widget.isActive) _load(silent: true);
     });
   }
 

@@ -59,7 +59,8 @@ class _GeoAddressTextState extends State<GeoAddressText> {
       widget.longitude,
       skipKnownPlaces: widget.liveGps,
     );
-    if (cached != null) {
+    if (cached != null &&
+        !(widget.liveGps && GeoAddressService.looksLikeCoordinates(cached))) {
       _address = cached;
       return;
     }
@@ -71,19 +72,21 @@ class _GeoAddressTextState extends State<GeoAddressText> {
       liveGps: widget.liveGps,
     )
         .then((resolved) {
-      if (mounted && resolved != null && resolved.isNotEmpty) {
-        setState(() {
-          _address = resolved;
-        });
+      if (!mounted) return;
+      if (resolved != null &&
+          resolved.isNotEmpty &&
+          !(widget.liveGps &&
+              GeoAddressService.looksLikeCoordinates(resolved))) {
+        setState(() => _address = resolved);
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final defaultFallback = widget.showCoordinatesFallback
-        ? '${widget.latitude.toStringAsFixed(4)}, ${widget.longitude.toStringAsFixed(4)}'
-        : 'Locating address…';
+    final defaultFallback = (!widget.showCoordinatesFallback || widget.liveGps)
+        ? 'Locating address…'
+        : '${widget.latitude.toStringAsFixed(4)}, ${widget.longitude.toStringAsFixed(4)}';
 
     final displayText = _address ?? widget.fallbackText ?? defaultFallback;
 

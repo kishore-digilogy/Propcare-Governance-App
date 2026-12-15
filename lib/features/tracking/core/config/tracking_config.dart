@@ -46,16 +46,16 @@ class AppConfig {
   ];
 
   // ── Tracking engine ───────────────────────────────────────────────────────
-  static const int locationIntervalMs = 12000; // 12 s target cadence
-  static const double distanceFilterMeters = 5;
+  static const int locationIntervalMs = 15000; // 15 s local sample cadence
+  static const double distanceFilterMeters = 50; // meaningful move ≥ 50m
   static const Duration stationaryThreshold = Duration(minutes: 2);
   static const double stationaryRadiusMeters = 30;
   static const double stationaryBreakHysteresis = 1.6; // 30 m → 48 m break
   // A new hold is ignored until the employee has moved this far from the
   // previous hold, preventing duplicate captures while still at the same stop.
   static const double stationaryRepeatRadiusMeters = 40;
-  static const double maxAccuracyForStationary = 80;
-  static const double poorAccuracyMeters = 35;
+  static const double maxAccuracyForStationary = 50;
+  static const double poorAccuracyMeters = 50;
   static const Duration batteryLogInterval = Duration(minutes: 5);
   static const int maxPendingDrainBatch = 500;
 

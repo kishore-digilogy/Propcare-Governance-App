@@ -584,13 +584,49 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     );
   }
 
+  /// L&D Head can edit any L&D activity by default (not locked to assignee).
+  bool get _isLdHeadOverride => HiveStorage.isLdHead;
+
+  /// True when the logged-in user is the activity SPOC / assignee.
+  bool get _isAssignedToMe {
+    if (_isLdHeadOverride) return true;
+
+    final act = widget.activityDetail.activity;
+    final assignedId = act.assignedToId?.trim();
+    final myId = HiveStorage.userId?.trim();
+    if (assignedId != null &&
+        assignedId.isNotEmpty &&
+        myId != null &&
+        myId.isNotEmpty) {
+      return assignedId.toLowerCase() == myId.toLowerCase();
+    }
+
+    final assignedName = act.assignedToName?.trim().toLowerCase();
+    final myName = HiveStorage.userName?.trim().toLowerCase();
+    if (assignedName != null &&
+        assignedName.isNotEmpty &&
+        myName != null &&
+        myName.isNotEmpty) {
+      return assignedName == myName;
+    }
+    return false;
+  }
+
   bool get _isReadOnly {
     final act = widget.activityDetail.activity;
-    return widget.viewOnly || act.isCompleted;
+    // Assignee (or L&D Head) can edit / submit; others stay view-only.
+    return widget.viewOnly || act.isCompleted || !_isAssignedToMe;
+  }
+
+  bool get _showAssigneeLockBanner {
+    final act = widget.activityDetail.activity;
+    if (act.isCompleted) return false;
+    if (_isLdHeadOverride && !widget.viewOnly) return false;
+    return widget.viewOnly || !_isAssignedToMe;
   }
 
   bool _hasBottomBar(ActivityItemDetailModel act) {
-    if (widget.viewOnly) return false;
+    if (_isReadOnly) return false;
     if (act.isEmailOnlyActivity) return !act.isMomSent;
     return (_currentStep == 0 && !act.isCompleted) ||
         (_currentStep == 1 && !act.isMomSent);
@@ -969,7 +1005,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   ),
               ],
             ),
-            if (widget.viewOnly) ...[
+            if (_showAssigneeLockBanner) ...[
               const SizedBox(height: 12),
               _buildViewOnlyBanner(),
             ],
@@ -1240,8 +1276,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   // STEP 1: WALK AROUND CHECKLIST & VISIT DETAILS (Matching Image 1)
   // ═════════════════════════════════════════════════════════════════════════════
   Widget _buildViewOnlyBanner() {
-    const message =
-        'View Only — Site Visit And MOM Can Be Completed Only By The Assigned SPOC.';
+    final assignee =
+        widget.activityDetail.activity.assignedToName?.trim() ?? '';
+    final message = assignee.isNotEmpty
+        ? 'Only $assignee can edit and submit this activity.'
+        : 'View only — Site Visit and MOM can be completed only by the assigned SPOC.';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1254,7 +1293,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Icon(
-            Icons.info_outline_rounded,
+            Icons.lock_outline_rounded,
             size: 18,
             color: Color(0xFFC2410C),
           ),
@@ -3202,7 +3241,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   Widget _buildAttachmentsSection(ActivityItemDetailModel act) {
-    final canEdit = !act.isMomSent;
+    final canEdit = !_isReadOnly && !act.isMomSent;
     final canAddMore =
         canEdit &&
         !_uploadingAttachments &&
@@ -5836,6 +5875,16 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   // ACTIONS & DISPATCH
   // ═════════════════════════════════════════════════════════════════════════════
   void _submitVisit() {
+    if (_isReadOnly) {
+      final name =
+          widget.activityDetail.activity.assignedToName?.trim() ?? 'the assigned SPOC';
+      AppSnackBar.warning(
+        context,
+        message: 'Only $name can submit this activity.',
+      );
+      return;
+    }
+
     setState(() {
       _hasAttemptedSubmit = true;
     });
@@ -6327,6 +6376,15 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   void _sendEmailOnly() {
+    if (_isReadOnly) {
+      final name =
+          widget.activityDetail.activity.assignedToName?.trim() ?? 'the assigned SPOC';
+      AppSnackBar.warning(
+        context,
+        message: 'Only $name can submit this activity.',
+      );
+      return;
+    }
     final subject = _subjectController.text.trim();
     if (_toList.isEmpty) {
       setState(() => _emailFormError = 'Add at least one To email');
@@ -6360,6 +6418,16 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   void _sendMom() {
+    if (_isReadOnly) {
+      final name =
+          widget.activityDetail.activity.assignedToName?.trim() ?? 'the assigned SPOC';
+      AppSnackBar.warning(
+        context,
+        message: 'Only $name can submit this activity.',
+      );
+      return;
+    }
+
     final to = List<String>.from(_toList);
     final cc = List<String>.from(_ccList);
     final subject = _subjectController.text.trim();

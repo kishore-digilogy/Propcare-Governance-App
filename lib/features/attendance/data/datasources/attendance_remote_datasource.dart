@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/hive_storage.dart';
 import '../models/attendance_site_model.dart';
 import '../models/site_activity_model.dart';
 
@@ -512,6 +513,50 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     return v;
   }
 
+  /// Prints the exact headers Dio sent for checkout (after AuthInterceptor).
+  void _printCheckoutRequestHeaders(RequestOptions opts) {
+    final storedToken = HiveStorage.authToken;
+    debugPrint('════════════════════════════════════════');
+    debugPrint('🔑 HiveStorage Bearer token (local):');
+    debugPrint(storedToken == null || storedToken.isEmpty
+        ? '  (empty / null)'
+        : '  $storedToken');
+    debugPrint('📤 CHECKOUT API HEADERS (as sent)');
+    debugPrint('URL    : ${opts.uri}');
+    debugPrint('Method : ${opts.method}');
+    debugPrint('Headers:');
+    final headers = <String, dynamic>{};
+    _dio.options.headers.forEach((k, v) => headers[k] = v);
+    opts.headers.forEach((k, v) => headers[k] = v);
+    final keys = headers.keys.map((e) => e.toString()).toList()..sort();
+    for (final key in keys) {
+      debugPrint('  $key: ${headers[key]}');
+    }
+    debugPrint('════════════════════════════════════════');
+  }
+
+  /// Full response dump for check-in / check-out (status + body).
+  void _printDutyApiResponse({
+    required String label,
+    required int? statusCode,
+    required dynamic data,
+    Map<String, List<String>>? responseHeaders,
+  }) {
+    debugPrint('════════════════════════════════════════');
+    debugPrint('📥 $label RESPONSE');
+    debugPrint('Status : $statusCode');
+    if (responseHeaders != null && responseHeaders.isNotEmpty) {
+      debugPrint('Response headers:');
+      final keys = responseHeaders.keys.toList()..sort();
+      for (final key in keys) {
+        debugPrint('  $key: ${responseHeaders[key]?.join(', ')}');
+      }
+    }
+    debugPrint('Body:');
+    debugPrint(_prettyJson(data));
+    debugPrint('════════════════════════════════════════');
+  }
+
   List<LinkableVisit> _parseLinkableVisits(dynamic raw) {
     if (raw is! List) return const [];
     return raw
@@ -698,13 +743,9 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       if (device != null && device.isNotEmpty) 'device': device,
     };
 
-    debugPrint('────────────────────────────────────────');
-    debugPrint('📤 CLOCK-IN API TRIGGERED');
-    debugPrint('URL  : ${_dio.options.baseUrl}$path');
-    debugPrint('BODY :\n${_prettyJson(payload)}');
-    debugPrint('────────────────────────────────────────');
+    final sw = Stopwatch()..start();
     developer.log(
-      '🌐 Duty Check-In → ${_dio.options.baseUrl}$path payload: $payload',
+      '🌐 Duty Check-In → ${_dio.options.baseUrl}$path',
       name: 'Attendance',
     );
 
@@ -714,16 +755,27 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         data: payload,
         options: Options(
           headers: const {'Content-Type': 'application/json'},
+          // Allow slow networks / server processing up to 30s.
+          connectTimeout: const Duration(seconds: 30),
+          sendTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(seconds: 30),
           validateStatus: (status) =>
               status != null &&
               ((status >= 200 && status < 400) || status == 409),
         ),
       );
 
-      debugPrint('✅ CLOCK-IN RESPONSE');
-      debugPrint('Status: ${response.statusCode}');
-      debugPrint('Body  :\n${_prettyJson(response.data)}');
-      debugPrint('────────────────────────────────────────');
+      developer.log(
+        '✅ CLOCK-IN API ${response.statusCode} in ${sw.elapsedMilliseconds}ms '
+        '(server round-trip only)',
+        name: 'Attendance',
+      );
+      _printDutyApiResponse(
+        label: 'CLOCK-IN',
+        statusCode: response.statusCode,
+        data: response.data,
+        responseHeaders: response.headers.map,
+      );
       _logRequestId(response.data);
 
       if (response.statusCode == 409) {
@@ -741,11 +793,17 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     } on AttendanceConflictException {
       rethrow;
     } on DioException catch (e) {
-      debugPrint('❌ CLOCK-IN FAILED');
-      debugPrint('Status: ${e.response?.statusCode}');
-      debugPrint('Body  :\n${_prettyJson(e.response?.data)}');
-      debugPrint('Error : ${e.message}');
-      debugPrint('────────────────────────────────────────');
+      developer.log(
+        '❌ CLOCK-IN failed in ${sw.elapsedMilliseconds}ms '
+        'status=${e.response?.statusCode} err=${e.message}',
+        name: 'Attendance',
+      );
+      _printDutyApiResponse(
+        label: 'CLOCK-IN (ERROR)',
+        statusCode: e.response?.statusCode,
+        data: e.response?.data ?? e.message,
+        responseHeaders: e.response?.headers.map,
+      );
       if (e.response?.statusCode == 409) {
         throw AttendanceConflictException(
           _errorMessage(e.response?.data, 'Already checked in'),
@@ -794,13 +852,9 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       if (device != null && device.isNotEmpty) 'device': device,
     };
 
-    debugPrint('────────────────────────────────────────');
-    debugPrint('📤 CLOCK-OUT API TRIGGERED');
-    debugPrint('URL  : ${_dio.options.baseUrl}$path');
-    debugPrint('BODY :\n${_prettyJson(payload)}');
-    debugPrint('────────────────────────────────────────');
+    final sw = Stopwatch()..start();
     developer.log(
-      '🌐 Duty Check-Out → ${_dio.options.baseUrl}$path payload: $payload',
+      '🌐 Duty Check-Out → ${_dio.options.baseUrl}$path',
       name: 'Attendance',
     );
 
@@ -810,20 +864,39 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         data: payload,
         options: Options(
           headers: const {'Content-Type': 'application/json'},
+          // Allow slow networks / server processing up to 30s.
+          connectTimeout: const Duration(seconds: 30),
+          sendTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(seconds: 30),
         ),
       );
-      debugPrint('✅ CLOCK-OUT RESPONSE');
-      debugPrint('Status: ${response.statusCode}');
-      debugPrint('Body  :\n${_prettyJson(response.data)}');
-      debugPrint('────────────────────────────────────────');
+      _printCheckoutRequestHeaders(response.requestOptions);
+      developer.log(
+        '✅ CLOCK-OUT API ${response.statusCode} in ${sw.elapsedMilliseconds}ms '
+        '(server round-trip only)',
+        name: 'Attendance',
+      );
+      _printDutyApiResponse(
+        label: 'CLOCK-OUT',
+        statusCode: response.statusCode,
+        data: response.data,
+        responseHeaders: response.headers.map,
+      );
       _logRequestId(response.data);
       return _parseDutyResult(response.data, fallbackSiteId: siteId);
     } on DioException catch (e) {
-      debugPrint('❌ CLOCK-OUT FAILED');
-      debugPrint('Status: ${e.response?.statusCode}');
-      debugPrint('Body  :\n${_prettyJson(e.response?.data)}');
-      debugPrint('Error : ${e.message}');
-      debugPrint('────────────────────────────────────────');
+      _printCheckoutRequestHeaders(e.requestOptions);
+      developer.log(
+        '❌ CLOCK-OUT failed in ${sw.elapsedMilliseconds}ms '
+        'status=${e.response?.statusCode} err=${e.message}',
+        name: 'Attendance',
+      );
+      _printDutyApiResponse(
+        label: 'CLOCK-OUT (ERROR)',
+        statusCode: e.response?.statusCode,
+        data: e.response?.data ?? e.message,
+        responseHeaders: e.response?.headers.map,
+      );
       throw Exception(
         _errorMessage(e.response?.data, e.message ?? 'Failed to check out'),
       );

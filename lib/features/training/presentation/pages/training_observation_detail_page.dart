@@ -544,6 +544,9 @@ class _PhotoDisplayFrame extends StatelessWidget {
   final String? source;
   final String emptyLabel;
 
+  static const _photoComingSoonMsg =
+      "We're working to show the image — you'll see it here soon.";
+
   const _PhotoDisplayFrame({
     required this.source,
     required this.emptyLabel,
@@ -563,15 +566,30 @@ class _PhotoDisplayFrame extends StatelessWidget {
               source: source!,
               emptyLabel: emptyLabel,
               height: 120,
+              unavailableMessage: _photoComingSoonMsg,
             )
-          : SizedBox(
-              height: 120,
-              child: Center(
-                child: Text(
-                  emptyLabel,
-                  style: GoogleFonts.outfit(
-                    fontSize: 12,
-                    color: const Color(0xFF94A3B8),
+          : GestureDetector(
+              onTap: () {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      _photoComingSoonMsg,
+                      style: GoogleFonts.outfit(),
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                    duration: const Duration(seconds: 3),
+                  ),
+                );
+              },
+              child: SizedBox(
+                height: 120,
+                child: Center(
+                  child: Text(
+                    emptyLabel,
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      color: const Color(0xFF94A3B8),
+                    ),
                   ),
                 ),
               ),

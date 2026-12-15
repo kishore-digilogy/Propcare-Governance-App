@@ -25,45 +25,58 @@ final sl = GetIt.instance;
 ///
 /// Heavy / network work (active attendance resume) is deferred so a slow
 /// network cannot block the splash → login/onboarding transition.
-Future<void> initDependencies() async {
+///
+/// Safe to call more than once (hot restart / recovery): registrations are
+/// skipped when already present unless [forceReset] is true.
+Future<void> initDependencies({bool forceReset = false}) async {
+  if (forceReset) {
+    try {
+      await sl.reset();
+    } catch (_) {}
+  }
+
   // ── Storage ────────────────────────────────────────────────────────────────
   await HiveStorage.init();
 
   // ── Network ────────────────────────────────────────────────────────────────
-  sl.registerLazySingleton(() => DioClient.instance);
+  _registerLazySingletonIfAbsent(() => DioClient.instance);
 
   // ══ AUTH feature ══════════════════════════════════════════════════════════
 
   // BLoC
-  sl.registerFactory(
-    () => AuthBloc(loginUseCase: sl(), authRepository: sl()),
-  );
+  if (!sl.isRegistered<AuthBloc>()) {
+    sl.registerFactory(
+      () => AuthBloc(loginUseCase: sl(), authRepository: sl()),
+    );
+  }
 
   // Use Cases
-  sl.registerLazySingleton(() => LoginUseCase(sl()));
+  _registerLazySingletonIfAbsent(() => LoginUseCase(sl()));
 
   // Repository
-  sl.registerLazySingleton<AuthRepository>(
+  _registerLazySingletonIfAbsent<AuthRepository>(
     () => AuthRepositoryImpl(remoteDataSource: sl()),
   );
 
   // Data Sources
-  sl.registerLazySingleton<AuthRemoteDataSource>(
+  _registerLazySingletonIfAbsent<AuthRemoteDataSource>(
     () => AuthRemoteDataSourceImpl(dio: sl()),
   );
 
   // ══ PROPERTY feature ══════════════════════════════════════════════════════
 
   // BLoC
-  sl.registerFactory(
-    () => PropertyBloc(getProperties: sl()),
-  );
+  if (!sl.isRegistered<PropertyBloc>()) {
+    sl.registerFactory(
+      () => PropertyBloc(getProperties: sl()),
+    );
+  }
 
   // Use Cases
-  sl.registerLazySingleton(() => GetProperties(sl()));
+  _registerLazySingletonIfAbsent(() => GetProperties(sl()));
 
   // Repository
-  sl.registerLazySingleton<PropertyRepository>(
+  _registerLazySingletonIfAbsent<PropertyRepository>(
     () => PropertyRepositoryImpl(
       remoteDataSource: sl(),
       localDataSource: sl(),
@@ -72,23 +85,31 @@ Future<void> initDependencies() async {
   );
 
   // Data Sources
-  sl.registerLazySingleton<PropertyRemoteDataSource>(
+  _registerLazySingletonIfAbsent<PropertyRemoteDataSource>(
     () => PropertyRemoteDataSourceImpl(),
   );
-  sl.registerLazySingleton<PropertyLocalDataSource>(
+  _registerLazySingletonIfAbsent<PropertyLocalDataSource>(
     () => PropertyLocalDataSourceImpl(),
   );
 
   // ── Core ──────────────────────────────────────────────────────────────────
-  sl.registerLazySingleton<NetworkInfo>(() => _NetworkInfoImpl());
+  _registerLazySingletonIfAbsent<NetworkInfo>(() => _NetworkInfoImpl());
 
   // ══ TRACKING feature ══════════════════════════════════════════════════════
-  sl.registerLazySingleton<AppController>(() {
+  _registerLazySingletonIfAbsent<AppController>(() {
     final controller = AppController();
     // Start warm-up as soon as the controller is first resolved (often splash).
     unawaited(controller.bootstrap());
     return controller;
   });
+}
+
+void _registerLazySingletonIfAbsent<T extends Object>(
+  T Function() factory,
+) {
+  if (!sl.isRegistered<T>()) {
+    sl.registerLazySingleton<T>(factory);
+  }
 }
 
 /// Resume duty tracking after first frame — must not block [runApp].
@@ -99,8 +120,10 @@ Future<void> resumeTrackingInBackground() async {
     // Non-fatal: app should still open; tracking resumes later if needed.
   }
   try {
-    // Kick tracking engine bootstrap early so dashboard is not waiting.
-    unawaited(sl<AppController>().bootstrap());
+    if (sl.isRegistered<AppController>()) {
+      // Kick tracking engine bootstrap early so dashboard is not waiting.
+      unawaited(sl<AppController>().bootstrap());
+    }
   } catch (_) {}
 }
 

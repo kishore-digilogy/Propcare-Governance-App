@@ -21,6 +21,10 @@ class ReportViewerPage extends StatefulWidget {
   final bool? showBackButton;
   final VoidCallback? onBack;
 
+  /// When false (e.g. dormant IndexedStack child), skip network fetch until
+  /// the page becomes active. Defaults to true for standalone pushes.
+  final bool isActive;
+
   const ReportViewerPage({
     super.key,
     required this.title,
@@ -28,6 +32,7 @@ class ReportViewerPage extends StatefulWidget {
     this.exportKind = '',
     this.showBackButton,
     this.onBack,
+    this.isActive = true,
   });
 
   @override
@@ -41,6 +46,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
   List<List<String>> _searchRows = [];
   bool _isCardView = true; // Chart + compact cards is default
   bool _isLoading = false;
+  bool _hasAttemptedLoad = false;
   String? _errorMessage;
   String? _errorTitle;
   bool _accessDenied = false;
@@ -75,13 +81,28 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
     if (_activeCsvContent.isNotEmpty) {
       _parseCsv(_activeCsvContent);
       _searchRows = List.from(_allRows);
-    } else if (widget.exportKind.isNotEmpty) {
+      _hasAttemptedLoad = true;
+    } else if (widget.exportKind.isNotEmpty && widget.isActive) {
       _loadReportData();
     }
     _searchController.addListener(_onSearchChanged);
   }
 
+  @override
+  void didUpdateWidget(covariant ReportViewerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive &&
+        widget.isActive &&
+        widget.exportKind.isNotEmpty &&
+        !_hasAttemptedLoad &&
+        _activeCsvContent.isEmpty) {
+      _loadReportData();
+    }
+  }
+
   Future<void> _loadReportData() async {
+    if (_isLoading) return;
+    _hasAttemptedLoad = true;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -114,7 +135,8 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
           _errorMessage = parsed.message;
           _isLoading = false;
         });
-        if (!denied) {
+        // Only toast when the user is actually viewing this report.
+        if (!denied && widget.isActive) {
           AppSnackBar.showError(
             context,
             error: e,

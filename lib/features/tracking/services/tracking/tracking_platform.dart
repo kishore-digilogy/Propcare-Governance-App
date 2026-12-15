@@ -12,6 +12,7 @@ class TrackingConfig {
     this.stationaryRadiusMeters = AppConfig.stationaryRadiusMeters,
     this.stationarySeconds = 120,
     this.activityId,
+    this.siteId,
     this.baseUrl,
     this.sessionCookie,
     this.csrfToken,
@@ -27,6 +28,7 @@ class TrackingConfig {
   final double stationaryRadiusMeters;
   final int stationarySeconds;
   final String? activityId;
+  final String? siteId;
   final String? baseUrl;
   final String? sessionCookie;
   final String? csrfToken;
@@ -42,6 +44,7 @@ class TrackingConfig {
         'stationaryRadiusMeters': stationaryRadiusMeters,
         'stationarySeconds': stationarySeconds,
         if (activityId != null) 'activityId': activityId,
+        if (siteId != null) 'siteId': siteId,
         if (baseUrl != null) 'baseUrl': baseUrl,
         if (sessionCookie != null) 'sessionCookie': sessionCookie,
         if (csrfToken != null) 'csrfToken': csrfToken,

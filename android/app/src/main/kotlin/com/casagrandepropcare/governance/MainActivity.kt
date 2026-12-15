@@ -10,9 +10,22 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        bridge = TrackingBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
-        speechBridge = SpeechBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
-        pdfBridge = PdfDownloadBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        // Isolate native bridge setup so one OEM/device issue cannot abort engine start.
+        try {
+            bridge = TrackingBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        } catch (error: Exception) {
+            android.util.Log.e("MainActivity", "TrackingBridge init failed: ${error.message}", error)
+        }
+        try {
+            speechBridge = SpeechBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        } catch (error: Exception) {
+            android.util.Log.e("MainActivity", "SpeechBridge init failed: ${error.message}", error)
+        }
+        try {
+            pdfBridge = PdfDownloadBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        } catch (error: Exception) {
+            android.util.Log.e("MainActivity", "PdfDownloadBridge init failed: ${error.message}", error)
+        }
     }
 
     override fun onStart() {

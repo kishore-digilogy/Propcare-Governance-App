@@ -88,6 +88,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
   bool _currentInfoShown = false;
   BitmapDescriptor? _youAreHereIcon;
   String? _resolvedCurrentAddress;
+  int _addressResolveAttempts = 0;
   Offset? _youAreHereBubblePos;
   bool _bubbleVisible = false;
   /// Native GoogleMap is created after first frame (one map load when needed).
@@ -122,12 +123,14 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
     if (cur == null) return '';
 
     if (widget.preferAddressForCurrent) {
-      final address = _resolvedCurrentAddress;
-      if (address != null && address.trim().isNotEmpty) {
-        return address.trim();
+      final address = _resolvedCurrentAddress?.trim();
+      if (address != null &&
+          address.isNotEmpty &&
+          !GeoAddressService.looksLikeCoordinates(address)) {
+        return address;
       }
-      // Never leave the bubble stuck on "Resolving…" — show coords until geocode returns.
-      return _coordLabel(cur);
+      // Always show address (or locating) — never bare lat/lng in this bubble.
+      return 'Locating address…';
     }
 
     return _coordLabel(cur);
@@ -183,7 +186,9 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
       cur.longitude,
       skipKnownPlaces: true,
     );
-    if (cached != null && cached.trim().isNotEmpty) {
+    if (cached != null &&
+        cached.trim().isNotEmpty &&
+        !GeoAddressService.looksLikeCoordinates(cached)) {
       if (_resolvedCurrentAddress != cached) {
         setState(() => _resolvedCurrentAddress = cached.trim());
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -209,14 +214,28 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
       unawaited(_resolveCurrentAddress());
       return;
     }
-    final label = (resolved != null && resolved.trim().isNotEmpty)
+    final label = (resolved != null &&
+            resolved.trim().isNotEmpty &&
+            !GeoAddressService.looksLikeCoordinates(resolved))
         ? resolved.trim()
-        : _coordLabel(latest);
-    if (_resolvedCurrentAddress != label) {
+        : null;
+    if (label != null && _resolvedCurrentAddress != label) {
       setState(() => _resolvedCurrentAddress = label);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _measureBubbleSize();
         _updateYouAreHereBubblePosition();
+      });
+      return;
+    }
+    // Retry shortly if geocoder hasn't returned a street address yet.
+    if (label == null && _addressResolveAttempts < 6) {
+      _addressResolveAttempts++;
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (!mounted) return;
+        if (_resolvedCurrentAddress == null ||
+            GeoAddressService.looksLikeCoordinates(_resolvedCurrentAddress)) {
+          unawaited(_resolveCurrentAddress());
+        }
       });
     }
   }
@@ -945,7 +964,12 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
                   distanceBetween(oldWidget.current!, widget.current!) > 18;
       if (moved) {
         // Keep previous label until the new reverse-geocode finishes to avoid
-        // flickering "Resolving address…" on every GPS update.
+        // flickering "Locating address…" on every GPS update.
+        if (oldWidget.current != null &&
+            widget.current != null &&
+            distanceBetween(oldWidget.current!, widget.current!) > 80) {
+          _addressResolveAttempts = 0;
+        }
         _fitBounds();
         unawaited(_resolveCurrentAddress());
         unawaited(_updateYouAreHereBubblePosition());

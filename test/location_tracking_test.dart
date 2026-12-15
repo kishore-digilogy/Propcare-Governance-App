@@ -103,7 +103,7 @@ void main() {
       // Initial ping was recorded upon check-in
       expect(LocationTrackingService.instance.currentStatus.pingsSent, equals(1));
 
-      // Mock LocationService returning a location 5 meters away (< 20m, staying at same location)
+      // Mock LocationService returning a location 5 meters away (< 50m, staying at same location)
       LocationService.mockLocationProvider = () async => LocationResult(
             latitude: 12.971645,
             longitude: 77.594600,
@@ -122,7 +122,7 @@ void main() {
       expect(status.pingsSent, equals(2));
     });
 
-    test('Movement detected: captures and sends ping if moved in bike (>= 20m)', () async {
+    test('Movement detected: captures and sends ping if moved in bike (>= 50m)', () async {
       final initialLoc = LocationResult(
         latitude: 12.971600,
         longitude: 77.594600,
@@ -321,7 +321,7 @@ void main() {
           initialLocation: initialLoc,
         );
 
-        // Move > 20m BEFORE 5 minutes elapses -> saved to SQLite, NOT sent yet
+        // Move > 50m BEFORE 5 minutes elapses -> saved to SQLite, NOT sent yet
         LocationService.mockLocationProvider = () async => LocationResult(
               latitude: 12.972200,
               longitude: 77.594800,

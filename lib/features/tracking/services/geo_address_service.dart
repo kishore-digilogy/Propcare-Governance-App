@@ -83,8 +83,16 @@ class GeoAddressService {
     return '${lat.toStringAsFixed(3)},${lng.toStringAsFixed(3)}';
   }
 
-  String _coordLabel(double lat, double lng) =>
-      '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
+  /// True when [label] is bare lat/lng (not a street address).
+  static bool looksLikeCoordinates(String? label) {
+    if (label == null) return false;
+    final s = label.trim();
+    if (s.isEmpty) return false;
+    // e.g. "12.98600, 80.25700" or with accuracy suffix
+    return RegExp(
+      r'^-?\d+\.\d+\s*,\s*-?\d+\.\d+',
+    ).hasMatch(s);
+  }
 
   /// Returns cached address synchronously if available, or null.
   /// [skipKnownPlaces] avoids returning static office/site labels for live GPS.
@@ -95,7 +103,13 @@ class GeoAddressService {
   }) {
     final key = _cacheKey(lat, lng);
     if (_cache.containsKey(key)) {
-      return _cache[key];
+      final cached = _cache[key];
+      // Never treat cached coords as a resolved address for live GPS.
+      if (skipKnownPlaces && looksLikeCoordinates(cached)) {
+        _cache.remove(key);
+        return null;
+      }
+      return cached;
     }
     if (skipKnownPlaces) return null;
     final pt = GeoPoint(lat, lng);
@@ -146,11 +160,11 @@ class GeoAddressService {
       if (geo != null) {
         final placemarks = await geo
             .placemarkFromCoordinates(lat, lng)
-            .timeout(const Duration(seconds: 6));
+            .timeout(const Duration(seconds: 8));
 
-        if (placemarks.isNotEmpty) {
-          final formatted = formatPlacemark(placemarks.first);
-          if (formatted.isNotEmpty) {
+        for (final place in placemarks) {
+          final formatted = formatPlacemark(place);
+          if (formatted.isNotEmpty && !looksLikeCoordinates(formatted)) {
             _cache[key] = formatted;
             return formatted;
           }
@@ -160,10 +174,9 @@ class GeoAddressService {
       debugPrint('GeoAddressService reverse geocode error: $e');
     }
 
+    // Live GPS: do NOT cache coords — allow retries until a real address lands.
     if (liveGps) {
-      final label = _coordLabel(lat, lng);
-      _cache[key] = label;
-      return label;
+      return null;
     }
 
     // Fallback: check closest known place within 1 km

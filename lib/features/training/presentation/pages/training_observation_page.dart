@@ -428,11 +428,11 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
       ..sort();
 
     final zoneOptions = <DropdownItemOption<String?>>[
-      const DropdownItemOption(value: null, label: 'Zone'),
+      const DropdownItemOption(value: null, label: 'All Zones'),
       ...zones.map((z) => DropdownItemOption(value: z, label: z)),
     ];
     final clusterOptions = <DropdownItemOption<String?>>[
-      const DropdownItemOption(value: null, label: 'Cluster'),
+      const DropdownItemOption(value: null, label: 'All Clusters'),
       ...clusters.map((c) => DropdownItemOption(value: c, label: c)),
     ];
     final inspectorOptions = <DropdownItemOption<String?>>[
@@ -501,7 +501,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
                 child: CustomDropdownButton2<String?>(
                   selectedValue: _selectedZone,
                   options: zoneOptions,
-                  placeholder: 'Zone',
+                  placeholder: 'All Zones',
                   buttonHeight: 36,
                   maxHeight: 240,
                   onSelect: (val) {
@@ -518,7 +518,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
                 child: CustomDropdownButton2<String?>(
                   selectedValue: _selectedCluster,
                   options: clusterOptions,
-                  placeholder: 'Cluster',
+                  placeholder: 'All Clusters',
                   buttonHeight: 36,
                   maxHeight: 240,
                   onSelect: (val) => setState(() => _selectedCluster = val),

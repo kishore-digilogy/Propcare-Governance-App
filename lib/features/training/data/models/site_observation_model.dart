@@ -67,8 +67,6 @@ class SiteObservationItemModel {
   });
 
   factory SiteObservationItemModel.fromJson(Map<String, dynamic> json) {
-    final rawBefore = json['beforePhoto']?.toString().trim();
-    final rawAfter = json['afterPhoto']?.toString().trim();
     return SiteObservationItemModel(
       id: json['id']?.toString() ?? '',
       area: json['area']?.toString() ?? '',
@@ -90,12 +88,52 @@ class SiteObservationItemModel {
         kSiteObservationStatuses,
         'Open',
       ),
-      beforePhoto: (rawBefore == null || rawBefore.isEmpty) ? null : rawBefore,
-      afterPhoto: (rawAfter == null || rawAfter.isEmpty) ? null : rawAfter,
+      beforePhoto: _parseMediaSource(json['beforePhoto']),
+      afterPhoto: _parseMediaSource(json['afterPhoto']),
       remarks: json['remarks']?.toString() ?? '',
       createdAt: json['createdAt']?.toString() ?? '',
       updatedAt: json['updatedAt']?.toString() ?? '',
     );
+  }
+
+  /// Accepts URL string, bare upload id, or `{id}` / `{url}` objects from API.
+  static String? _parseMediaSource(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is String) {
+      final s = raw.trim();
+      if (s.isEmpty || s == 'null') return null;
+      if (!s.contains('/') && !s.contains(':')) {
+        return '/uploads/$s?view=1';
+      }
+      return s;
+    }
+    if (raw is Map) {
+      final m = Map<String, dynamic>.from(raw);
+      final directUrl =
+          (m['url'] ?? m['fileUrl'] ?? m['downloadUrl'] ?? m['path'] ?? '')
+              .toString()
+              .trim();
+      if (directUrl.isNotEmpty) return directUrl;
+      final id = (m['id'] ?? m['uploadId'] ?? m['fileId'] ?? '').toString().trim();
+      if (id.isEmpty) return null;
+      return '/uploads/$id?view=1';
+    }
+    final s = raw.toString().trim();
+    return s.isEmpty || s == 'null' ? null : s;
+  }
+
+  /// Payload shape matching API: `{ "id": "..." }` or null.
+  static Object? toMediaPayload(String? source) {
+    final s = source?.trim() ?? '';
+    if (s.isEmpty) return null;
+    final uploadMatch = RegExp(r'/uploads/([^/?#]+)').firstMatch(s);
+    if (uploadMatch != null) {
+      return {'id': uploadMatch.group(1)!};
+    }
+    if (!s.contains('/') && !s.contains(':')) {
+      return {'id': s};
+    }
+    return {'url': s};
   }
 
   static String _normalizeOption(
@@ -120,8 +158,8 @@ class SiteObservationItemModel {
         'severity': severity,
         'responsible': responsible,
         'status': status,
-        'beforePhoto': beforePhoto,
-        'afterPhoto': afterPhoto,
+        'beforePhoto': toMediaPayload(beforePhoto),
+        'afterPhoto': toMediaPayload(afterPhoto),
         'remarks': remarks,
       };
 

@@ -353,7 +353,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
   }
 
   Future<void> _handleOfficeCheckOut() async {
-    final hasGps = await ensureGpsEnabledForDuty(
+    final hasGps = await ensureDutyPermissionsForApi(
       context,
       actionLabel: 'check out',
       requireMobile: _controller.isMobile,
@@ -872,8 +872,9 @@ class _DedicatedLiveMapCardState extends State<_DedicatedLiveMapCard> {
   void initState() {
     super.initState();
     _loadLiveOfficers();
+    // Slower poll — this page can sit open while user is idle on the map.
     _refreshTimer = Timer.periodic(
-      const Duration(seconds: 45),
+      const Duration(seconds: 90),
       (_) => _loadLiveOfficers(silent: true),
     );
   }

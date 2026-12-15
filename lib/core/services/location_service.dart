@@ -126,7 +126,8 @@ class LocationService {
     } catch (_) {}
     if (lastKnown != null) {
       final age = DateTime.now().difference(lastKnown.timestamp);
-      if (age < const Duration(minutes: 2)) {
+      // Prefer recent cache — cold GPS often takes 3–8s indoors.
+      if (age < const Duration(minutes: 5)) {
         final battery = await _readBatteryPercent();
         return LocationResult(
           latitude: lastKnown.latitude,
@@ -140,7 +141,7 @@ class LocationService {
     }
 
     // 4. Fresh fix — high accuracy with a hard Dart timeout (OEM timeLimit alone can hang)
-    const timeout = Duration(seconds: 8);
+    const timeout = Duration(seconds: 5);
     Position position;
     try {
       position = await Geolocator.getCurrentPosition(

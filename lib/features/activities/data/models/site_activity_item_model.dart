@@ -341,6 +341,34 @@ class SiteActivitiesResponseModel extends Equatable {
     );
   }
 
+  SiteActivitiesResponseModel copyWith({
+    List<SiteActivityItemModel>? items,
+    int? total,
+    int? limit,
+    int? offset,
+    SiteActivityCountsModel? counts,
+    String? view,
+    String? myRole,
+    String? myRoleLabel,
+    List<BelowRoleItemModel>? belowRoles,
+    int? mineTotal,
+    int? belowTotal,
+  }) {
+    return SiteActivitiesResponseModel(
+      items: items ?? this.items,
+      total: total ?? this.total,
+      limit: limit ?? this.limit,
+      offset: offset ?? this.offset,
+      counts: counts ?? this.counts,
+      view: view ?? this.view,
+      myRole: myRole ?? this.myRole,
+      myRoleLabel: myRoleLabel ?? this.myRoleLabel,
+      belowRoles: belowRoles ?? this.belowRoles,
+      mineTotal: mineTotal ?? this.mineTotal,
+      belowTotal: belowTotal ?? this.belowTotal,
+    );
+  }
+
   @override
   List<Object?> get props => [items, total, limit, offset, counts, view, myRole, belowRoles, mineTotal, belowTotal];
 }

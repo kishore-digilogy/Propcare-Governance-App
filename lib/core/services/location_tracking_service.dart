@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:uuid/uuid.dart';
@@ -10,6 +11,7 @@ import '../../features/tracking/data/db/app_database.dart';
 import '../../features/tracking/data/models/tracking.dart';
 import '../../features/tracking/data/repositories/tracking_repository.dart';
 import '../../features/tracking/services/tracking/native_tracking_platform.dart';
+import '../../features/tracking/services/tracking/tracking_platform.dart';
 import '../config/app_config.dart';
 import '../network/dio_client.dart';
 import '../storage/hive_storage.dart';
@@ -110,12 +112,10 @@ class _BatchPingOutcome {
 
 /// Service that manages continuous GPS location pings while checked in.
 ///
-/// Features:
-/// 1. Recommended interval 270s (4–5 min); minimum 180s.
-/// 2. Hold / Stationary Detection: If the user is on hold / stationary (< 20m movement),
-///    pings are suspended until the user moves again.
-/// 3. Rate-limit safe: respects server 429 / min interval.
-/// 4. Auto-saves and restores tracking state across app reloads.
+/// Capture (SQLite): every ~15s OR move ≥ 50m OR GPS flip (skip if <10s AND <50m).
+/// Accuracy: drop GPS-on samples with accuracy > 50m (check-in/out use attendance API).
+/// Flush: unchanged — ~270s recommended / ≥180s min, or checkout; max 30 items.
+/// Background: native Android/iOS foreground service continues capture while screen off.
 class LocationTrackingService with WidgetsBindingObserver {
   LocationTrackingService._();
   static final LocationTrackingService instance = LocationTrackingService._();
@@ -146,8 +146,11 @@ class LocationTrackingService with WidgetsBindingObserver {
   String? get activeSessionId => _status.sessionId;
   bool get isOnHold => _status.isOnHold;
 
-  /// Movement threshold (in meters). If movement is less than this, user is on hold.
-  static const double holdDistanceThresholdMeters = 20.0;
+  /// Movement threshold (meters). Store/trigger when moved ≥ this amount.
+  static const double holdDistanceThresholdMeters = 50.0;
+
+  /// Drop GPS-on samples worse than this (meters). Check-in/out are separate APIs.
+  static const double maxAccuracyMetersForEnqueue = 50.0;
 
   /// Recommended flush interval from attendance API (270 seconds / ~4.5 min).
   static const Duration defaultPingInterval = Duration(seconds: 270);
@@ -155,11 +158,11 @@ class LocationTrackingService with WidgetsBindingObserver {
   /// Minimum interval before another request is accepted (180 seconds).
   static const Duration defaultMinPingInterval = Duration(seconds: 180);
 
-  /// Local GPS sampling cadence before batch flush (45 seconds, within 30-60s).
-  static const Duration defaultSampleInterval = Duration(seconds: 45);
+  /// Local GPS sampling cadence before batch flush (10–15s target).
+  static const Duration defaultSampleInterval = Duration(seconds: 15);
 
-  /// Minimum time gap between two queued batch points (30 seconds).
-  static const Duration defaultBatchPointGap = Duration(seconds: 30);
+  /// Minimum time gap between two queued points when stationary (10 seconds).
+  static const Duration defaultBatchPointGap = Duration(seconds: 10);
 
   /// Maximum items allowed per batch ping request (30).
   static const int defaultMaxBatchItems = 30;
@@ -213,7 +216,11 @@ class LocationTrackingService with WidgetsBindingObserver {
       _minPingInterval = Duration(seconds: minSeconds);
     }
     if (batchPointGapSeconds != null && batchPointGapSeconds > 0) {
-      _batchPointGap = Duration(seconds: batchPointGapSeconds);
+      // Keep denser local capture (≤ default 10s); allow only stricter server gaps.
+      final secs = batchPointGapSeconds < defaultBatchPointGap.inSeconds
+          ? batchPointGapSeconds
+          : defaultBatchPointGap.inSeconds;
+      _batchPointGap = Duration(seconds: secs);
     }
     if (maxBatchItems != null && maxBatchItems > 0) {
       _maxBatchItems = maxBatchItems;
@@ -233,6 +240,19 @@ class LocationTrackingService with WidgetsBindingObserver {
         isAppInForeground: true,
       );
       unawaited(_reconcileActiveOnResume());
+      // If duty tracking was restored before Activity was ready, start native FGS now.
+      if (_status.isTracking) {
+        final key = _status.activityId ??
+            _status.sessionId ??
+            _status.siteId ??
+            'duty_tracking';
+        unawaited(
+          _ensureNativeForegroundTracking(
+            sessionKey: key,
+            siteId: _status.siteId,
+          ),
+        );
+      }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
@@ -318,6 +338,14 @@ class LocationTrackingService with WidgetsBindingObserver {
         );
         _startTimer();
         _startMovementStream();
+        unawaited(_ensureNativeForegroundTracking(
+          sessionKey: activeKey,
+          siteId: active.siteId ?? _status.siteId,
+        ));
+        _syncNativeTracking(
+          activityId: activeKey,
+          siteId: active.siteId ?? _status.siteId,
+        );
         unawaited(checkAndSendPing());
       }
     } catch (e) {
@@ -494,6 +522,11 @@ class LocationTrackingService with WidgetsBindingObserver {
       );
 
       _startTimer();
+      _startMovementStream();
+      unawaited(_ensureNativeForegroundTracking(
+        sessionKey: trackingKey,
+        siteId: savedSiteId,
+      ));
       _syncNativeTracking(
         activityId: trackingKey,
         siteId: savedSiteId,
@@ -615,9 +648,14 @@ class LocationTrackingService with WidgetsBindingObserver {
 
     _startTimer();
     _startMovementStream();
+    unawaited(_ensureNativeForegroundTracking(
+      sessionKey: trackingKey,
+      siteId: siteId,
+    ));
     _syncNativeTracking(activityId: trackingKey, siteId: siteId);
     developer.log(
-      'Started location tracking for $trackingKey (every ${pingInterval.inSeconds}s)',
+      'Started location tracking for $trackingKey '
+      '(sample ${defaultSampleInterval.inSeconds}s, flush ${pingInterval.inSeconds}s)',
       name: 'LocationTracking',
     );
   }
@@ -634,6 +672,7 @@ class LocationTrackingService with WidgetsBindingObserver {
 
     final actId = _status.activityId;
     _syncNativeTracking(activityId: '', siteId: '');
+    unawaited(NativeTrackingPlatform.stopForegroundTracking());
     unawaited(NativeTrackingPlatform.clearPendingBackgroundPings());
     _status = const LocationTrackingStatus(
       isTracking: false,
@@ -673,6 +712,79 @@ class LocationTrackingService with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  /// Starts the native Android/iOS foreground service so Bus/Car trips keep
+  /// capturing while the screen is off. Flutter owns foreground enqueue/flush;
+  /// native owns background buffer + flush when app is backgrounded.
+  ///
+  /// On real Android devices, starting FGS before Activity is resumed / without
+  /// location permission can terminate the entire process — so we gate + retry.
+  Future<void> _ensureNativeForegroundTracking({
+    required String sessionKey,
+    String? siteId,
+  }) async {
+    if (disableTimerForTesting) return;
+
+    // Wait briefly for Activity resume after cold start (real-device crash fix).
+    for (var i = 0; i < 10 && !_isAppInForeground; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    if (!_isAppInForeground) {
+      developer.log(
+        'Skip native FGS (app not foreground) for $sessionKey',
+        name: 'LocationTracking',
+      );
+      return;
+    }
+
+    // Android 14+: never invoke startForegroundService without location grant.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied ||
+            permission == LocationPermission.deniedForever ||
+            permission == LocationPermission.unableToDetermine) {
+          developer.log(
+            'Skip native FGS (no location permission) for $sessionKey',
+            name: 'LocationTracking',
+          );
+          return;
+        }
+      } catch (_) {
+        return;
+      }
+    }
+
+    try {
+      final started = await NativeTrackingPlatform.startForegroundTracking(
+        TrackingConfig(
+          sessionId: sessionKey,
+          employeeId: HiveStorage.userId ?? 'current_user',
+          platform: defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
+          intervalMs: defaultSampleInterval.inMilliseconds,
+          distanceFilterMeters: holdDistanceThresholdMeters,
+          activityId: sessionKey,
+          siteId: siteId,
+          baseUrl: AppConfig.baseUrl,
+          sessionCookie: HiveStorage.getString(StorageKeys.sessionCookie),
+          csrfToken: HiveStorage.getString(StorageKeys.csrfToken),
+          authToken: HiveStorage.getString(StorageKeys.authToken),
+          origin: AppConfig.appOrigin,
+        ),
+      );
+      developer.log(
+        started
+            ? 'Native foreground tracking started for $sessionKey'
+            : 'Native foreground tracking did not start for $sessionKey',
+        name: 'LocationTracking',
+      );
+    } catch (e) {
+      developer.log(
+        'Native foreground tracking start failed: $e',
+        name: 'LocationTracking',
+      );
+    }
+  }
+
   void _startTimer() {
     _pingTimer?.cancel();
     if (disableTimerForTesting || !_isAppInForeground) return;
@@ -684,8 +796,8 @@ class LocationTrackingService with WidgetsBindingObserver {
 
   /// Subscribes to a Geolocator position stream that fires only when the
   /// device has moved ≥ [holdDistanceThresholdMeters] metres.
-  /// On each movement event we immediately attempt a ping (rate-limit guard
-  /// inside [checkAndSendPing] prevents server 429s).
+  /// On each movement event we immediately attempt a local sample (flush still
+  /// rate-limited inside [checkAndSendPing]).
   void _startMovementStream() {
     if (disableTimerForTesting || !_isAppInForeground) return;
     _movementSub?.cancel();
@@ -695,15 +807,14 @@ class LocationTrackingService with WidgetsBindingObserver {
             locationSettings: LocationSettings(
               accuracy: LocationAccuracy.best,
               distanceFilter: holdDistanceThresholdMeters
-                  .toInt(), // fire on ≥ 20m
+                  .toInt(), // fire on ≥ 50m
             ),
           ).listen(
             (position) {
               developer.log(
-                '🚶 Movement detected (≥${holdDistanceThresholdMeters.toStringAsFixed(0)}m). Triggering immediate ping check.',
+                '🚶 Movement detected (≥${holdDistanceThresholdMeters.toStringAsFixed(0)}m). Triggering sample check.',
                 name: 'LocationTracking',
               );
-              // checkAndSendPing() already handles rate-limiting internally
               checkAndSendPing();
             },
             onError: (e) {
@@ -802,7 +913,7 @@ class LocationTrackingService with WidgetsBindingObserver {
 
   /// Enforces backend Pings rules before uploading:
   /// 1. Skip items from older sessions or <= server `lastPingAt` / before checkIn.
-  /// 2. Enforce >= 30s (`batchPointGap`) or >= 20m movement (or GPS state flip) between items.
+  /// 2. Enforce >= 10s (`batchPointGap`) or >= 50m movement (or GPS state flip) between items.
   /// 3. Cap each request to `_maxBatchItems` (30).
   ({
     List<LocationRecord> toSend,
@@ -1555,9 +1666,8 @@ class LocationTrackingService with WidgetsBindingObserver {
     }
   }
 
-  /// Samples GPS locally every 30-60s (storing into local SQLite queue,
-  /// including GPS-off heartbeats) and flushes queued points as an `items`
-  /// array every ~270s (min 180s).
+  /// Samples GPS locally every ~15s (SQLite queue, including GPS-off heartbeats)
+  /// and flushes queued points as an `items` array every ~270s (min 180s).
   Future<void> checkAndSendPing() async {
     // After clock-out, tracking is stopped — never capture or POST pings.
     if (!_status.isTracking) {
@@ -1604,27 +1714,38 @@ class LocationTrackingService with WidgetsBindingObserver {
 
       if (sample.gpsEnabled && sample.location != null) {
         final currentLoc = sample.location!;
-        distance = compareLoc != null
-            ? LocationService.calculateDistance(
-                compareLoc.latitude,
-                compareLoc.longitude,
-                currentLoc.latitude,
-                currentLoc.longitude,
-              )
-            : double.infinity;
+        // Poor accuracy fixes pollute the trip trail — drop before SQLite insert.
+        // Check-in / check-out still go through attendance APIs with their own geo.
+        if (currentLoc.accuracy > maxAccuracyMetersForEnqueue) {
+          developer.log(
+            '⏭ Skipping inaccurate GPS sample '
+            '(${currentLoc.accuracy.toStringAsFixed(1)}m > ${maxAccuracyMetersForEnqueue.toStringAsFixed(0)}m)',
+            name: 'LocationTracking',
+          );
+          shouldEnqueue = false;
+        } else {
+          distance = compareLoc != null
+              ? LocationService.calculateDistance(
+                  compareLoc.latitude,
+                  compareLoc.longitude,
+                  currentLoc.latitude,
+                  currentLoc.longitude,
+                )
+              : double.infinity;
 
-        _updateStatus(
-          _status.copyWith(isOnHold: false, distanceFromLastPing: distance),
-        );
+          _updateStatus(
+            _status.copyWith(isOnHold: false, distanceFromLastPing: distance),
+          );
+        }
       }
 
-      // Capture all samples (including stationary points so backend can compute halt),
-      // while avoiding duplicate sub-30s stationary bursts at the exact same spot.
+      // Capture samples (incl. stationary / GPS-off) unless sub-10s + <50m + GPS unchanged.
       final movedMeaningfully =
           distance != null && distance >= holdDistanceThresholdMeters;
       final gpsStateChanged = _status.lastPingLocation != null &&
           !sample.gpsEnabled;
-      if (_lastSampleTime != null &&
+      if (shouldEnqueue &&
+          _lastSampleTime != null &&
           batchPointGap > Duration.zero &&
           now.difference(_lastSampleTime!) < batchPointGap &&
           !movedMeaningfully &&

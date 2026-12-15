@@ -50,7 +50,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
     private var employeeId = ""
     private var platform = "ios"
     private var intervalMs: TimeInterval = 12
-    private var distanceFilter: CLLocationDistance = 5
+    private var distanceFilter: CLLocationDistance = 50
     private var stationaryRadius: CLLocationDistance = 30
     private var stationarySeconds: TimeInterval = 120
 
@@ -67,8 +67,10 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
 
     private var lastLocationForPing: CLLocation?
     private let pingIntervalSeconds: TimeInterval = 270 // Recommended 270s (~4.5m) batch flush
-    private let sampleIntervalSeconds: TimeInterval = 45 // Periodic ~45s sampling (including stationary)
-    private let batchPointGapSeconds: TimeInterval = 30
+    private let sampleIntervalSeconds: TimeInterval = 15 // Periodic ~15s sampling (including stationary)
+    private let batchPointGapSeconds: TimeInterval = 10
+    private let moveThresholdMeters: CLLocationDistance = 50
+    private let maxEnqueueAccuracyMeters: CLLocationAccuracy = 50
     private let maxBatchItems = 30
     private let maxOfflinePingQueue = 2000
     private var pingTimer: Timer?
@@ -79,7 +81,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
     private var capturedStationaryForCurrentLocation = false
     private var isAppInForeground: Bool = true
 
-    private let maxAccuracy: CLLocationAccuracy = 80
+    private let maxAccuracy: CLLocationAccuracy = 50
     private let breakHysteresis = 1.6
 
     init(messenger: FlutterBinaryMessenger) {
@@ -597,10 +599,14 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         let lastBufferedAt = defaults.double(forKey: Keys.lastBufferedPingAt)
         var movedMeaningfully = false
         if let loc = location, let prev = lastBufferedLocation,
-           loc.distance(from: prev) >= 20 {
+           loc.distance(from: prev) >= moveThresholdMeters {
             movedMeaningfully = true
         }
         if lastBufferedAt > 0 && (nowMs - lastBufferedAt) < (batchPointGapSeconds * 1000) && !movedMeaningfully {
+            return
+        }
+        // Drop poor GPS fixes before buffering (check-in/out use separate attendance APIs).
+        if let loc = location, loc.horizontalAccuracy > maxEnqueueAccuracyMeters {
             return
         }
         if let loc = location,
@@ -707,7 +713,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
 
         var selectedItems: [[String: Any]] = []
         var sentIds = Set<String>()
-        var firstSentId: String? = null
+        var firstSentId: String? = nil
         var remainingQueue: [[String: Any]] = []
         var maxSentCapturedAtMs: Double = 0
         var lastAcceptedMs: Double = 0
@@ -753,7 +759,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
                 if gps && prevGps, let prevLoc = lastAcceptedLoc, let lat = lat, let lng = lng {
                     movedMeters = prevLoc.distance(from: CLLocation(latitude: lat, longitude: lng))
                 }
-                if gps == prevGps && timeDiffSec < batchPointGapSeconds && movedMeters < 20 {
+                if gps == prevGps && timeDiffSec < batchPointGapSeconds && movedMeters < moveThresholdMeters {
                     queuePruned = true
                     continue
                 }

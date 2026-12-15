@@ -17,7 +17,16 @@ class HiveStorage {
 
   static Future<void> init() async {
     await Hive.initFlutter();
-    _box = await Hive.openBox(StorageKeys.appBox);
+    try {
+      _box = await Hive.openBox(StorageKeys.appBox);
+    } catch (e) {
+      // Corrupted box can crash cold start — wipe and reopen so the app launches.
+      debugPrint('Hive open failed, resetting box: $e');
+      try {
+        await Hive.deleteBoxFromDisk(StorageKeys.appBox);
+      } catch (_) {}
+      _box = await Hive.openBox(StorageKeys.appBox);
+    }
   }
 
   // ── Generic Getters & Setters ──────────────────────────────────────────────
@@ -366,7 +375,42 @@ class HiveStorage {
     await delete(StorageKeys.userEmail);
     await delete(StorageKeys.userName);
     await delete(StorageKeys.userRole);
+    await clearLdAccess();
     roleNotifier.value = null;
+  }
+
+  // ── L&D Transition / Training access gates ─────────────────────────────────
+
+  /// Bumps when [saveLdAccess] / [clearLdAccess] runs so shell nav rebuilds.
+  static final ValueNotifier<int> ldAccessNotifier = ValueNotifier<int>(0);
+
+  static bool get ldAccessAllowed =>
+      getBool(StorageKeys.ldAccessAllowed, defaultValue: false);
+
+  /// Show Transition tab only when true (L&D roles).
+  static bool get ldTransitionAccess =>
+      getBool(StorageKeys.ldAccessTransition, defaultValue: false);
+
+  /// Show Training tab only when true (L&D roles).
+  static bool get ldTrainingAccess =>
+      getBool(StorageKeys.ldAccessTraining, defaultValue: false);
+
+  static Future<void> saveLdAccess({
+    required bool allowed,
+    required bool transition,
+    required bool training,
+  }) async {
+    await put(StorageKeys.ldAccessAllowed, allowed);
+    await put(StorageKeys.ldAccessTransition, allowed && transition);
+    await put(StorageKeys.ldAccessTraining, allowed && training);
+    ldAccessNotifier.value = ldAccessNotifier.value + 1;
+  }
+
+  static Future<void> clearLdAccess() async {
+    await delete(StorageKeys.ldAccessAllowed);
+    await delete(StorageKeys.ldAccessTransition);
+    await delete(StorageKeys.ldAccessTraining);
+    ldAccessNotifier.value = ldAccessNotifier.value + 1;
   }
 
   // ── App State Flags ────────────────────────────────────────────────────────

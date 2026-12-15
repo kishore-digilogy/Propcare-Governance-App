@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:developer' as developer;
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -11,25 +13,70 @@ import 'features/property/presentation/bloc/property_bloc.dart';
 import 'injection_container.dart' as di;
 
 Future<void> main() async {
-  final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  // Catch uncaught async errors so a tracking/network failure cannot kill the process.
+  await runZonedGuarded(() async {
+    final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
 
-  // Keep native splash visible until Flutter splash mounts
-  FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+    FlutterError.onError = (details) {
+      FlutterError.presentError(details);
+      developer.log(
+        'FlutterError: ${details.exceptionAsString()}',
+        name: 'Main',
+        stackTrace: details.stack,
+      );
+    };
+    // Real devices: platform/async errors can terminate the isolate if unhandled.
+    PlatformDispatcher.instance.onError = (error, stack) {
+      developer.log(
+        'PlatformDispatcher error: $error',
+        name: 'Main',
+        stackTrace: stack,
+      );
+      return true; // handled — do not kill the app
+    };
 
-  try {
-    // Load gitignored `.env` (Maps API key and other secrets)
-    await AppConfig.loadEnv();
+    // Keep native splash visible until Flutter splash mounts
+    FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 
-    // Initialise DI + Hive only (no network) so startup can't hang offline
-    await di.initDependencies();
-  } catch (_) {
-    // Still launch UI; splash / login will surface a usable state.
-  }
+    try {
+      // Load gitignored `.env` (Maps API key and other secrets)
+      await AppConfig.loadEnv();
 
-  runApp(const PropCareApp());
+      // Initialise DI + Hive only (no network) so startup can't hang offline
+      await di.initDependencies();
+    } catch (e, st) {
+      developer.log(
+        'Startup init failed (will retry once): $e',
+        name: 'Main',
+        stackTrace: st,
+      );
+      try {
+        await di.initDependencies(forceReset: true);
+      } catch (e2, st2) {
+        developer.log(
+          'Startup init retry failed: $e2',
+          name: 'Main',
+          stackTrace: st2,
+        );
+      }
+    }
 
-  // Resume GPS / duty session after UI is up (timeout inside service).
-  unawaited(di.resumeTrackingInBackground());
+    runApp(const PropCareApp());
+
+    // Real devices: wait until Activity is resumed before duty/native FGS resume.
+    // Early startForegroundService is a common process-kill on Android 12–14.
+    widgetsBinding.addPostFrameCallback((_) {
+      Future<void>.delayed(const Duration(milliseconds: 900), () {
+        unawaited(di.resumeTrackingInBackground());
+      });
+    });
+  }, (error, stack) {
+    developer.log(
+      'Uncaught zone error: $error',
+      name: 'Main',
+      stackTrace: stack,
+    );
+  });
 }
 
 class PropCareApp extends StatelessWidget {
@@ -37,6 +84,25 @@ class PropCareApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Avoid hard crash if DI failed on a flaky real-device storage init.
+    if (!di.sl.isRegistered<AuthBloc>() ||
+        !di.sl.isRegistered<PropertyBloc>()) {
+      return const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'PropCare failed to start cleanly. Please force-close and reopen the app.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return MultiBlocProvider(
       providers: [
         BlocProvider<AuthBloc>(create: (_) => di.sl<AuthBloc>()),
