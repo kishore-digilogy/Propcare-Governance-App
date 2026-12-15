@@ -246,7 +246,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     try {
       final response = await _dio.get(
         path,
-        options: Options(
+        options: Options( 
           headers: const {
             'Cache-Control': 'no-cache, no-store, must-revalidate',
             'Pragma': 'no-cache',

@@ -1400,10 +1400,9 @@ class _QuickActionsGridView extends StatelessWidget {
     final isClusterLead = HiveStorage.isClusterLead;
     final isSuperAdmin = HiveStorage.isSuperAdminOrCoo;
 
-    // Prefer dashboard API: if overview has MMR / R&R sections, surface in Quick Actions.
-    // Else fall back to role rules:
+    // Prefer dashboard API for MMR; R&R is role-gated only:
     //   MMR → CRRM / COO / Cluster Lead
-    //   R&R → CRRM / COO / Zonal Head
+    //   R&R → CRRM / COO / CEO / Zonal Head (EHS excluded; Zonal Head edits)
     final dash = context.watch<DashboardBloc>().state;
     final params = switch (dash) {
       DashboardLoaded(:final data) => data.overview.governanceParams,
@@ -1412,15 +1411,14 @@ class _QuickActionsGridView extends StatelessWidget {
       _ => const <GovernanceParamModel>[],
     };
     final apiHasMmr = params.any(_WebGovernanceParamsGrid._isMmrParam);
-    final apiHasRr = params.any(_WebGovernanceParamsGrid._isRrParam);
     final showMmr = apiHasMmr || HiveStorage.canAccessMmrMis;
-    final showRr = apiHasRr || HiveStorage.canAccessRr;
+    final showRr = HiveStorage.canAccessRr;
 
     // Role-based Quick Actions:
     // 1. L&D Team: Training, Role & Access, Approvals, Checklist Report.
     // 2. Cluster Lead: MMR / MIS, Issues, Checklist Report.
     // 3. CRRM / Super Admin / COO: MMR / MIS, R&R, Issues, Governance Matrix, Checklist Report.
-    // 4. Others (HR, Operations, EHS, Zonal Head, etc.): Issues, R&R (role/API), Checklist Report.
+    // 4. Others (HR, Operations, EHS, Zonal Head, etc.): Issues, R&R (role), Checklist Report.
     // (Note: Reports is provided by default in the bottom nav & sidebar).
     final List<
       ({
@@ -5851,7 +5849,12 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
     if (params.isEmpty) return const SizedBox.shrink();
 
     final mainParams = params.where((p) => !_isBottomParam(p)).toList();
-    final bottomParams = params.where(_isBottomParam).toList();
+    final bottomParams = params.where((p) {
+      if (!_isBottomParam(p)) return false;
+      // Hide R&R from roles without access (e.g. EHS).
+      if (_isRrParam(p) && !HiveStorage.canAccessRr) return false;
+      return true;
+    }).toList();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -5925,7 +5928,15 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
             if (bottomParams.isNotEmpty) ...[
               const SizedBox(height: 16),
               Text(
-                'MMR / MIS · R&R',
+                () {
+                  final hasMmr =
+                      bottomParams.any(_WebGovernanceParamsGrid._isMmrParam);
+                  final hasRr =
+                      bottomParams.any(_WebGovernanceParamsGrid._isRrParam);
+                  if (hasMmr && hasRr) return 'MMR / MIS · R&R';
+                  if (hasRr) return 'R&R';
+                  return 'MMR / MIS';
+                }(),
                 style: GoogleFonts.outfit(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -7024,11 +7035,67 @@ class _DueSitesBar extends StatefulWidget {
 }
 
 class _DueSitesBarState extends State<_DueSitesBar> {
-  int? _selectedBucket; // 30, 60, 90, or null
+  /// '30' | '60' | '90' | 'pending' | null
+  String? _selectedBucket;
+
+  List<RenewalItemModel> _itemsForBucket(RenewalCountsModel r, String bucket) {
+    switch (bucket) {
+      case '30':
+        return r.items30;
+      case '60':
+        return r.items60;
+      case '90':
+        return r.items90;
+      case 'pending':
+        return r.itemsPending;
+      default:
+        return const [];
+    }
+  }
+
+  int _countForBucket(RenewalCountsModel r, String bucket) {
+    switch (bucket) {
+      case '30':
+        return r.d30;
+      case '60':
+        return r.d60;
+      case '90':
+        return r.d90;
+      case 'pending':
+        return r.pending;
+      default:
+        return 0;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final r = widget.renewals;
+
+    Widget card({
+      required String bucket,
+      required String label,
+      required int count,
+      required Color lightColor,
+      required Color darkColor,
+      required IconData icon,
+    }) {
+      return Expanded(
+        child: _DueSiteIntervalCard(
+          label: label,
+          count: count,
+          lightColor: lightColor,
+          darkColor: darkColor,
+          icon: icon,
+          isSelected: _selectedBucket == bucket,
+          onTap: () {
+            setState(() {
+              _selectedBucket = _selectedBucket == bucket ? null : bucket;
+            });
+          },
+        ),
+      );
+    }
 
     return Container(
       decoration: BoxDecoration(
@@ -7044,107 +7111,92 @@ class _DueSitesBarState extends State<_DueSitesBar> {
           ),
         ],
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              InkWell(
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const RenewalSitesPage()),
-                  );
-                },
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 78,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Image.asset(
-                        'assets/icons/dashboard/due_sites_calendar.png',
-                        width: 35,
-                        height: 35,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const Icon(
-                          Icons.calendar_month_rounded,
-                          color: Color(0xFFEF384F),
-                          size: 34,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Clients under Renewal',
-                        textAlign: TextAlign.center,
-                        softWrap: true,
-                        maxLines: 3,
-                        style: GoogleFonts.outfit(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF0C2340),
-                          letterSpacing: -0.2,
-                          height: 1.15,
-                        ),
-                      ),
-                    ],
+          InkWell(
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const RenewalSitesPage()),
+              );
+            },
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Image.asset(
+                    'assets/icons/dashboard/due_sites_calendar.png',
+                    width: 28,
+                    height: 28,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.warning_amber_rounded,
+                      color: Color(0xFFEF384F),
+                      size: 26,
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Clients under Renewal',
+                      softWrap: true,
+                      style: GoogleFonts.outfit(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF0C2340),
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: Color(0xFF94A3B8),
+                  ),
+                ],
               ),
-
-              const SizedBox(width: 10),
-
-              Expanded(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _DueSiteIntervalCard(
-                        days: 30,
-                        count: r.d30,
-                        lightColor: const Color(0xFFFFE4E8),
-                        darkColor: const Color(0xFFD32F45),
-                        isSelected: _selectedBucket == 30,
-                        onTap: () {
-                          setState(() {
-                            _selectedBucket = _selectedBucket == 30 ? null : 30;
-                          });
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _DueSiteIntervalCard(
-                        days: 60,
-                        count: r.d60,
-                        lightColor: const Color(0xFFFFF0D6),
-                        darkColor: const Color(0xFFE07000),
-                        isSelected: _selectedBucket == 60,
-                        onTap: () {
-                          setState(() {
-                            _selectedBucket = _selectedBucket == 60 ? null : 60;
-                          });
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _DueSiteIntervalCard(
-                        days: 90,
-                        count: r.d90,
-                        lightColor: const Color(0xFFDCEBFF),
-                        darkColor: const Color(0xFF1565C0),
-                        isSelected: _selectedBucket == 90,
-                        onTap: () {
-                          setState(() {
-                            _selectedBucket = _selectedBucket == 90 ? null : 90;
-                          });
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              card(
+                bucket: '30',
+                label: '30 Days',
+                count: r.d30,
+                lightColor: const Color(0xFFFFE4E8),
+                darkColor: const Color(0xFFD32F45),
+                icon: Icons.calendar_month_rounded,
+              ),
+              const SizedBox(width: 6),
+              card(
+                bucket: '60',
+                label: '60 Days',
+                count: r.d60,
+                lightColor: const Color(0xFFFFF0D6),
+                darkColor: const Color(0xFFE07000),
+                icon: Icons.calendar_month_rounded,
+              ),
+              const SizedBox(width: 6),
+              card(
+                bucket: '90',
+                label: '90 Days',
+                count: r.d90,
+                lightColor: const Color(0xFFDCEBFF),
+                darkColor: const Color(0xFF1565C0),
+                icon: Icons.calendar_month_rounded,
+              ),
+              const SizedBox(width: 6),
+              card(
+                bucket: 'pending',
+                label: 'Pending',
+                count: r.pending,
+                lightColor: const Color(0xFFE8EEFF),
+                darkColor: const Color(0xFF4F7CFF),
+                icon: Icons.pending_actions_rounded,
               ),
             ],
           ),
@@ -7152,9 +7204,8 @@ class _DueSitesBarState extends State<_DueSitesBar> {
             const SizedBox(height: 12),
             _RenewalDetailsList(
               bucket: _selectedBucket!,
-              items: _selectedBucket == 30
-                  ? r.items30
-                  : (_selectedBucket == 60 ? r.items60 : r.items90),
+              items: _itemsForBucket(r, _selectedBucket!),
+              totalCount: _countForBucket(r, _selectedBucket!),
               onClose: () => setState(() => _selectedBucket = null),
             ),
           ],
@@ -7165,18 +7216,20 @@ class _DueSitesBarState extends State<_DueSitesBar> {
 }
 
 class _DueSiteIntervalCard extends StatelessWidget {
-  final int days;
+  final String label;
   final int count;
   final Color lightColor;
   final Color darkColor;
+  final IconData icon;
   final bool isSelected;
   final VoidCallback onTap;
 
   const _DueSiteIntervalCard({
-    required this.days,
+    required this.label,
     required this.count,
     required this.lightColor,
     required this.darkColor,
+    required this.icon,
     required this.isSelected,
     required this.onTap,
   });
@@ -7221,11 +7274,11 @@ class _DueSiteIntervalCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '$days Days',
+                        label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.outfit(
-                          fontSize: 11,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w600,
                           color: const Color(0xFF486581),
                           height: 1.1,
@@ -7235,7 +7288,7 @@ class _DueSiteIntervalCard extends StatelessWidget {
                       Text(
                         '$count',
                         style: GoogleFonts.outfit(
-                          fontSize: 18,
+                          fontSize: 17,
                           fontWeight: FontWeight.w900,
                           color: const Color(0xFF0A2540),
                           height: 1.0,
@@ -7265,11 +7318,7 @@ class _DueSiteIntervalCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    child: Icon(
-                      Icons.calendar_month_rounded,
-                      size: 14,
-                      color: darkColor,
-                    ),
+                    child: Icon(icon, size: 14, color: darkColor),
                   ),
                 ),
               ),
@@ -7282,18 +7331,40 @@ class _DueSiteIntervalCard extends StatelessWidget {
 }
 
 class _RenewalDetailsList extends StatelessWidget {
-  final int bucket;
+  final String bucket;
   final List<RenewalItemModel> items;
+  final int totalCount;
   final VoidCallback onClose;
+
+  static const int _previewLimit = 5;
 
   const _RenewalDetailsList({
     required this.bucket,
     required this.items,
+    required this.totalCount,
     required this.onClose,
   });
 
+  String get _title {
+    final n = totalCount > 0 ? totalCount : items.length;
+    if (bucket == 'pending') return 'Renewal Pending ($n)';
+    return 'Due in $bucket Days ($n)';
+  }
+
+  void _openRenewalsPage(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => RenewalSitesPage(initialWindow: bucket),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final preview = items.take(_previewLimit).toList();
+    final showViewAll =
+        totalCount > _previewLimit || items.length > _previewLimit;
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -7306,15 +7377,16 @@ class _RenewalDetailsList extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                'Due in $bucket Days (${items.length})',
-                style: GoogleFonts.outfit(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.secondary,
+              Expanded(
+                child: Text(
+                  _title,
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.secondary,
+                  ),
                 ),
               ),
-              const Spacer(),
               GestureDetector(
                 onTap: onClose,
                 child: const Icon(
@@ -7332,7 +7404,7 @@ class _RenewalDetailsList extends StatelessWidget {
               style: GoogleFonts.outfit(fontSize: 11, color: _kSlate),
             )
           else
-            ...items.map(
+            ...preview.map(
               (item) => InkWell(
                 onTap: item.id.isEmpty
                     ? null
@@ -7345,7 +7417,8 @@ class _RenewalDetailsList extends StatelessWidget {
                       },
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
                   child: Row(
                     children: [
                       const Icon(
@@ -7402,6 +7475,28 @@ class _RenewalDetailsList extends StatelessWidget {
                 ),
               ),
             ),
+          if (showViewAll) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => _openRenewalsPage(context),
+                style: TextButton.styleFrom(
+                  foregroundColor: _kBlue,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  'View All',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

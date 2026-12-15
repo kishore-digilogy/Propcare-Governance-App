@@ -875,6 +875,14 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
                     label: 'Checklist Report',
                     pageIndex: 12,
                   ),
+                  if (HiveStorage.canAccessRr) ...[
+                    const SizedBox(height: 4),
+                    _buildSidebarTile(
+                      icon: Icons.military_tech_outlined,
+                      label: 'R&R',
+                      pageIndex: 14,
+                    ),
+                  ],
                   const SizedBox(height: 4),
 
                   _buildSidebarTile(
@@ -989,13 +997,14 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
                     label: 'MMR / MIS',
                     pageIndex: 13,
                   ),
-                  const SizedBox(height: 4),
-
-                  _buildSidebarTile(
-                    icon: Icons.military_tech_outlined,
-                    label: 'R&R',
-                    pageIndex: 14,
-                  ),
+                  if (HiveStorage.canAccessRr) ...[
+                    const SizedBox(height: 4),
+                    _buildSidebarTile(
+                      icon: Icons.military_tech_outlined,
+                      label: 'R&R',
+                      pageIndex: 14,
+                    ),
+                  ],
                   const SizedBox(height: 4),
 
                   _buildSidebarTile(

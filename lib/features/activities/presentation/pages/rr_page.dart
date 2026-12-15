@@ -6,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/models/meta_model.dart';
 import '../../../../core/services/dashboard_period_store.dart';
 import '../../../../core/services/meta_service.dart';
+import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/widgets/custom_dropdown_button2.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../../../core/widgets/period_preset_chips.dart';
@@ -154,6 +155,43 @@ class _RrPageState extends State<RrPage> {
           }
         },
         builder: (context, state) {
+          if (!HiveStorage.canAccessRr) {
+            return Scaffold(
+              backgroundColor: const Color(0xFFF8FAFC),
+              body: SafeArea(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.lock_outline_rounded,
+                          size: 48,
+                          color: Color(0xFF94A3B8),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'R&R is not available for your role',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.outfit(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF1E293B),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          child: const Text('Go Back'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
           return Scaffold(
             backgroundColor: const Color(0xFFF8FAFC),
             body: SafeArea(
@@ -233,6 +271,8 @@ class _RrPageState extends State<RrPage> {
           isSubmittingVisit: state.isSubmittingVisit,
           isSendingMom: state.isSendingMom,
           updatingMomPointId: state.updatingMomPointId,
+          // Zonal Head edits R&R; CRRM / COO / CEO are view-only.
+          viewOnly: !HiveStorage.canEditRr,
           bloc: _bloc,
           onBack: () {
             _bloc.add(const CloseActivityDetail());

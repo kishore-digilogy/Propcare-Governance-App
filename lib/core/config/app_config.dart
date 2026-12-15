@@ -51,6 +51,29 @@ class AppConfig {
   /// Backend API path prefix
   static const String apiPrefix = '/api';
 
+  /// PropCare tickets API host (MOM / governance raise-ticket).
+  static const String stageTicketsUrl = 'https://stage.casagrandepropcare.com';
+  static const String liveTicketsUrl = 'https://casagrandepropcare.com';
+
+  /// Base URL for `/tickets/governance`.
+  static String get ticketsBaseUrl {
+    switch (currentEnvironment) {
+      case AppEnvironment.live:
+        return '$liveTicketsUrl$apiPrefix';
+      case AppEnvironment.stage:
+        return '$stageTicketsUrl$apiPrefix';
+    }
+  }
+
+  /// Shared secret for PropCare tickets APIs only
+  /// (`POST /tickets/governance`, `GET /tickets/governance/activity`).
+  /// Sent as `x-governance-token`. Override via `.env` / dart-define if needed.
+  static String get governanceTicketsToken => _env(
+    'GOVERNANCE_TICKETS_TOKEN',
+    defaultValue: 'K8P#2M9@X4L7Q1Z',
+    fromDefine: const String.fromEnvironment('GOVERNANCE_TICKETS_TOKEN'),
+  );
+
   /// Application origin matching server APP_ORIGIN (defaults to active root URL, e.g. https://stagegovernance.digilogy.dev).
   static String get appOrigin {
     const customOrigin = String.fromEnvironment('APP_ORIGIN');

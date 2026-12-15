@@ -3,11 +3,16 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/storage/hive_storage.dart';
+import '../../../../core/widgets/app_snack_bar.dart';
+import '../../data/datasources/governance_tickets_remote_datasource.dart';
+import '../../data/models/governance_ticket_model.dart';
 import '../../data/models/mom_activity_model.dart';
 import '../../data/models/mom_by_site_model.dart';
+import '../../data/mom_departments.dart';
 import '../bloc/mom_bloc.dart';
 import '../bloc/mom_event.dart';
 import '../bloc/mom_state.dart';
+import 'mom_ticket_widgets.dart';
 import 'multi_email_chip_input.dart';
 
 const _kBlue = Color(0xFF1A73E8);
@@ -30,21 +35,14 @@ String _defaultClosingRemarks() {
   return 'Regards,\nGovernance Team';
 }
 
-const List<String> _kMomDepartments = [
-  'Operations',
-  'HR',
-  'EHS',
-  'L&D',
-  'Technical',
-  'Sales',
-];
-
 class _EditableMomPoint {
+  String id;
   final TextEditingController pointController;
   String department;
   String targetDate;
 
   _EditableMomPoint({
+    this.id = '',
     required String point,
     required this.department,
     required this.targetDate,
@@ -88,6 +86,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       TextEditingController();
   final TextEditingController _closingController = TextEditingController();
   final List<_EditableMomPoint> _points = [];
+  final _ticketsDs = GovernanceTicketsRemoteDataSourceImpl();
+  List<GovernanceTicketModel> _tickets = [];
+  bool _ticketsLoading = false;
+  bool _raisingTicket = false;
 
   @override
   void initState() {
@@ -136,12 +138,209 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     for (final mp in act.mom.points) {
       _points.add(
         _EditableMomPoint(
+          id: mp.id,
           point: mp.point,
-          department: mp.department == 'LD' ? 'L&D' : mp.department,
+          department: momDepartmentLabel(mp.department),
           targetDate: mp.targetDate,
         ),
       );
     }
+    _loadTickets();
+  }
+
+  Future<void> _loadTickets() async {
+    final code = widget.activity.code.trim();
+    if (code.isEmpty) return;
+    setState(() => _ticketsLoading = true);
+    try {
+      final list = await _ticketsDs.getActivityTickets(activityId: code);
+      if (!mounted) return;
+      setState(() {
+        _tickets = list;
+        _ticketsLoading = false;
+        // Tickets API may have records before/after MOM send while mom.points
+        // is still empty — seed Points Discussed from those records.
+        _hydratePointsFromTicketsIfNeeded();
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _ticketsLoading = false);
+    }
+  }
+
+  /// When MOM has no points yet but activity tickets exist, show them.
+  void _hydratePointsFromTicketsIfNeeded() {
+    if (_points.isNotEmpty || _tickets.isEmpty) return;
+    for (final t in _tickets) {
+      _points.add(
+        _EditableMomPoint(
+          id: t.id,
+          point: t.issueDescription,
+          department: momDepartmentLabel(t.department),
+          targetDate: t.targetDate,
+        ),
+      );
+    }
+  }
+
+  /// Action Points tab: prefer MOM points; fall back to ticket records.
+  List<MomPointModel> _actionPointsForDisplay(MomActivityModel act) {
+    if (act.mom.points.isNotEmpty) return act.mom.points;
+    if (_points.isNotEmpty) {
+      return _points
+          .map(
+            (p) => MomPointModel(
+              id: p.id,
+              point: p.pointController.text.trim(),
+              department: p.department,
+              targetDate: p.targetDate,
+            ),
+          )
+          .where((p) => p.point.isNotEmpty)
+          .toList();
+    }
+    return _tickets
+        .map(
+          (t) => MomPointModel(
+            id: t.id,
+            point: t.issueDescription,
+            department: t.department,
+            targetDate: t.targetDate,
+            status: (t.status ?? 'OPEN').toUpperCase(),
+          ),
+        )
+        .toList();
+  }
+
+  GovernanceTicketModel? _ticketForPoint(_EditableMomPoint p) =>
+      findTicketForPoint(
+        _tickets,
+        p.id,
+        issueDescription: p.pointController.text,
+      );
+
+  GovernanceTicketModel? _ticketForMomPoint(MomPointModel p) =>
+      findTicketForPoint(
+        _tickets,
+        p.id,
+        issueDescription: p.point,
+      );
+
+  /// Point already linked to a governance ticket — show read-only card.
+  bool _isExistingTicketPoint(int index) {
+    if (index < 0 || index >= _points.length) return false;
+    return _ticketForPoint(_points[index]) != null;
+  }
+
+  Widget _buildReadonlyPointMetaCard({
+    required String department,
+    required String targetDate,
+  }) {
+    final dept = momDepartmentLabel(department);
+    final date = targetDate.trim().isNotEmpty
+        ? _formatTargetDate(targetDate)
+        : '—';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEEF2F7)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.apartment_rounded, size: 15, color: _kSlate),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  dept.isNotEmpty ? dept : '—',
+                  softWrap: true,
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _kDarkText,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Icon(
+                Icons.calendar_today_outlined,
+                size: 14,
+                color: _kBlue,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  date,
+                  softWrap: true,
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _kDarkText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Ticket Raise cell: show API status when raised; else Raise button (draft).
+  Widget _buildTicketRaiseCell({
+    required int index,
+    required bool isSent,
+  }) {
+    final ticket = _ticketForPoint(_points[index]);
+    if (ticket != null || isSent) {
+      return MomTicketRaiseCell(ticket: ticket);
+    }
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _raisingTicket ? null : () => _raiseTicketForPoint(index),
+        borderRadius: BorderRadius.circular(12),
+        child: Ink(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFEFF6FF),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFDBEAFE)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(
+                Icons.confirmation_number_outlined,
+                size: 16,
+                color: _kBlue,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                _raisingTicket ? 'Raising…' : 'Raise Ticket',
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: _kBlue,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -552,13 +751,19 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                         ),
                         const SizedBox(width: 4),
                         _buildSubTabButton(
-                          title: act.totalPoints > 0
-                              ? 'Action Points ${act.completedPoints}/${act.totalPoints}'
-                              : 'Action Points',
+                          title: () {
+                            final pts = _actionPointsForDisplay(act);
+                            if (pts.isEmpty) {
+                              return 'MOM Action Point Tickets';
+                            }
+                            final done = pts.where((p) => p.isDone).length;
+                            return 'MOM Action Point Tickets $done/${pts.length}';
+                          }(),
                           isSelected: _selectedSubTab == 1,
                           onTap: () {
                             _unfocusObservation();
                             setState(() => _selectedSubTab = 1);
+                            _loadTickets();
                           },
                         ),
                       ],
@@ -1470,166 +1675,16 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     }
   }
 
-  void _showDepartmentPicker(int index) {
-    var search = '';
-    final currentDept = _points[index].department;
-
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (context, setModalState) {
-          final filtered = _kMomDepartments
-              .where((d) => d.toLowerCase().contains(search.toLowerCase()))
-              .toList();
-
-          return Dialog(
-            backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Select Department',
-                          style: GoogleFonts.outfit(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: _kDarkText,
-                          ),
-                        ),
-                        IconButton(
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          onPressed: () => Navigator.of(dialogCtx).pop(),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      onChanged: (v) => setModalState(() => search = v),
-                      style: GoogleFonts.outfit(fontSize: 13),
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                        hintText: 'Search department...',
-                        filled: true,
-                        fillColor: const Color(0xFFF8FAFC),
-                        isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: _kBorder),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(color: _kBorder),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 240),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, __) =>
-                            const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                        itemBuilder: (context, i) {
-                          final dept = filtered[i];
-                          final selected = dept == currentDept;
-                          return ListTile(
-                            dense: true,
-                            title: Text(
-                              dept,
-                              style: GoogleFonts.outfit(
-                                fontSize: 13.5,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: selected ? _kBlue : _kDarkText,
-                              ),
-                            ),
-                            trailing: selected
-                                ? const Icon(
-                                    Icons.check_rounded,
-                                    size: 18,
-                                    color: _kBlue,
-                                  )
-                                : null,
-                            onTap: () {
-                              setState(() {
-                                _points[index].department = dept;
-                              });
-                              Navigator.of(dialogCtx).pop();
-                            },
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   void _unfocusObservation() {
     FocusManager.instance.primaryFocus?.unfocus();
   }
 
   Widget _buildDepartmentSelectorWidget(int idx, bool isSent) {
-    final dept = _points[idx].department;
-    final hasDept = dept.isNotEmpty;
-    if (isSent) {
-      return Text(
-        hasDept ? dept : '—',
-        style: GoogleFonts.outfit(fontSize: 12.5, color: _kDarkText),
-      );
-    }
-    return InkWell(
-      onTap: () {
-        _unfocusObservation();
-        _showDepartmentPicker(idx);
-      },
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: _kBorder),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: Text(
-                hasDept ? dept : 'Select Department',
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.outfit(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: hasDept ? _kDarkText : _kSlate,
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            const Icon(Icons.keyboard_arrow_down_rounded,
-                size: 16, color: _kSlate),
-          ],
-        ),
-      ),
+    return buildMomDepartmentField(
+      context: context,
+      value: _points[idx].department,
+      readOnly: isSent,
+      onChanged: (v) => setState(() => _points[idx].department = v),
     );
   }
 
@@ -1656,6 +1711,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           border: Border.all(color: _kBorder),
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Container(
               padding: const EdgeInsets.all(4),
@@ -1669,13 +1725,15 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                 color: _kBlue,
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(
                 hasDate ? _formatTargetDate(point.targetDate) : 'Select Date',
-                overflow: TextOverflow.ellipsis,
+                softWrap: true,
+                maxLines: 2,
+                overflow: TextOverflow.visible,
                 style: GoogleFonts.outfit(
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   color: hasDate ? _kDarkText : _kSlate,
                 ),
@@ -1770,123 +1828,109 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     );
   }
 
-  void _showRaiseTicketComingSoon() {
+  Future<void> _raiseTicketForPoint(int index) async {
     _unfocusObservation();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        return Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          insetPadding: const EdgeInsets.symmetric(horizontal: 28),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Illustration
-                Container(
-                  width: 120,
-                  height: 120,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFFDBEAFE), Color(0xFFEFF6FF)],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: _kBlue.withValues(alpha: 0.18),
-                        blurRadius: 24,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Positioned(
-                        top: 22,
-                        right: 26,
-                        child: Container(
-                          width: 18,
-                          height: 18,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFEF3C7),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFFFDE68A)),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 28,
-                        left: 22,
-                        child: Container(
-                          width: 12,
-                          height: 12,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFBBF7D0),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                      const Icon(
-                        Icons.confirmation_number_rounded,
-                        size: 48,
-                        color: _kBlue,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'Coming Soon',
-                  style: GoogleFonts.outfit(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: _kDarkText,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Raise Ticket will let you create follow-ups from MOM points. We’re polishing this for launch.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.outfit(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: _kSlate,
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _kBlue,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: Text(
-                      'Got it',
-                      style: GoogleFonts.outfit(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+    if (_raisingTicket) return;
+    if (index < 0 || index >= _points.length) return;
+
+    final point = _points[index];
+    final description = point.pointController.text.trim();
+    final department = momDepartmentLabel(point.department);
+    final targetDate = point.targetDate.trim();
+    final activityCode = widget.activity.code.trim();
+
+    if (description.isEmpty) {
+      AppSnackBar.error(
+        context,
+        title: 'Raise Ticket',
+        message: 'Enter the action point text first.',
+      );
+      return;
+    }
+    if (department.isEmpty) {
+      AppSnackBar.error(
+        context,
+        title: 'Raise Ticket',
+        message: 'Select a department.',
+      );
+      return;
+    }
+    if (targetDate.isEmpty) {
+      AppSnackBar.error(
+        context,
+        title: 'Raise Ticket',
+        message: 'Select a target date.',
+      );
+      return;
+    }
+    if (activityCode.isEmpty) {
+      AppSnackBar.error(
+        context,
+        title: 'Raise Ticket',
+        message: 'Activity code is missing.',
+      );
+      return;
+    }
+
+    final site = widget.site;
+    final act = widget.activity;
+    final company = site.siteName.isNotEmpty ? site.siteName : act.siteName;
+    final zone = site.zoneName.isNotEmpty ? site.zoneName : act.zoneName;
+    final cluster =
+        site.clusterName.isNotEmpty ? site.clusterName : act.clusterName;
+
+    setState(() => _raisingTicket = true);
+    try {
+      final created = await _ticketsDs.raiseTicket(
+        activityId: activityCode,
+        company: company,
+        zone: zone,
+        cluster: cluster,
+        department: department,
+        issueDescription: description,
+        targetDate: targetDate,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (created.id.trim().isNotEmpty) {
+          point.id = created.id.trim();
+        }
+        _tickets = [
+          created,
+          ..._tickets.where(
+            (t) => normalizeGovernanceTicketKey(t.id) !=
+                normalizeGovernanceTicketKey(created.id),
           ),
+        ];
+        _raisingTicket = false;
+      });
+      if (created.isFailed) {
+        AppSnackBar.error(
+          context,
+          title: 'Ticket Failed',
+          message: created.reason?.trim().isNotEmpty == true
+              ? created.reason!
+              : 'Ticket could not be created.',
         );
-      },
-    );
+      } else {
+        AppSnackBar.success(
+          context,
+          title: 'Ticket Created',
+          message: created.ticketNumber?.trim().isNotEmpty == true
+              ? created.ticketNumber!
+              : 'Ticket raised successfully.',
+        );
+      }
+      await _loadTickets();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _raisingTicket = false);
+      AppSnackBar.error(
+        context,
+        title: 'Raise Ticket failed',
+        message: e.toString().replaceAll('Exception: ', ''),
+      );
+    }
   }
 
   Widget _buildPointsDiscussedSection({required bool isSent}) {
@@ -1950,22 +1994,28 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       return Column(
         children: List.generate(_points.length, (idx) {
           final p = _points[idx];
+          final locked = isSent || _isExistingTicketPoint(idx);
+          final pointText = p.pointController.text.trim().isNotEmpty
+              ? p.pointController.text.trim()
+              : '—';
+
           return Container(
-            margin: EdgeInsets.only(bottom: idx == _points.length - 1 ? 0 : 10),
-            padding: const EdgeInsets.all(12),
+            margin: EdgeInsets.only(bottom: idx == _points.length - 1 ? 0 : 12),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE8EEF5)),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF0F172A).withValues(alpha: 0.045),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5),
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1977,6 +2027,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                       decoration: BoxDecoration(
                         color: const Color(0xFFEFF6FF),
                         borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFDBEAFE)),
                       ),
                       child: Text(
                         '${idx + 1}',
@@ -1990,24 +2041,26 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: isSent
+                      child: locked
                           ? Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
-                                vertical: 10,
+                                vertical: 12,
                               ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFF8FAFC),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: _kBorder),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFEEF2F7),
+                                ),
                               ),
                               child: Text(
-                                p.pointController.text,
-                                textAlign: TextAlign.center,
+                                pointText,
+                                softWrap: true,
                                 style: GoogleFonts.outfit(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
                                   color: _kDarkText,
                                   height: 1.35,
                                 ),
@@ -2099,7 +2152,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                               ],
                             ),
                     ),
-                    if (!isSent) ...[
+                    if (!locked) ...[
                       const SizedBox(width: 6),
                       Material(
                         color: Colors.transparent,
@@ -2130,56 +2183,32 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ],
                   ],
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: _buildDepartmentSelectorWidget(idx, isSent),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(child: _buildTargetDateWidget(idx, isSent)),
-                    ],
-                  ),
-                ),
-                if (!isSent) ...[
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: _showRaiseTicketComingSoon,
-                      style: TextButton.styleFrom(
-                        foregroundColor: _kDarkText,
-                        backgroundColor: const Color(0xFFF1F5F9),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                      ),
-                      icon: const Icon(
-                        Icons.confirmation_number_outlined,
-                        size: 15,
-                      ),
-                      label: Text(
-                        'Raise Ticket',
-                        style: GoogleFonts.outfit(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                const SizedBox(height: 12),
+                if (locked)
+                  _buildReadonlyPointMetaCard(
+                    department: p.department,
+                    targetDate: p.targetDate,
+                  )
+                else
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFEEF2F7)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildDepartmentSelectorWidget(idx, false),
+                        const SizedBox(height: 8),
+                        _buildTargetDateWidget(idx, false),
+                      ],
                     ),
                   ),
-                ],
+                const SizedBox(height: 12),
+                _buildTicketRaiseCell(index: idx, isSent: isSent),
               ],
             ),
           );
@@ -2204,7 +2233,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             child: Row(
               children: [
                 Expanded(
-                  flex: 6,
+                  flex: 5,
                   child: Text(
                     'Point',
                     style: GoogleFonts.outfit(
@@ -2228,7 +2257,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  flex: 4,
+                  flex: 3,
                   child: Text(
                     'Target',
                     style: GoogleFonts.outfit(
@@ -2238,13 +2267,26 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                 ),
-                if (!isSent) const SizedBox(width: 80),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    'Ticket Raise',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _kSlate,
+                    ),
+                  ),
+                ),
+                if (!isSent) const SizedBox(width: 40),
               ],
             ),
           ),
           const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
           ...List.generate(_points.length, (idx) {
             final p = _points[idx];
+            final locked = isSent || _isExistingTicketPoint(idx);
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
@@ -2255,14 +2297,17 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                 ),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    flex: 6,
-                    child: isSent
+                    flex: 5,
+                    child: locked
                         ? Text(
                             p.pointController.text,
+                            softWrap: true,
                             style: GoogleFonts.outfit(
                               fontSize: 13,
+                              fontWeight: FontWeight.w600,
                               color: _kDarkText,
                             ),
                           )
@@ -2286,23 +2331,19 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 3,
-                    child: _buildDepartmentSelectorWidget(idx, isSent),
+                    child: _buildDepartmentSelectorWidget(idx, locked),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    flex: 4,
-                    child: _buildTargetDateWidget(idx, isSent),
+                    flex: 3,
+                    child: _buildTargetDateWidget(idx, locked),
                   ),
-                  if (!isSent) ...[
-                    IconButton(
-                      tooltip: 'Raise Ticket',
-                      icon: const Icon(
-                        Icons.confirmation_number_outlined,
-                        size: 18,
-                        color: _kDarkText,
-                      ),
-                      onPressed: _showRaiseTicketComingSoon,
-                    ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 3,
+                    child: _buildTicketRaiseCell(index: idx, isSent: isSent),
+                  ),
+                  if (!locked)
                     IconButton(
                       tooltip: 'Delete',
                       icon: const Icon(
@@ -2318,7 +2359,6 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                         });
                       },
                     ),
-                  ],
                 ],
               ),
             );
@@ -2330,7 +2370,9 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
 
   // ── Action Points Sub-tab (Metric Cards + Status Toggle Table) ────────────
   Widget _buildActionPointsSubTabContent(MomActivityModel act, bool isWide) {
-    final points = act.mom.points;
+    final points = _actionPointsForDisplay(act);
+    final completed = points.where((p) => p.isDone).length;
+    final pending = points.length - completed;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2342,7 +2384,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             Expanded(
               child: _ActionPointMiniCard(
                 title: 'All',
-                count: act.totalPoints,
+                count: points.length,
                 activeColor: _kDarkText,
                 bgColor: Colors.white,
                 borderColor: const Color(0xFFE2E8F0),
@@ -2354,7 +2396,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             Expanded(
               child: _ActionPointMiniCard(
                 title: 'Pending',
-                count: act.pendingPoints,
+                count: pending,
                 activeColor: _kAmber,
                 bgColor: const Color(0xFFFFFBEB),
                 borderColor: const Color(0xFFFDE68A),
@@ -2367,7 +2409,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             Expanded(
               child: _ActionPointMiniCard(
                 title: 'Completed',
-                count: act.completedPoints,
+                count: completed,
                 activeColor: _kGreen,
                 bgColor: const Color(0xFFF0FDF4),
                 borderColor: const Color(0xFFBBF7D0),
@@ -2420,7 +2462,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: SizedBox(
-            width: 890,
+            width: 980,
             child: Column(
               children: [
             // Header Row
@@ -2444,7 +2486,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                   SizedBox(
-                    width: 300,
+                    width: 220,
                     child: Text(
                       'Action Point',
                       style: GoogleFonts.outfit(
@@ -2455,7 +2497,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                   SizedBox(
-                    width: 130,
+                    width: 150,
                     child: Text(
                       'Department',
                       style: GoogleFonts.outfit(
@@ -2466,7 +2508,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                   SizedBox(
-                    width: 120,
+                    width: 110,
                     child: Text(
                       'Target',
                       style: GoogleFonts.outfit(
@@ -2477,7 +2519,18 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                   SizedBox(
-                    width: 250,
+                    width: 220,
+                    child: Text(
+                      'Ticket',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _kSlate,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 120,
                     child: Text(
                       'Status',
                       style: GoogleFonts.outfit(
@@ -2491,6 +2544,12 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
               ),
             ),
 
+            if (_ticketsLoading)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
+
             // Rows
             for (final entry in points.asMap().entries) ...[
               if (entry.key > 0)
@@ -2503,7 +2562,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                 builder: (context) {
                   final idx = entry.key;
                   final p = entry.value;
-                  final isDone = p.isDone;
+                  final ticket = _ticketForMomPoint(p);
 
                   return Padding(
                     padding: const EdgeInsets.symmetric(
@@ -2511,8 +2570,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                       vertical: 12,
                     ),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // S.No
                         SizedBox(
                           width: 50,
                           child: Text(
@@ -2523,12 +2582,11 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                             ),
                           ),
                         ),
-
-                        // Action Point
                         SizedBox(
-                          width: 300,
+                          width: 220,
                           child: Text(
                             p.point.isNotEmpty ? p.point : '—',
+                            softWrap: true,
                             style: GoogleFonts.outfit(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -2536,77 +2594,39 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                             ),
                           ),
                         ),
-
-                        // Department
                         SizedBox(
-                          width: 130,
+                          width: 150,
                           child: Text(
-                            p.department.isNotEmpty ? p.department : 'Operations',
+                            momDepartmentLabel(p.department).isNotEmpty
+                                ? momDepartmentLabel(p.department)
+                                : '—',
+                            softWrap: true,
                             style: GoogleFonts.outfit(
                               fontSize: 12.5,
                               color: _kDarkText,
                             ),
                           ),
                         ),
-
-                        // Target
                         SizedBox(
-                          width: 120,
+                          width: 110,
                           child: Text(
-                            p.targetDate.isNotEmpty ? p.targetDate : '—',
+                            p.targetDate.isNotEmpty
+                                ? formatMomTicketDate(p.targetDate)
+                                : '—',
+                            softWrap: true,
                             style: GoogleFonts.outfit(
                               fontSize: 12.5,
                               color: _kSlate,
                             ),
                           ),
                         ),
-
-                        // Status Toggle Buttons: [ Pending ] [ Completed ]
                         SizedBox(
-                          width: 250,
-                          child: Builder(
-                            builder: (context) {
-                              final updatingId = _momUpdatingPointId(context);
-                              final isUpdating =
-                                  updatingId != null && updatingId == p.id;
-                              if (isUpdating) {
-                                return Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: _momPointStatusLoader(),
-                                );
-                              }
-                              return Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _statusToggleButton(
-                                    label: 'Pending',
-                                    isActive: !isDone,
-                                    activeColor: _kAmber,
-                                    onTap: isDone
-                                        ? () => _requestMomPointStatusUpdate(
-                                              activityId: act.id,
-                                              pointId: p.id,
-                                              status: 'OPEN',
-                                            )
-                                        : null,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  _statusToggleButton(
-                                    label: 'Completed',
-                                    isActive: isDone,
-                                    activeColor: _kGreen,
-                                    onTap: !isDone
-                                        ? () => _requestMomPointStatusUpdate(
-                                              activityId: act.id,
-                                              pointId: p.id,
-                                              status: 'DONE',
-                                            )
-                                        : null,
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
+                          width: 220,
+                          child: MomTicketDetailCell(ticket: ticket),
+                        ),
+                        SizedBox(
+                          width: 120,
+                          child: MomTicketWorkflowStatusChip(ticket: ticket),
                         ),
                       ],
                     ),
@@ -2680,13 +2700,11 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     MomActivityModel act,
     List<MomPointModel> points,
   ) {
-    final updatingId = _momUpdatingPointId(context);
-
     return Column(
       children: List.generate(points.length, (idx) {
         final p = points[idx];
-        final isDone = p.isDone;
-        final isUpdating = updatingId != null && updatingId == p.id;
+        final ticket = _ticketForMomPoint(p);
+        final deptLabel = momDepartmentLabel(p.department);
 
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -2694,10 +2712,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isDone ? const Color(0xFFBBF7D0) : const Color(0xFFE2E8F0),
-              width: isDone ? 1.5 : 1,
-            ),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x06000000),
@@ -2709,7 +2724,6 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header row: #Index + Department + Target
               Row(
                 children: [
                   Container(
@@ -2731,51 +2745,38 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  if (p.department.isNotEmpty) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEEF2FF),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        p.department,
-                        style: GoogleFonts.outfit(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF4F46E5),
+                  if (deptLabel.isNotEmpty) ...[
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEEF2FF),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          deptLabel,
+                          softWrap: true,
+                          style: GoogleFonts.outfit(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF4F46E5),
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
                   ],
                   const Spacer(),
-                  if (p.targetDate.isNotEmpty) ...[
-                    const Icon(
-                      Icons.event_outlined,
-                      size: 13,
-                      color: _kSlate,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      p.targetDate,
-                      style: GoogleFonts.outfit(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: _kSlate,
-                      ),
-                    ),
-                  ],
+                  MomTicketWorkflowStatusChip(ticket: ticket),
                 ],
               ),
               const SizedBox(height: 10),
-
-              // Action Point Text
               Text(
                 p.point.isNotEmpty ? p.point : 'Action point observation',
+                softWrap: true,
                 style: GoogleFonts.outfit(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
@@ -2783,15 +2784,26 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                   height: 1.35,
                 ),
               ),
+              if (p.targetDate.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Target: ${formatMomTicketDate(p.targetDate)}',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    color: _kSlate,
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
               const SizedBox(height: 10),
-
-              // Status Toggle Buttons Row
+              MomTicketDetailCell(ticket: ticket),
+              // Keep legacy status toggles below ticket info for OPEN/DONE.
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Text(
-                    'Status:',
+                    'Point:',
                     style: GoogleFonts.outfit(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -2799,9 +2811,16 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                   const Spacer(),
-                  if (isUpdating)
-                    _momPointStatusLoader()
-                  else ...[
+                  Builder(
+                    builder: (context) {
+                      final updatingId = _momUpdatingPointId(context);
+                      final isUpdating =
+                          updatingId != null && updatingId == p.id;
+                      final isDone = p.isDone;
+                      if (isUpdating) return _momPointStatusLoader();
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                     _statusToggleButton(
                       label: 'Pending',
                       isActive: !isDone,
@@ -2827,7 +2846,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                               )
                           : null,
                     ),
-                  ],
+                        ],
+                      );
+                    },
+                  ),
                 ],
               ),
             ],

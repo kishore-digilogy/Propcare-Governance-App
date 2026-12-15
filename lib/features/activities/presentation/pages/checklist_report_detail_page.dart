@@ -242,6 +242,7 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
 
   Widget _buildTopBar(String siteName) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         InkWell(
           onTap: () => Navigator.of(context).maybePop(),
@@ -270,22 +271,33 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
           ),
         ),
         const SizedBox(width: 12),
-        Text(
-          'Checklist Report',
-          style: GoogleFonts.outfit(
-            fontSize: 13,
-            color: const Color(0xFF2563EB),
-          ),
-        ),
-        const SizedBox(width: 6),
-        const Icon(Icons.chevron_right_rounded,
-            size: 16, color: Color(0xFF94A3B8)),
-        const SizedBox(width: 6),
-        Text(
-          siteName,
-          style: GoogleFonts.outfit(
-            fontSize: 13,
-            color: const Color(0xFF64748B),
+        Expanded(
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              Text(
+                'Checklist Report',
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  color: const Color(0xFF2563EB),
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 16,
+                color: Color(0xFF94A3B8),
+              ),
+              Text(
+                siteName,
+                softWrap: true,
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  color: const Color(0xFF64748B),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -315,6 +327,7 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
       children: [
         Text(
           siteName,
+          softWrap: true,
           style: GoogleFonts.outfit(
             fontSize: 24,
             fontWeight: FontWeight.w800,
@@ -324,6 +337,7 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
         const SizedBox(height: 4),
         Text(
           '$role · Walk Around Follow-Up · $code · $date',
+          softWrap: true,
           style: GoogleFonts.outfit(
             fontSize: 13,
             color: const Color(0xFF64748B),
@@ -402,51 +416,46 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Section Header Row
+        // Section header — wrap title + badge so long role names don't overflow.
         Wrap(
-          alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
-          runSpacing: 4,
+          runSpacing: 6,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '1. Walk Around Checklist · $role',
-                  style: GoogleFonts.outfit(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF0F172A),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '${activity.template.length} items',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF64748B),
-                    ),
-                  ),
-                ),
-              ],
-            ),
             Text(
-              'Yes / No / NA · Remarks On No · Update & Save',
+              '1. Walk Around Checklist · $role',
+              softWrap: true,
               style: GoogleFonts.outfit(
-                fontSize: 12,
-                color: const Color(0xFF94A3B8),
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF0F172A),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '${activity.template.length} items',
+                style: GoogleFonts.outfit(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF64748B),
+                ),
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Yes / No / NA · Remarks On No · Update & Save',
+          softWrap: true,
+          style: GoogleFonts.outfit(
+            fontSize: 12,
+            color: const Color(0xFF94A3B8),
+          ),
         ),
         const SizedBox(height: 14),
 

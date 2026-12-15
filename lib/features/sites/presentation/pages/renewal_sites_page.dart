@@ -23,7 +23,10 @@ const _kBorder = Color(0xFFE2E8F0);
 class RenewalSitesPage extends StatefulWidget {
   final RenewalsBloc? bloc;
 
-  const RenewalSitesPage({super.key, this.bloc});
+  /// Initial window filter: `'30'`, `'60'`, `'90'`, or `'pending'`.
+  final String? initialWindow;
+
+  const RenewalSitesPage({super.key, this.bloc, this.initialWindow});
 
   @override
   State<RenewalSitesPage> createState() => _RenewalSitesPageState();
@@ -34,6 +37,8 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
   late final TextEditingController _searchController;
   bool _ownsBloc = false;
   bool _isCardView = true;
+
+  static const _validWindows = {'30', '60', '90', 'pending'};
 
   @override
   void initState() {
@@ -46,7 +51,10 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
     }
 
     _searchController = TextEditingController();
-    _bloc.add(const LoadRenewalSites());
+    final window = widget.initialWindow?.trim();
+    final initial =
+        (window != null && _validWindows.contains(window)) ? window : null;
+    _bloc.add(LoadRenewalSites(window: initial));
   }
 
   @override

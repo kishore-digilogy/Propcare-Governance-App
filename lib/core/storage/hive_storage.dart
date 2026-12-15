@@ -245,9 +245,12 @@ class HiveStorage {
   static bool get canAccessMmrMis =>
       isSuperAdmin || isCoo || isClusterLead;
 
-  /// R&R Quick Action: CRRM, COO, Zonal Head.
+  /// R&R visibility: CRRM, COO, CEO, Zonal Head only (not EHS / others).
   static bool get canAccessRr =>
-      isSuperAdmin || isCoo || isZonalHead;
+      isSuperAdmin || isCoo || isCeo || isZonalHead;
+
+  /// R&R edit: Zonal Head only. CRRM / COO / CEO are view-only.
+  static bool get canEditRr => isZonalHead;
 
   /// Whether the logged-in user specifically has a Cluster Head role.
   static bool get isClusterHead {
@@ -295,7 +298,19 @@ class HiveStorage {
     final raw = userRole;
     if (raw == null || raw.trim().isEmpty) return false;
     final upper = raw.trim().toUpperCase();
-    return upper == 'COO' || upper.contains('COO');
+    return upper == 'COO' ||
+        upper == 'CHIEF OPERATING OFFICER' ||
+        (upper.contains('COO') && !upper.contains('SCHOOL'));
+  }
+
+  /// Whether the logged-in user specifically has a CEO role.
+  static bool get isCeo {
+    final raw = userRole;
+    if (raw == null || raw.trim().isEmpty) return false;
+    final upper = raw.trim().toUpperCase();
+    return upper == 'CEO' ||
+        upper == 'CHIEF EXECUTIVE OFFICER' ||
+        (upper.contains('CEO') && !upper.contains('SCHOOL'));
   }
 
   /// Whether the current logged-in user is Super Admin / CRRM or COO.
