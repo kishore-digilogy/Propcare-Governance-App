@@ -324,53 +324,87 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                       ),
-                      onPressed: () {
-                        context.read<TransitionDetailBloc>().add(
-                              SaveTransitionActionEvent(
-                                siteId: widget.siteId,
-                                action: 'save',
+                      onPressed: state.isSaving
+                          ? null
+                          : () {
+                              context.read<TransitionDetailBloc>().add(
+                                    SaveTransitionActionEvent(
+                                      siteId: widget.siteId,
+                                      action: 'save',
+                                    ),
+                                  );
+                            },
+                      child: state.isSaving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: _kBlue,
                               ),
-                            );
-                      },
-                      child: Text(
-                        'Save Progress',
-                        style: GoogleFonts.outfit(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                            )
+                          : Text(
+                              'Work in Progress',
+                              style: GoogleFonts.outfit(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 2,
-                    child: ElevatedButton.icon(
+                    child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _kBlue,
                         foregroundColor: Colors.white,
+                        disabledBackgroundColor:
+                            _kBlue.withValues(alpha: 0.75),
+                        disabledForegroundColor: Colors.white,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
                       ),
-                      onPressed: () {
-                        context.read<TransitionDetailBloc>().add(
-                              SaveTransitionActionEvent(
-                                siteId: widget.siteId,
-                                action: 'save',
+                      onPressed: state.isSaving
+                          ? null
+                          : () {
+                              context.read<TransitionDetailBloc>().add(
+                                    SaveTransitionActionEvent(
+                                      siteId: widget.siteId,
+                                      action: 'save',
+                                    ),
+                                  );
+                            },
+                      child: state.isSaving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
                               ),
-                            );
-                      },
-                      icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                      iconAlignment: IconAlignment.end,
-                      label: Text(
-                        'Continue',
-                        style: GoogleFonts.outfit(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  'Continue',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 16,
+                                ),
+                              ],
+                            ),
                     ),
                   ),
                 ],
@@ -950,7 +984,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                'Tier ${site.clientType}',
+                                'Client type ${site.clientType}',
                                 style: GoogleFonts.outfit(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
@@ -1478,65 +1512,92 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
           const SizedBox(height: 20),
           Align(
             alignment: Alignment.centerRight,
-            child: SizedBox(
-              height: 42,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _kBlue,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+            child: SafeArea(
+              top: false,
+              minimum: const EdgeInsets.only(bottom: 8),
+              child: SizedBox(
+                height: 42,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _kBlue,
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: _kBlue.withValues(alpha: 0.75),
+                    disabledForegroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
-                ),
-                onPressed: () {
-                  if (kickoff.isWithClientYes && kickoff.date.trim().isEmpty) {
-                    setState(() {
-                      _hasAttemptedContinue = true;
-                    });
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Row(
-                          children: [
-                            const Icon(Icons.error_outline_rounded, color: Colors.white, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Kick-Off Date is mandatory when Kick-Off with Client is Yes.',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                  onPressed: state.isSaving
+                      ? null
+                      : () {
+                          if (kickoff.isWithClientYes &&
+                              kickoff.date.trim().isEmpty) {
+                            setState(() {
+                              _hasAttemptedContinue = true;
+                            });
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.error_outline_rounded,
+                                      color: Colors.white,
+                                      size: 18,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Kick-Off Date is mandatory when Kick-Off with Client is Yes.',
+                                        style: GoogleFonts.outfit(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
+                                backgroundColor: const Color(0xFFDC2626),
+                                behavior: SnackBarBehavior.floating,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                duration: const Duration(seconds: 4),
+                              ),
+                            );
+                            return;
+                          }
+                          context.read<TransitionDetailBloc>().add(
+                                SaveTransitionActionEvent(
+                                  siteId: widget.siteId,
+                                  action: 'save',
+                                ),
+                              );
+                        },
+                  child: state.isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Continue To L&D Transition Checklist',
+                              style: GoogleFonts.outfit(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
+                            const SizedBox(width: 8),
+                            const Icon(Icons.arrow_forward_rounded, size: 16),
                           ],
                         ),
-                        backgroundColor: const Color(0xFFDC2626),
-                        behavior: SnackBarBehavior.floating,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        duration: const Duration(seconds: 4),
-                      ),
-                    );
-                    return;
-                  }
-                  context.read<TransitionDetailBloc>().add(
-                        SaveTransitionActionEvent(
-                          siteId: widget.siteId,
-                          action: 'save',
-                        ),
-                      );
-                },
-                icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                iconAlignment: IconAlignment.end,
-                label: Text(
-                  'Continue To L&D Transition Checklist',
-                  style: GoogleFonts.outfit(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
                 ),
               ),
             ),
@@ -1584,7 +1645,9 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
               children: [
                 Expanded(child: _buildManpowerRequiredField(site.manpowerRequired)),
                 const SizedBox(width: 16),
-                Expanded(child: _buildManpowerDeployedField()),
+                Expanded(
+                  child: _buildManpowerDeployedField(site.manpowerRequired),
+                ),
                 const SizedBox(width: 16),
                 Expanded(child: _buildManpowerShortageField(liveShortage)),
               ],
@@ -1595,7 +1658,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
               children: [
                 _buildManpowerRequiredField(site.manpowerRequired),
                 const SizedBox(height: 14),
-                _buildManpowerDeployedField(),
+                _buildManpowerDeployedField(site.manpowerRequired),
                 const SizedBox(height: 14),
                 _buildManpowerShortageField(liveShortage),
               ],
@@ -1714,7 +1777,8 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
     );
   }
 
-  Widget _buildManpowerDeployedField() {
+  Widget _buildManpowerDeployedField(int maxRequired) {
+    final max = maxRequired < 0 ? 0 : maxRequired;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1732,8 +1796,21 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
           child: TextField(
             controller: _manpowerDeployedController,
             keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            onChanged: (_) => setState(() {}),
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              _MaxIntInputFormatter(max),
+            ],
+            onChanged: (value) {
+              final parsed = int.tryParse(value.trim());
+              if (parsed != null && parsed > max) {
+                final clamped = max.toString();
+                _manpowerDeployedController?.value = TextEditingValue(
+                  text: clamped,
+                  selection: TextSelection.collapsed(offset: clamped.length),
+                );
+              }
+              setState(() {});
+            },
             style: GoogleFonts.outfit(
               fontSize: 14,
               fontWeight: FontWeight.w600,
@@ -1760,7 +1837,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Cannot Exceed Manpower Required',
+          'Max $max (Cannot Exceed Manpower Required)',
           style: GoogleFonts.outfit(
             fontSize: 11,
             color: _kSlate,
@@ -3253,4 +3330,30 @@ class _StepConfig {
     required this.isSelected,
     this.isRestrictedToHead = false,
   });
+}
+
+/// Blocks typing a number greater than [max] (e.g. Manpower Required).
+class _MaxIntInputFormatter extends TextInputFormatter {
+  final int max;
+
+  _MaxIntInputFormatter(this.max);
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text.trim();
+    if (text.isEmpty) return newValue;
+    final parsed = int.tryParse(text);
+    if (parsed == null) return oldValue;
+    if (parsed > max) {
+      final clamped = max.toString();
+      return TextEditingValue(
+        text: clamped,
+        selection: TextSelection.collapsed(offset: clamped.length),
+      );
+    }
+    return newValue;
+  }
 }

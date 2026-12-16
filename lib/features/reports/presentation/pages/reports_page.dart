@@ -871,7 +871,7 @@ class _ReportsViewState extends State<_ReportsView>
                     DropdownItemOption(value: 'TRANSITION', label: 'Transition / L&D'),
                     DropdownItemOption(value: 'EHS', label: 'EHS'),
                     DropdownItemOption(value: 'HR', label: 'HR'),
-                    DropdownItemOption(value: 'MACHINE_TECHNICIAN', label: 'Machine Technician'),
+                    DropdownItemOption(value: 'MACHINE_TECHNICIAN', label: 'SCM - Equipments'),
                   ];
 
                   final statusOptions = const <DropdownItemOption<String?>>[

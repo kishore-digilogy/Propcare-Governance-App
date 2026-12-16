@@ -7,6 +7,7 @@ import '../../../../core/models/meta_model.dart';
 import '../../../../core/services/dashboard_period_store.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/storage/hive_storage.dart';
+import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/custom_dropdown_button2.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../../../core/widgets/period_preset_chips.dart';
@@ -22,7 +23,7 @@ class RrPage extends StatefulWidget {
   /// Snapshot from dashboard period (same as governance).
   final String? initialDueFrom;
   final String? initialDueTo;
-  /// From dashboard metric tap: completed | pending | due (null = all).
+  /// From dashboard metric tap: completed | pending | due | pending,due (null = all).
   final String? initialStatus;
 
   const RrPage({
@@ -44,6 +45,14 @@ class _RrPageState extends State<RrPage> {
   bool _isTableView = false;
   /// Metric card counts from unfiltered (or first) load — stay stable on status tap.
   SiteActivityCountsModel? _stickyCounts;
+  ValueNotifier<bool>? _shellHideBottomNav;
+
+  void _syncShellBottomNav(ActivitiesState state) {
+    final hide = state is ActivitiesLoaded &&
+        (state.selectedActivityDetail != null || state.isLoadingActivity);
+    final n = _shellHideBottomNav;
+    if (n != null && n.value != hide) n.value = hide;
+  }
 
   (String? from, String? to) _resolvedPeriod() {
     final from = widget.initialDueFrom?.trim();
@@ -101,11 +110,32 @@ class _RrPageState extends State<RrPage> {
 
   bool _isStatusSelected(String? selected, String? target) {
     if (target == null) return selected == null || selected!.isEmpty;
-    return selected?.toLowerCase() == target.toLowerCase();
+    final s = selected?.toLowerCase().trim() ?? '';
+    final t = target.toLowerCase().trim();
+    if (s.isEmpty) return false;
+    if (s == t) return true;
+    // Dashboard Pending opens as pending,due — highlight both chips.
+    if (s.contains(',')) {
+      return s.split(',').map((e) => e.trim()).contains(t);
+    }
+    return false;
   }
 
   void _applyStatusFilter(ActivitiesLoaded state, String? status) {
-    final next = _isStatusSelected(state.selectedStatus, status) ? null : status;
+    final current = state.selectedStatus?.toLowerCase().trim();
+    final t = status?.toLowerCase().trim();
+    String? next;
+    if (t == null || t.isEmpty) {
+      next = null;
+    } else if (current == t) {
+      next = null; // toggle off
+    } else if (current != null &&
+        current.contains(',') &&
+        current.split(',').map((e) => e.trim()).contains(t)) {
+      next = t; // narrow combined → single
+    } else {
+      next = status;
+    }
     _bloc.add(ApplyActivitiesFilters(
       siteId: state.selectedSiteId,
       status: next,
@@ -120,6 +150,7 @@ class _RrPageState extends State<RrPage> {
 
   @override
   void dispose() {
+    if (_shellHideBottomNav != null) _shellHideBottomNav!.value = false;
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     if (_ownsBloc) {
@@ -130,10 +161,12 @@ class _RrPageState extends State<RrPage> {
 
   @override
   Widget build(BuildContext context) {
+    _shellHideBottomNav ??= ShellBackScope.maybeOf(context)?.hideBottomNav;
     return BlocProvider.value(
       value: _bloc,
       child: BlocConsumer<ActivitiesBloc, ActivitiesState>(
         listener: (context, state) {
+          _syncShellBottomNav(state);
           if (state is ActivitiesLoaded) {
             if (state.actionSuccessMessage != null) {
               ScaffoldMessenger.of(context).showSnackBar(
@@ -155,6 +188,9 @@ class _RrPageState extends State<RrPage> {
           }
         },
         builder: (context, state) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _syncShellBottomNav(state);
+          });
           if (!HiveStorage.canAccessRr) {
             return Scaffold(
               backgroundColor: const Color(0xFFF8FAFC),
@@ -195,6 +231,7 @@ class _RrPageState extends State<RrPage> {
           return Scaffold(
             backgroundColor: const Color(0xFFF8FAFC),
             body: SafeArea(
+              bottom: false,
               child: Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: _buildBody(context, state),
@@ -399,16 +436,21 @@ class _RrPageState extends State<RrPage> {
     }
     final counts = _stickyCounts ?? state.activitiesResponse.counts;
     final completed = counts.completed;
-    final pending = counts.summaryPending > 0
+    // Prefer summary* when API sends them (0 is valid — e.g. summaryOverdue: 0).
+    final pending = counts.hasSummaryCounts
         ? counts.summaryPending
-        : (counts.scheduled + counts.assigned);
-    final due = counts.summaryOverdue > 0
+        : (counts.summaryPending > 0
+            ? counts.summaryPending
+            : (counts.scheduled + counts.assigned));
+    final due = counts.hasSummaryCounts
         ? counts.summaryOverdue
-        : counts.overdue;
+        : (counts.summaryOverdue > 0 ? counts.summaryOverdue : counts.overdue);
     // Keep Total stable when a status filter is applied (not response.total).
-    final total = counts.summaryTotal > 0
+    final total = counts.hasSummaryCounts
         ? counts.summaryTotal
-        : (counts.all > 0 ? counts.all : (completed + pending + due));
+        : (counts.summaryTotal > 0
+            ? counts.summaryTotal
+            : (counts.all > 0 ? counts.all : (completed + pending + due)));
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -820,7 +862,17 @@ class _RrPageState extends State<RrPage> {
   }
 
   Widget _buildQuickStatusChips(ActivitiesLoaded state) {
-    final current = state.selectedStatus?.toLowerCase();
+    final current = state.selectedStatus?.toLowerCase().trim();
+    final parts = (current == null || current.isEmpty)
+        ? const <String>[]
+        : current
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+    final isCombinedPendingDue = parts.length >= 2 &&
+        parts.contains('pending') &&
+        parts.contains('due');
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -836,21 +888,38 @@ class _RrPageState extends State<RrPage> {
             label: 'Completed',
             isSelected: current == 'completed',
             activeColor: const Color(0xFF16A34A),
-            onTap: () => _bloc.add(const ChangeActivitiesStatusFilter('completed')),
+            onTap: () =>
+                _bloc.add(const ChangeActivitiesStatusFilter('completed')),
           ),
           const SizedBox(width: 6),
           _buildStatusFilterChip(
             label: 'Pending',
-            isSelected: current == 'pending',
+            isSelected: current == 'pending' || isCombinedPendingDue,
             activeColor: const Color(0xFF2563EB),
-            onTap: () => _bloc.add(const ChangeActivitiesStatusFilter('pending')),
+            onTap: () {
+              if (isCombinedPendingDue) {
+                _bloc.add(const ChangeActivitiesStatusFilter('pending'));
+              } else if (current == 'pending') {
+                _bloc.add(const ChangeActivitiesStatusFilter(null));
+              } else {
+                _bloc.add(const ChangeActivitiesStatusFilter('pending'));
+              }
+            },
           ),
           const SizedBox(width: 6),
           _buildStatusFilterChip(
             label: 'Due',
-            isSelected: current == 'due',
+            isSelected: current == 'due' || isCombinedPendingDue,
             activeColor: const Color(0xFFDC2626),
-            onTap: () => _bloc.add(const ChangeActivitiesStatusFilter('due')),
+            onTap: () {
+              if (isCombinedPendingDue) {
+                _bloc.add(const ChangeActivitiesStatusFilter('due'));
+              } else if (current == 'due') {
+                _bloc.add(const ChangeActivitiesStatusFilter(null));
+              } else {
+                _bloc.add(const ChangeActivitiesStatusFilter('due'));
+              }
+            },
           ),
         ],
       ),
@@ -1105,9 +1174,9 @@ class _RrPageState extends State<RrPage> {
   }
 
   Widget _buildActivityCard(BuildContext context, SiteActivityItemModel activity, ActivitiesLoaded state) {
-    final statusColor = _statusColor(activity.status);
-    final statusBgColor = _statusBgColor(activity.status);
-    final statusLabel = _statusLabel(activity.status);
+    final statusColor = _statusColor(activity.displayStatusKey);
+    final statusBgColor = _statusBgColor(activity.displayStatusKey);
+    final statusLabel = activity.displayStatusLabel;
 
     return InkWell(
       onTap: () {
@@ -1258,9 +1327,9 @@ class _RrPageState extends State<RrPage> {
             DataColumn(label: Text('Status')),
           ],
           rows: activities.map((activity) {
-            final statusColor = _statusColor(activity.status);
-            final statusBgColor = _statusBgColor(activity.status);
-            final statusLabel = _statusLabel(activity.status);
+            final statusColor = _statusColor(activity.displayStatusKey);
+            final statusBgColor = _statusBgColor(activity.displayStatusKey);
+            final statusLabel = activity.displayStatusLabel;
 
             return DataRow(
               onSelectChanged: (_) {

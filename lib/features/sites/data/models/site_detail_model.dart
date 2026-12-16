@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../../core/storage/hive_storage.dart';
 import 'site_model.dart';
 
 class SiteActivityModel extends Equatable {
@@ -26,11 +27,13 @@ class SiteActivityModel extends Equatable {
   });
 
   factory SiteActivityModel.fromJson(Map<String, dynamic> json) {
+    final role = json['role']?.toString() ?? '';
+    final rawTitle = json['title']?.toString() ?? 'Activity';
     return SiteActivityModel(
       id: json['id']?.toString() ?? '',
-      title: json['title']?.toString() ?? 'Activity',
+      title: HiveStorage.replaceMachineTechnicianLabel(rawTitle),
       code: json['code']?.toString() ?? '',
-      role: json['role']?.toString() ?? '',
+      role: role,
       spocName: json['spocName']?.toString() ?? '—',
       freq: json['freq']?.toString() ?? '',
       dueDate: json['dueDate']?.toString(),
@@ -54,24 +57,63 @@ class SiteActivityModel extends Equatable {
   String get roleLabel {
     if (role.isEmpty) return '—';
     final upper = role.trim().toUpperCase();
+    if (HiveStorage.isMachineTechnicianRole(role)) {
+      return HiveStorage.scmEquipmentDisplayLabel;
+    }
     if (upper == 'CRRM' ||
         upper == 'SUPER_ADMIN' ||
         upper == 'SUPERADMIN' ||
         upper == 'ADMIN') {
       return 'CRRM / Super Admin';
     }
-    return role
-        .replaceAll('_', ' ')
-        .split(' ')
-        .map((w) => w.isNotEmpty
-            ? '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}'
-            : '')
-        .join(' ');
+    return HiveStorage.replaceMachineTechnicianLabel(
+      role
+          .replaceAll('_', ' ')
+          .split(' ')
+          .map((w) => w.isNotEmpty
+              ? '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}'
+              : '')
+          .join(' '),
+    );
   }
 
+  bool get isCompletedStatus {
+    final s = status.toUpperCase();
+    return s == 'COMPLETED' || s == 'CLOSED' || s == 'DONE';
+  }
+
+  bool get isPastDue {
+    if (isCompletedStatus) return false;
+    final raw = dueDate;
+    if (raw == null || raw.trim().isEmpty) return false;
+    try {
+      final due = DateTime.parse(raw.trim());
+      final now = DateTime.now();
+      final dueDay = DateTime(due.year, due.month, due.day);
+      final today = DateTime(now.year, now.month, now.day);
+      return dueDay.isBefore(today);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// OPEN → Pending; past dueDate → Due; never Scheduled.
   String get statusDisplay {
-    if (status == 'COMPLETED') return 'Completed';
-    return 'Scheduled';
+    if (isCompletedStatus) return 'Completed';
+    final s = status.toUpperCase();
+    if (s == 'OVERDUE' || s == 'DUE' || isPastDue) return 'Due';
+    return 'Pending';
+  }
+
+  /// COMPLETED | OVERDUE | PENDING — for pill colors.
+  String get statusDisplayKey {
+    if (isCompletedStatus) return 'COMPLETED';
+    if (isPastDue ||
+        status.toUpperCase() == 'OVERDUE' ||
+        status.toUpperCase() == 'DUE') {
+      return 'OVERDUE';
+    }
+    return 'PENDING';
   }
 
   @override
@@ -248,7 +290,11 @@ class SiteDetailModel extends Equatable {
       openIssuesCount: (json['openIssuesCount'] as num?)?.toInt() ?? 0,
       machineryCount: (json['machineryCount'] as num?)?.toInt() ?? machineryList.length,
       nextActivityDate: json['nextActivityDate']?.toString(),
-      nextActivityTitle: json['nextActivityTitle']?.toString(),
+      nextActivityTitle: () {
+        final raw = json['nextActivityTitle']?.toString();
+        if (raw == null || raw.trim().isEmpty) return null;
+        return HiveStorage.replaceMachineTechnicianLabel(raw);
+      }(),
       specialAttention: isSpecial,
       specialAttentionActive: json['specialAttentionActive'] == true,
       specialAttentionStart: json['specialAttentionStart']?.toString(),
@@ -258,21 +304,21 @@ class SiteDetailModel extends Equatable {
     );
   }
 
-  /// Formatted billing string, e.g. "₹7.40L"
+  /// Formatted billing string, e.g. "₹7.40L".
+  /// Always Lakh (`L`) — never `K`.
   String get formattedBillingPm {
     if (billingPm == null || billingPm!.isEmpty) return '—';
-    final parsed = double.tryParse(billingPm!);
+    final parsed = double.tryParse(billingPm!.replaceAll(',', ''));
     if (parsed == null) return '₹$billingPm';
+    if (parsed == 0) return '—';
 
-    if (parsed >= 100000) {
-      final inLakhs = parsed / 100000.0;
-      return '₹${inLakhs.toStringAsFixed(2)}L';
-    } else if (parsed >= 1000) {
-      final inK = parsed / 1000.0;
-      return '₹${inK.toStringAsFixed(1)}K';
-    }
-    return '₹${parsed.toStringAsFixed(0)}';
+    final inLakhs = parsed / 100000.0;
+    return '₹${inLakhs.toStringAsFixed(2)}L';
   }
+
+  /// CRRM/COO only, and only when amount is non-zero.
+  bool get showBillingPm =>
+      HiveStorage.shouldShowBillingPm(billingPm);
 
   /// Formatted start date, e.g. "2 Nov 2026"
   String get formattedActualStartDate {

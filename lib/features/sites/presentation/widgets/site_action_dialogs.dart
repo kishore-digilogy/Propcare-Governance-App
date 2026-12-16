@@ -333,7 +333,9 @@ class _ClientTypeDialogState extends State<ClientTypeDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Current: ${widget.site.clientType} (Billing PM ${widget.site.formattedBillingPm})',
+                widget.site.showBillingPm
+                    ? 'Current: ${widget.site.clientType} (Billing PM ${widget.site.formattedBillingPm})'
+                    : 'Current: ${widget.site.clientType}',
                 style: GoogleFonts.outfit(
                   fontSize: 13,
                   color: _kSlate,

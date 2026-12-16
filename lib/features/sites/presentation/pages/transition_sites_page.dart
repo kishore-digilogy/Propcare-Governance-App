@@ -528,17 +528,19 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
                             'Geography',
                             geo,
                           ),
-                          const SizedBox(height: 7),
-                          _buildMetaLine(
-                            'Billing PM',
-                            site.formattedBillingPm,
-                            valueBold: true,
-                          ),
+                          if (site.showBillingPm) ...[
+                            const SizedBox(height: 7),
+                            _buildMetaLine(
+                              'Billing PM',
+                              site.formattedBillingPm,
+                              valueBold: true,
+                            ),
+                          ],
                           const SizedBox(height: 7),
                           Row(
                             children: [
                               Text(
-                                'Tier',
+                                'Client type',
                                 style: GoogleFonts.outfit(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w500,

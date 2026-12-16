@@ -93,8 +93,21 @@ class SitesLoaded extends SitesState {
     return (totalCount / pageSize).ceil();
   }
 
-  /// List rows — always API `items` (no client-side filter).
-  List<SiteItemModel> get displayItems => response.items;
+  /// List rows from API; also filter locally so search works even if API
+  /// ignores `search` (matches name, code, client, city).
+  List<SiteItemModel> get displayItems {
+    final q = searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return response.items;
+    return response.items.where((s) {
+      return s.name.toLowerCase().contains(q) ||
+          s.code.toLowerCase().contains(q) ||
+          s.clientName.toLowerCase().contains(q) ||
+          (s.city?.toLowerCase().contains(q) ?? false) ||
+          (s.location?.toLowerCase().contains(q) ?? false) ||
+          s.zoneName.toLowerCase().contains(q) ||
+          s.clusterName.toLowerCase().contains(q);
+    }).toList();
+  }
 
   @override
   List<Object?> get props => [

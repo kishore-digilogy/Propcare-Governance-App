@@ -318,7 +318,8 @@ class MomTicketRaiseCell extends StatelessWidget {
   }
 }
 
-/// Ticket column for Action Points tab (status + number + date + reason).
+/// Ticket info for Action Points tab.
+/// Shows workflow [status] (null → —) and [reason] — never ticket_status / id.
 class MomTicketDetailCell extends StatelessWidget {
   final GovernanceTicketModel? ticket;
 
@@ -333,75 +334,79 @@ class MomTicketDetailCell extends StatelessWidget {
       );
     }
     final t = ticket!;
-    if (t.isFailed) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'FAILED',
-            style: GoogleFonts.outfit(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: _kRed,
-            ),
-          ),
-          if (t.id.isNotEmpty)
-            Text(
-              '#${t.id}',
-              softWrap: true,
-              style: GoogleFonts.outfit(fontSize: 10.5, color: _kSlate),
-            ),
-          if ((t.createdAt ?? '').isNotEmpty)
-            Text(
-              formatMomTicketDate(t.createdAt),
-              style: GoogleFonts.outfit(fontSize: 10.5, color: _kSlate),
-            ),
-          if ((t.reason ?? '').trim().isNotEmpty)
-            Text(
-              t.reason!,
-              softWrap: true,
-              style: GoogleFonts.outfit(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: _kRed,
-              ),
-            ),
-        ],
-      );
-    }
+    final statusRaw = (t.status ?? '').trim();
+    final statusLabel = statusRaw.isEmpty ? '—' : statusRaw.toUpperCase();
+    final reason = (t.reason ?? '').trim();
+    final ticketNumber = (t.ticketNumber ?? '').trim();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'CREATED',
-          style: GoogleFonts.outfit(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w800,
-            color: _kGreen,
-          ),
-        ),
-        if ((t.ticketNumber ?? '').trim().isNotEmpty)
+        if (ticketNumber.isNotEmpty) ...[
           Text(
-            t.ticketNumber!,
+            ticketNumber,
             softWrap: true,
             style: GoogleFonts.outfit(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: _kDarkText,
             ),
           ),
-        if ((t.createdAt ?? '').isNotEmpty)
-          Text(
-            formatMomTicketDate(t.createdAt),
-            style: GoogleFonts.outfit(fontSize: 10.5, color: _kSlate),
+          const SizedBox(height: 4),
+        ],
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'Status: ',
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: _kSlate,
+                ),
+              ),
+              TextSpan(
+                text: statusLabel,
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: _kDarkText,
+                ),
+              ),
+            ],
           ),
+        ),
+        if (reason.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: 'Reason: ',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: _kSlate,
+                  ),
+                ),
+                TextSpan(
+                  text: reason,
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _kRed,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
-/// OPEN / PENDING / — status chip (ticket workflow status).
+/// Workflow status text (null / empty → —). Never shows ticket_status.
 class MomTicketWorkflowStatusChip extends StatelessWidget {
   final GovernanceTicketModel? ticket;
 
@@ -409,16 +414,11 @@ class MomTicketWorkflowStatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (ticket == null || ticket!.isFailed) {
-      return Text(
-        '—',
-        style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
-      );
-    }
-    final raw = (ticket!.status ?? '').trim().toUpperCase();
+    final raw = (ticket?.status ?? '').trim().toUpperCase();
+    final label = raw.isEmpty ? '—' : raw;
     if (raw.isEmpty) {
       return Text(
-        '—',
+        label,
         style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
       );
     }
@@ -434,7 +434,7 @@ class MomTicketWorkflowStatusChip extends StatelessWidget {
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Text(
-        raw,
+        label,
         style: GoogleFonts.outfit(
           fontSize: 11,
           fontWeight: FontWeight.w800,

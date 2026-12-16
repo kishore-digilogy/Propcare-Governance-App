@@ -68,6 +68,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
   final NestedBackController _myGovBack = NestedBackController();
   final NestedBackController _teamGovBack = NestedBackController();
   final NestedBackController _overallGovBack = NestedBackController();
+  final ValueNotifier<bool> _hideBottomNav = ValueNotifier<bool>(false);
 
   @override
   void initState() {
@@ -83,6 +84,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
   void dispose() {
     HiveStorage.roleNotifier.removeListener(_onRoleOrAccessChanged);
     HiveStorage.ldAccessNotifier.removeListener(_onRoleOrAccessChanged);
+    _hideBottomNav.dispose();
     super.dispose();
   }
 
@@ -133,6 +135,24 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
   // 20–26: Report viewers
   // 27: Training Team Activities
   // 28: Training Module MOM
+
+  /// Tabs that open an in-place detail (card → second page) and may hide nav.
+  bool _tabCanHideBottomNav(int index) {
+    switch (index) {
+      case 5: // Overall Governance
+      case 6: // My Governance
+      case 7: // Team Governance
+      case 10: // MOM & Email
+      case 11: // Training Activities
+      case 13: // MMR / MIS
+      case 14: // R&R
+      case 27: // Training Team Activities
+      case 28: // Training Module MOM
+        return true;
+      default:
+        return false;
+    }
+  }
 
   void _openDashboard() {
     setState(() => _activePageIndex = 0);
@@ -494,6 +514,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
       myGovBack: _myGovBack,
       teamGovBack: _teamGovBack,
       overallGovBack: _overallGovBack,
+      hideBottomNav: _hideBottomNav,
       child: IndexedStack(
         index: safeIndex,
         children: pageChildren,
@@ -517,58 +538,71 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
     } else {
       final navItems = _buildCurrentNavItems();
 
-      shellScaffold = Scaffold(
-        body: pagesWidget,
-        bottomNavigationBar: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: const Border(
-              top: BorderSide(color: Color(0xFFE8EDF2), width: 1),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, -3),
-              ),
-            ],
-          ),
-          child: SafeArea(
-            child: SizedBox(
-              height: media.orientation == Orientation.landscape ? 54 : 64,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 320),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (Widget child, Animation<double> animation) {
-                  final offsetAnimation = Tween<Offset>(
-                    begin: const Offset(0.0, 0.25),
-                    end: Offset.zero,
-                  ).animate(animation);
-                  return SlideTransition(
-                    position: offsetAnimation,
-                    child: FadeTransition(
-                      opacity: animation,
-                      child: child,
-                    ),
-                  );
-                },
-                child: Row(
-                  key: ValueKey<NavMenuState>(_menuState),
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: navItems.map((item) {
-                    return Expanded(
-                      child: _BottomNavItemWidget(
-                        item: item,
-                        isInSubMenu: _menuState != NavMenuState.main,
+      shellScaffold = ValueListenableBuilder<bool>(
+        valueListenable: _hideBottomNav,
+        builder: (context, hideRequested, _) {
+          // Only hide on tabs that embed card/detail; other tabs keep the bar.
+          final hideNav = hideRequested && _tabCanHideBottomNav(safeIndex);
+          return Scaffold(
+            body: pagesWidget,
+            bottomNavigationBar: hideNav
+                ? null
+                : Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      border: const Border(
+                        top: BorderSide(color: Color(0xFFE8EDF2), width: 1),
                       ),
-                    );
-                  }).toList(),
-                ),
-              ),
-            ),
-          ),
-        ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.04),
+                          blurRadius: 10,
+                          offset: const Offset(0, -3),
+                        ),
+                      ],
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: SizedBox(
+                        height: media.orientation == Orientation.landscape
+                            ? 54
+                            : 64,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 320),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          transitionBuilder:
+                              (Widget child, Animation<double> animation) {
+                            final offsetAnimation = Tween<Offset>(
+                              begin: const Offset(0.0, 0.25),
+                              end: Offset.zero,
+                            ).animate(animation);
+                            return SlideTransition(
+                              position: offsetAnimation,
+                              child: FadeTransition(
+                                opacity: animation,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: Row(
+                            key: ValueKey<NavMenuState>(_menuState),
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: navItems.map((item) {
+                              return Expanded(
+                                child: _BottomNavItemWidget(
+                                  item: item,
+                                  isInSubMenu: _menuState != NavMenuState.main,
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+          );
+        },
       );
     }
 

@@ -338,8 +338,9 @@ class _SiteDetailView extends StatelessWidget {
               ),
             ),
 
-            // Billing PM
-            _buildInfoChip('Billing PM ${site.formattedBillingPm}'),
+            // Billing PM — CRRM/COO only; hide when null/0
+            if (site.showBillingPm)
+              _buildInfoChip('Billing PM ${site.formattedBillingPm}'),
 
             // Service
             if (site.service.isNotEmpty) _buildInfoChip(site.service),
@@ -702,7 +703,29 @@ class _SiteDetailView extends StatelessWidget {
   }
 
   Widget _buildActivityCard(BuildContext context, SiteActivityModel act) {
-    final isCompleted = act.status == 'COMPLETED';
+    final statusKey = act.statusDisplayKey;
+    final isCompleted = statusKey == 'COMPLETED';
+    final isDue = statusKey == 'OVERDUE';
+    final pillBg = isCompleted
+        ? const Color(0xFFDCFCE7)
+        : isDue
+            ? const Color(0xFFFEF2F2)
+            : const Color(0xFFFFFBEB);
+    final pillBorder = isCompleted
+        ? const Color(0xFF86EFAC)
+        : isDue
+            ? const Color(0xFFFECACA)
+            : const Color(0xFFFDE68A);
+    final pillDot = isCompleted
+        ? _kGreen
+        : isDue
+            ? const Color(0xFFEF4444)
+            : const Color(0xFFD97706);
+    final pillText = isCompleted
+        ? const Color(0xFF15803D)
+        : isDue
+            ? const Color(0xFFDC2626)
+            : const Color(0xFFD97706);
 
     return Material(
       color: Colors.transparent,
@@ -766,15 +789,9 @@ class _SiteDetailView extends StatelessWidget {
                       vertical: 3.5,
                     ),
                     decoration: BoxDecoration(
-                      color: isCompleted
-                          ? const Color(0xFFDCFCE7)
-                          : const Color(0xFFF1F5F9),
+                      color: pillBg,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isCompleted
-                            ? const Color(0xFF86EFAC)
-                            : const Color(0xFFCBD5E1),
-                      ),
+                      border: Border.all(color: pillBorder),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -784,9 +801,7 @@ class _SiteDetailView extends StatelessWidget {
                           height: 6,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: isCompleted
-                                ? _kGreen
-                                : const Color(0xFF64748B),
+                            color: pillDot,
                           ),
                         ),
                         const SizedBox(width: 5),
@@ -795,9 +810,7 @@ class _SiteDetailView extends StatelessWidget {
                           style: GoogleFonts.outfit(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: isCompleted
-                                ? const Color(0xFF15803D)
-                                : const Color(0xFF475569),
+                            color: pillText,
                           ),
                         ),
                       ],

@@ -119,7 +119,10 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
       queryParams['status'] = status;
     }
     if (search != null && search.trim().isNotEmpty) {
-      queryParams['search'] = search.trim();
+      final q = search.trim();
+      queryParams['search'] = q;
+      // Some environments accept `q` instead of / in addition to `search`.
+      queryParams['q'] = q;
     }
     if (tab != null && tab.isNotEmpty && tab != 'All') {
       queryParams['tab'] = tab;

@@ -9,6 +9,7 @@ import '../../../../core/models/industry_type_model.dart';
 import '../../../../core/models/meta_model.dart';
 import '../../../../core/services/industry_type_service.dart';
 import '../../../../core/services/meta_service.dart';
+import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/custom_dropdown_button2.dart';
 import '../../../../core/widgets/app_shimmer.dart';
@@ -486,10 +487,19 @@ class _AllSitesViewState extends State<_AllSitesView> {
               onChanged: (val) {
                 setState(() {}); // refresh clear icon
                 _searchDebounce?.cancel();
-                _searchDebounce = Timer(const Duration(milliseconds: 400), () {
+                _searchDebounce = Timer(const Duration(milliseconds: 300), () {
                   if (!mounted) return;
-                  context.read<SitesBloc>().add(SearchQueryChanged(val));
+                  context
+                      .read<SitesBloc>()
+                      .add(SearchQueryChanged(val.trim()));
                 });
+              },
+              textInputAction: TextInputAction.search,
+              onSubmitted: (val) {
+                _searchDebounce?.cancel();
+                context
+                    .read<SitesBloc>()
+                    .add(SearchQueryChanged(val.trim()));
               },
               style: GoogleFonts.outfit(fontSize: 13),
               decoration: InputDecoration(
@@ -769,7 +779,8 @@ class _AllSitesViewState extends State<_AllSitesView> {
             columns: [
               DataColumn(label: _tableHeader('Site')),
               DataColumn(label: _tableHeader('Geography')),
-              DataColumn(label: _tableHeader('Billing PM')),
+              if (HiveStorage.canViewBillingPm)
+                DataColumn(label: _tableHeader('Billing PM')),
               DataColumn(label: _tableHeader('Client type')),
               DataColumn(label: _tableHeader('Manpower')),
               DataColumn(label: _tableHeader('SPOC (Lead)')),
@@ -841,17 +852,18 @@ class _AllSitesViewState extends State<_AllSitesView> {
                     ),
                   ),
 
-                  // Billing PM
-                  DataCell(
-                    Text(
-                      site.formattedBillingPm,
-                      style: GoogleFonts.outfit(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF0F172A),
+                  // Billing PM — CRRM/COO only; blank when null/0
+                  if (HiveStorage.canViewBillingPm)
+                    DataCell(
+                      Text(
+                        site.showBillingPm ? site.formattedBillingPm : '',
+                        style: GoogleFonts.outfit(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF0F172A),
+                        ),
                       ),
                     ),
-                  ),
 
                   // Client type
                   DataCell(_buildClientTypeBadge(site.clientType)),
@@ -1098,7 +1110,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
 
                     const SizedBox(height: 14),
 
-                    // Middle Info Row: 3 columns (Geography, Billing PM, Manpower)
+                    // Middle Info Row: Geography [, Billing PM] , Manpower
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       decoration: BoxDecoration(
@@ -1147,38 +1159,40 @@ class _AllSitesViewState extends State<_AllSitesView> {
                             margin: const EdgeInsets.symmetric(horizontal: 8),
                           ),
 
-                          // Billing PM
-                          Expanded(
-                            flex: 4,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Billing PM',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: const Color(0xFF64748B),
+                          // Billing PM — CRRM/COO only; hide when null/0
+                          if (site.showBillingPm) ...[
+                            Expanded(
+                              flex: 4,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Billing PM',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: const Color(0xFF64748B),
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  site.formattedBillingPm,
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF0F172A),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    site.formattedBillingPm,
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFF0F172A),
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          Container(
-                            width: 1,
-                            height: 26,
-                            color: const Color(0xFFE2E8F0),
-                            margin: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
+                            Container(
+                              width: 1,
+                              height: 26,
+                              color: const Color(0xFFE2E8F0),
+                              margin: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                          ],
 
                           // Manpower
                           Expanded(
@@ -1243,7 +1257,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
                             ),
                           ),
                           child: Text(
-                            'Tier ${site.clientType}',
+                            'Client type ${site.clientType}',
                             style: GoogleFonts.outfit(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,

@@ -155,8 +155,8 @@ void main() {
     expect(find.byTooltip('Table view'), findsOneWidget);
 
     // Verify cards rendered
-    expect(find.text('Client Tier A+'), findsOneWidget);
-    expect(find.text('Client Tier A'), findsOneWidget);
+    expect(find.text('Client type A+'), findsOneWidget);
+    expect(find.text('Client type A'), findsOneWidget);
     expect(find.text('Above ₹10L'), findsOneWidget);
     expect(find.text('₹5L - ₹10L'), findsOneWidget);
 
@@ -188,7 +188,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     // Both cards should still be present in the 2-column masonry grid on tablet
-    expect(find.text('Client Tier A+'), findsOneWidget);
-    expect(find.text('Client Tier A'), findsOneWidget);
+    expect(find.text('Client type A+'), findsOneWidget);
+    expect(find.text('Client type A'), findsOneWidget);
   });
 }

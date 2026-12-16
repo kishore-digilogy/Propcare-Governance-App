@@ -159,7 +159,7 @@ class HiveStorage {
     'L_D_SR_EXECUTIVE': 'L&D-Sr.Executive',
     'HR': 'HR',
     'EHS': 'EHS',
-    'MACHINE_TECHNICIAN': 'Machine Technician',
+    'MACHINE_TECHNICIAN': 'SCM - Equipments',
     'SALES': 'Sales',
   };
 
@@ -276,7 +276,7 @@ class HiveStorage {
         upper.contains('CLUSTER EXECUTIVE');
   }
 
-  /// Whether [raw] represents the Machine Technician / Equipment PPM role.
+  /// Whether [raw] represents the Machine Technician / SCM Equipment role.
   static bool isMachineTechnicianRole(String? raw) {
     if (raw == null || raw.trim().isEmpty) return false;
     final upper = raw.trim().toUpperCase().replaceAll('-', '_');
@@ -287,7 +287,29 @@ class HiveStorage {
         upper.contains('MACHINE_TECHNICIAN') ||
         upper.contains('MACHINE TECHNICIAN') ||
         upper.contains('EQUIPMENT_PPM') ||
-        upper.contains('EQUIPMENT PPM');
+        upper.contains('EQUIPMENT PPM') ||
+        upper.contains('SCM EQUIPMENT');
+  }
+
+  /// UI label for Machine Technician role — always "SCM - Equipments".
+  static const String scmEquipmentDisplayLabel = 'SCM - Equipments';
+
+  /// UI label for Machine Technician / SCM Equipment role (never show "Machine Technician").
+  static String scmEquipmentRoleLabel(String? raw) {
+    if (isMachineTechnicianRole(raw)) return scmEquipmentDisplayLabel;
+    return raw?.trim() ?? '';
+  }
+
+  /// Rewrite any user-facing string that still says Machine Technician.
+  static String replaceMachineTechnicianLabel(String? raw) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty) return text;
+    if (isMachineTechnicianRole(text)) return scmEquipmentDisplayLabel;
+    return text
+        .replaceAll(RegExp(r'Machine\s+Technician', caseSensitive: false),
+            scmEquipmentDisplayLabel)
+        .replaceAll(RegExp(r'MACHINE_TECHNICIAN', caseSensitive: false),
+            scmEquipmentDisplayLabel);
   }
 
   /// Whether the logged-in user specifically has a Machine Technician / Equipment PPM role.
@@ -317,6 +339,25 @@ class HiveStorage {
   static bool get isSuperAdminOrCoo {
     return isSuperAdmin || isCoo;
   }
+
+  /// Billing PM is only visible to CRRM / Super Admin and COO.
+  static bool get canViewBillingPm => isSuperAdmin || isCoo;
+
+  /// True when [billingPm] has a real amount (not null / empty / 0).
+  static bool hasBillingPmAmount(String? billingPm) {
+    if (billingPm == null) return false;
+    final raw = billingPm.trim();
+    if (raw.isEmpty || raw == '—' || raw == '-' || raw == '0' || raw == '0.0' || raw == '0.00') {
+      return false;
+    }
+    final parsed = double.tryParse(raw.replaceAll(',', ''));
+    if (parsed != null) return parsed != 0;
+    return true;
+  }
+
+  /// Show Billing PM only for CRRM/COO and when amount is present.
+  static bool shouldShowBillingPm(String? billingPm) =>
+      canViewBillingPm && hasBillingPmAmount(billingPm);
 
   /// Whether the current logged-in user is a Super Admin / CRRM.
   /// CRRM has equal rights and full access as Super Admin.

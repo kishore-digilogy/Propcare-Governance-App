@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../../core/storage/hive_storage.dart';
 import '../../../sites/data/models/site_model.dart';
 
 class EmailAttachmentModel extends Equatable {
@@ -276,15 +277,116 @@ class ActivityItemDetailModel extends Equatable {
     this.momPoints = const [],
   });
 
+  /// Visit / checklist completed. Does not mean MOM email was sent.
   bool get isCompleted =>
-      status.toUpperCase() == 'COMPLETED' ||
-      completedAt != null ||
-      statusLabel.toLowerCase().contains('mom');
+      status.toUpperCase() == 'COMPLETED' || completedAt != null;
 
-  bool get isMomSent =>
-      mom['sentAt'] != null ||
-      status.toUpperCase() == 'CLOSED' ||
-      statusLabel.toLowerCase().contains('closed');
+  /// MOM email has been sent (or activity closed). Visit COMPLETED ≠ MOM sent.
+  bool get isMomSent {
+    final sentAt = mom['sentAt']?.toString().trim();
+    if (sentAt != null && sentAt.isNotEmpty) return true;
+    final s = status.toUpperCase();
+    if (s == 'CLOSED') return true;
+    final label = statusLabel.trim().toLowerCase();
+    return label == 'sent' ||
+        label == 'closed' ||
+        label == 'mom sent' ||
+        label.contains('mom sent');
+  }
+
+  bool get isPastDue {
+    if (isCompleted || isMomSent) return false;
+    final raw = dueDate;
+    if (raw == null || raw.trim().isEmpty) return false;
+    try {
+      final due = DateTime.parse(raw.trim());
+      final now = DateTime.now();
+      final dueDay = DateTime(due.year, due.month, due.day);
+      final today = DateTime(now.year, now.month, now.day);
+      return dueDay.isBefore(today);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Same label as list/card: Completed | Due | Pending | Sent (email-only).
+  String get displayStatusLabel {
+    if (isEmailOnlyActivity && isMomSent) return 'Sent';
+    if (isMomSent || status.toUpperCase() == 'CLOSED') return 'Completed';
+    if (isCompleted) {
+      // Visit done, MOM still open — match card "Completed" for visit status,
+      // or keep MOM Pending when requirements need MOM.
+      final needsMom = requirements['mom'] == true;
+      if (needsMom && !isMomSent) return 'MOM Pending';
+      return 'Completed';
+    }
+    if (isPastDue ||
+        status.toUpperCase() == 'OVERDUE' ||
+        status.toUpperCase() == 'DUE') {
+      // Match My Governance list card wording.
+      return 'Overdue';
+    }
+    final label = statusLabel.trim().toLowerCase();
+    if (label == 'due' || label == 'overdue') return 'Overdue';
+    if (label == 'pending' ||
+        label == 'open' ||
+        label == 'scheduled' ||
+        label == 'assigned' ||
+        label == 'upcoming' ||
+        label.isEmpty) {
+      return 'Pending';
+    }
+    if (label == 'mom pending') return 'MOM Pending';
+    if (label == 'completed' || label == 'sent') {
+      return statusLabel.trim();
+    }
+    // Never surface Assigned / Scheduled on detail header.
+    return 'Pending';
+  }
+
+  String get displayStatusKey {
+    final label = displayStatusLabel.toLowerCase();
+    if (label == 'completed' || label == 'sent') return 'COMPLETED';
+    if (label == 'due' || label == 'overdue') return 'OVERDUE';
+    if (label == 'mom pending') return 'MOM_PENDING';
+    return 'PENDING';
+  }
+
+  /// Normalize API/list status to card labels (OPEN/Assigned → Pending).
+  static String _resolveListStatusLabel({
+    required String status,
+    String? dueDate,
+    String? apiLabel,
+    String? completedAt,
+  }) {
+    final upper = status.trim().toUpperCase();
+    final done = upper == 'COMPLETED' ||
+        upper == 'CLOSED' ||
+        upper == 'DONE' ||
+        (completedAt != null && completedAt.trim().isNotEmpty);
+    if (done) return 'Completed';
+
+    bool pastDue = false;
+    if (dueDate != null && dueDate.trim().isNotEmpty) {
+      try {
+        final due = DateTime.parse(dueDate.trim());
+        final now = DateTime.now();
+        final dueDay = DateTime(due.year, due.month, due.day);
+        final today = DateTime(now.year, now.month, now.day);
+        pastDue = dueDay.isBefore(today);
+      } catch (_) {}
+    }
+    if (upper == 'OVERDUE' || upper == 'DUE' || pastDue) return 'Due';
+
+    final label = (apiLabel ?? '').trim().toLowerCase();
+    if (label == 'due' || label == 'overdue') return 'Due';
+    if (label == 'mom pending') return 'MOM Pending';
+    if (label == 'completed' || label == 'sent') {
+      return apiLabel!.trim();
+    }
+    // OPEN / SCHEDULED / ASSIGNED / empty → Pending
+    return 'Pending';
+  }
 
   /// MMR / MIS and R&R activities bypass checklist / site visit steps and only
   /// expose the Send Email with attachments flow.
@@ -381,18 +483,43 @@ class ActivityItemDetailModel extends Equatable {
       siteId: json['siteId']?.toString() ?? '',
       role: json['role']?.toString() ?? '',
       kind: json['kind']?.toString() ?? 'GOVERNANCE',
-      title: json['title']?.toString() ?? 'Governance Visit',
+      title: HiveStorage.replaceMachineTechnicianLabel(
+        json['title']?.toString() ?? 'Governance Visit',
+      ),
       assignedToId: json['assignedToId']?.toString(),
       assignedToName: json['assignedToName']?.toString(),
       scheduledDate: json['scheduledDate']?.toString(),
       dueDate: json['dueDate']?.toString(),
       status: json['status']?.toString().toUpperCase() ?? 'OPEN',
-      statusLabel: json['statusLabel']?.toString() ??
-          (json['status']?.toString().toUpperCase() == 'COMPLETED' ? 'Completed' : 'Scheduled'),
+      statusLabel: _resolveListStatusLabel(
+        status: json['status']?.toString().toUpperCase() ?? 'OPEN',
+        dueDate: json['dueDate']?.toString(),
+        apiLabel: json['statusLabel']?.toString(),
+        completedAt: json['completedAt']?.toString(),
+      ),
       clientType: json['clientType']?.toString() ?? 'A',
       code: json['code']?.toString() ?? 'ACT-00000',
-      functionLabel: json['functionLabel']?.toString() ?? 'CRRM',
-      roleLabel: json['roleLabel']?.toString() ?? 'CRRM / Super Admin',
+      functionLabel: HiveStorage.replaceMachineTechnicianLabel(
+        () {
+          final raw = json['functionLabel']?.toString() ?? 'CRRM';
+          return HiveStorage.isMachineTechnicianRole(raw) ||
+                  HiveStorage.isMachineTechnicianRole(json['role']?.toString())
+              ? HiveStorage.scmEquipmentDisplayLabel
+              : raw;
+        }(),
+      ),
+      roleLabel: () {
+        final role = json['role']?.toString() ?? '';
+        final apiLabel = json['roleLabel']?.toString().trim() ?? '';
+        if (HiveStorage.isMachineTechnicianRole(role) ||
+            HiveStorage.isMachineTechnicianRole(apiLabel)) {
+          return HiveStorage.scmEquipmentDisplayLabel;
+        }
+        if (apiLabel.isNotEmpty) {
+          return HiveStorage.replaceMachineTechnicianLabel(apiLabel);
+        }
+        return 'CRRM / Super Admin';
+      }(),
       frequencyLabel: json['frequencyLabel']?.toString() ?? 'Quarterly',
       priority: json['priority']?.toString() ?? 'Medium',
       visitDate: json['visitDate']?.toString(),

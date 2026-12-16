@@ -257,7 +257,7 @@ class ZoneUserModel extends Equatable {
     if (upper == 'EHS') return 'EHS';
     if (upper == 'SALES') return 'Sales';
     if (upper == 'CRRM' || upper.contains('ADMIN')) return 'CRRM';
-    if (upper == 'MACHINE_TECHNICIAN') return 'Machine';
+    if (upper == 'MACHINE_TECHNICIAN') return 'SCM - Equipments';
     return 'Operations';
   }
 
@@ -492,16 +492,20 @@ class TransitionChecklistItemModel extends Equatable {
   String get formattedTargetDate =>
       TransitionDateHelper.formatDate(targetDate ?? endDate);
 
-  /// Status badge label: 'Completed' | 'Pending' | 'In progress'
+  /// Status badge label: 'Completed' | 'Pending' | 'In progress' | '' (unset).
+  /// Empty API status is not treated as Pending — nothing selected by default.
   String get displayStatus {
-    final upper = status.toUpperCase();
+    final upper = status.trim().toUpperCase();
     if (done || upper == 'DONE' || upper == 'COMPLETED') {
       return 'Completed';
     }
     if (upper == 'IN_PROGRESS' || upper == 'IN PROGRESS') {
       return 'In progress';
     }
-    return 'Pending';
+    if (upper == 'PENDING') {
+      return 'Pending';
+    }
+    return '';
   }
 
   @override

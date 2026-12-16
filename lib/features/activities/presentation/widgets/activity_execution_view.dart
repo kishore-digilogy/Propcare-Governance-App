@@ -52,6 +52,8 @@ class ActivityExecutionView extends StatefulWidget {
   final String? updatingMomPointId;
   /// When true, visit / MOM actions are disabled (Training L&D Head view).
   final bool viewOnly;
+  /// Status text shown on the list/card — header must match this exactly.
+  final String? listStatusLabel;
   final VoidCallback onBack;
   final ActivitiesBloc bloc;
 
@@ -62,6 +64,7 @@ class ActivityExecutionView extends StatefulWidget {
     required this.isSendingMom,
     this.updatingMomPointId,
     this.viewOnly = false,
+    this.listStatusLabel,
     required this.onBack,
     required this.bloc,
   });
@@ -178,8 +181,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     }
 
     _clientMet = act.clientMet;
+    // Completed visits store a structured completionNote (Visit date / Client met /
+    // Note: …). Do not dump that blob into the optional Note field.
     _visitNoteController = TextEditingController(
-      text: act.completionNote ?? '',
+      text: act.isCompleted ? '' : (act.completionNote ?? ''),
     );
     _visitNoteController.addListener(() {
       setState(() {});
@@ -360,7 +365,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             _syncPointControllers();
           }
         });
+        // Hit tickets API again after Send MOM so Status / Reason appear.
         _loadTickets();
+        Future<void>.delayed(const Duration(milliseconds: 600), () {
+          if (mounted) _loadTickets();
+        });
       } else if (newAct.momPoints.isNotEmpty && _points.isEmpty) {
         for (final mp in newAct.momPoints) {
           _points.add({
@@ -376,11 +385,21 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   Future<void> _loadTickets() async {
-    final code = widget.activityDetail.activity.code.trim();
-    if (code.isEmpty) return;
+    final act = widget.activityDetail.activity;
+    final code = act.code.trim();
+    final uuid = act.id.trim();
+    final activityId = code.isNotEmpty ? code : uuid;
+    if (activityId.isEmpty) return;
     setState(() => _ticketsLoading = true);
     try {
-      final list = await _ticketsDs.getActivityTickets(activityId: code);
+      var list = await _ticketsDs.getActivityTickets(activityId: activityId);
+      // Fallback: some ticket rows are keyed by UUID instead of ACT-code.
+      if (list.isEmpty &&
+          code.isNotEmpty &&
+          uuid.isNotEmpty &&
+          code != uuid) {
+        list = await _ticketsDs.getActivityTickets(activityId: uuid);
+      }
       if (!mounted) return;
       setState(() {
         _tickets = list;
@@ -393,21 +412,54 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     }
   }
 
-  /// Seed Points Discussed from activity tickets when MOM points are empty.
+  /// Seed Points Discussed from GET /tickets/governance/activity.
   void _hydratePointsFromTicketsIfNeeded() {
-    if (_points.isNotEmpty || _tickets.isEmpty) return;
+    if (_tickets.isEmpty) return;
+    final existingIds = <String>{};
+    final existingTexts = <String>{};
+    for (final p in _points) {
+      final id = normalizeGovernanceTicketKey(p['id']);
+      if (id.isNotEmpty) existingIds.add(id);
+      final text = (p['point'] ?? '').trim().toLowerCase();
+      if (text.isNotEmpty) existingTexts.add(text);
+    }
+    var added = false;
     for (final t in _tickets) {
+      final tid = normalizeGovernanceTicketKey(t.id);
+      final desc = t.issueDescription.trim();
+      if (tid.isNotEmpty && existingIds.contains(tid)) continue;
+      if (desc.isNotEmpty && existingTexts.contains(desc.toLowerCase())) {
+        continue;
+      }
+      if (desc.isEmpty && tid.isEmpty) continue;
       _points.add({
         'id': t.id,
         'point': t.issueDescription,
         'department': momDepartmentLabel(t.department),
         'targetDate': t.targetDate,
       });
+      if (tid.isNotEmpty) existingIds.add(tid);
+      if (desc.isNotEmpty) existingTexts.add(desc.toLowerCase());
+      added = true;
     }
-    _syncPointControllers();
+    if (added) _syncPointControllers();
   }
 
   List<MomPointModel> _actionPointsForDisplay(ActivityItemDetailModel act) {
+    // Prefer tickets API so Status / Reason appear right after Send MOM.
+    if (_tickets.isNotEmpty) {
+      return _tickets
+          .map(
+            (t) => MomPointModel(
+              id: t.id,
+              point: t.issueDescription,
+              department: t.department,
+              targetDate: t.targetDate,
+              status: (t.status ?? '').toUpperCase(),
+            ),
+          )
+          .toList();
+    }
     if (act.momPoints.isNotEmpty) return act.momPoints;
     if (_points.isNotEmpty) {
       return _points
@@ -422,17 +474,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           .where((p) => p.point.isNotEmpty)
           .toList();
     }
-    return _tickets
-        .map(
-          (t) => MomPointModel(
-            id: t.id,
-            point: t.issueDescription,
-            department: t.department,
-            targetDate: t.targetDate,
-            status: (t.status ?? 'OPEN').toUpperCase(),
-          ),
-        )
-        .toList();
+    return const [];
   }
 
   GovernanceTicketModel? _ticketForEditablePoint(int index) {
@@ -561,7 +603,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         final isTablet = screenWidth >= 768;
         final isDesktop = screenWidth >= 992;
 
-        return Container(
+        return GestureDetector(
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          behavior: HitTestBehavior.opaque,
+          child: Container(
           color: _kBg,
           child: Stack(
             children: [
@@ -690,6 +735,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               ),
             ],
           ),
+        ),
         );
       },
     );
@@ -723,10 +769,17 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     return false;
   }
 
+  /// Locks walk-around / visit submit. Visit COMPLETED still allows MOM edits.
   bool get _isReadOnly {
     final act = widget.activityDetail.activity;
-    // Assignee (or L&D Head) can edit / submit; others stay view-only.
     return widget.viewOnly || act.isCompleted || !_isAssignedToMe;
+  }
+
+  /// Assignee can edit MOM until it is sent (even after visit COMPLETED).
+  bool get _canEditMom {
+    final act = widget.activityDetail.activity;
+    if (widget.viewOnly || !_isAssignedToMe) return false;
+    return !act.isMomSent;
   }
 
   bool get _showAssigneeLockBanner {
@@ -737,7 +790,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   bool _hasBottomBar(ActivityItemDetailModel act) {
-    if (_isReadOnly) return false;
+    if (widget.viewOnly || !_isAssignedToMe) return false;
     if (act.isEmailOnlyActivity) return !act.isMomSent;
     return (_currentStep == 0 && !act.isCompleted) ||
         (_currentStep == 1 && !act.isMomSent);
@@ -772,6 +825,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       ),
       child: SafeArea(
         top: false,
+        minimum: const EdgeInsets.only(bottom: 8),
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: isTablet ? 24 : 14,
@@ -782,39 +836,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               constraints: const BoxConstraints(maxWidth: 1180),
               child: Row(
                 children: [
-                  if (!isEmailOnly) ...[
-                    Expanded(
-                      flex: 4,
-                      child: OutlinedButton(
-                        onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Draft saved locally'),
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-                        },
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Color(0xFFCBD5E1)),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        child: Text(
-                          'Save Draft',
-                          style: GoogleFonts.outfit(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: _kTextPrimary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
                   Expanded(
-                    flex: isEmailOnly ? 1 : 6,
                     child: ElevatedButton(
                       onPressed: primaryAction,
                       style: ElevatedButton.styleFrom(
@@ -908,7 +930,35 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     bool isTablet,
     bool isDesktop,
   ) {
-    final isAllCompleted = act.isMomSent || act.status == 'CLOSED';
+    // Prefer the exact label from the list/card the user tapped.
+    final statusLabel = () {
+      final fromList = widget.listStatusLabel?.trim() ?? '';
+      if (fromList.isNotEmpty) return fromList;
+      return act.displayStatusLabel;
+    }();
+    final statusKeyLower = statusLabel.toLowerCase();
+    final statusKey = statusKeyLower.contains('complete') ||
+            statusKeyLower == 'sent' ||
+            statusKeyLower == 'closed'
+        ? 'COMPLETED'
+        : (statusKeyLower.contains('overdue') ||
+                statusKeyLower == 'due'
+            ? 'OVERDUE'
+            : (statusKeyLower.contains('mom')
+                ? 'MOM_PENDING'
+                : 'PENDING'));
+    final statusBg = switch (statusKey) {
+      'COMPLETED' => const Color(0xFFDCFCE7),
+      'OVERDUE' => const Color(0xFFFEF2F2),
+      'MOM_PENDING' => _kLightBlueBg,
+      _ => const Color(0xFFFEF3C7),
+    };
+    final statusFg = switch (statusKey) {
+      'COMPLETED' => const Color(0xFF16A34A),
+      'OVERDUE' => const Color(0xFFDC2626),
+      'MOM_PENDING' => _kPrimary,
+      _ => const Color(0xFFD97706),
+    };
 
     return Container(
       width: double.infinity,
@@ -987,36 +1037,22 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Status Pill
+                    // Same status as list/card (Pending / Due / Completed / …)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: isAllCompleted
-                            ? const Color(0xFFDCFCE7)
-                            : (act.isCompleted
-                                  ? _kLightBlueBg
-                                  : const Color(0xFFFEF3C7)),
+                        color: statusBg,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
-                        act.isEmailOnlyActivity
-                            ? (act.isMomSent ? 'Sent' : act.statusLabel)
-                            : (isAllCompleted
-                                  ? 'Completed'
-                                  : (act.isCompleted
-                                        ? 'MOM Pending'
-                                        : 'Assigned')),
+                        statusLabel,
                         style: GoogleFonts.outfit(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: isAllCompleted
-                              ? const Color(0xFF16A34A)
-                              : (act.isCompleted
-                                    ? _kPrimary
-                                    : const Color(0xFFD97706)),
+                          color: statusFg,
                         ),
                       ),
                     ),
@@ -1822,46 +1858,46 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         .length;
 
     return Container(
-      padding: EdgeInsets.all(isTablet ? 22 : 16),
+      padding: EdgeInsets.all(isTablet ? 14 : 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: _kBorderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
+                  spacing: 6,
+                  runSpacing: 4,
                   children: [
                     Text(
                       '1. Machine Checklist',
                       style: GoogleFonts.outfit(
-                        fontSize: isTablet ? 16 : 15,
+                        fontSize: isTablet ? 13.5 : 12.5,
                         fontWeight: FontWeight.w700,
                         color: _kTextPrimary,
                       ),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
+                        horizontal: 6,
+                        vertical: 1,
                       ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFFFF7ED),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: const Color(0xFFFDBA74)),
                       ),
                       child: Text(
                         '$answered/$totalItems',
                         style: GoogleFonts.outfit(
-                          fontSize: 11.5,
+                          fontSize: 10,
                           fontWeight: FontWeight.w700,
                           color: const Color(0xFFC2410C),
                         ),
@@ -1870,43 +1906,43 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   'Select Machine · Qty Units Inside · Yes / No · Remarks On No',
                   textAlign: TextAlign.end,
                   style: GoogleFonts.outfit(
-                    fontSize: 11.5,
+                    fontSize: 10,
                     color: _kTextSecondary,
-                    height: 1.3,
+                    height: 1.25,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
           if (machines.isEmpty)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               child: Text(
                 'No machinery assigned on this site. Add machines under Services & Manpower, then reopen the visit.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.outfit(
-                  fontSize: 13,
+                  fontSize: 11.5,
                   color: _kTextSecondary,
-                  height: 1.4,
+                  height: 1.35,
                 ),
               ),
             )
           else ...[
             _buildMachineTypeTabs(machines),
-            const SizedBox(height: 14),
+            const SizedBox(height: 8),
             _buildSelectedMachineUnits(
               machine: machines[
                   _selectedMachineTab.clamp(0, machines.length - 1)],
@@ -1928,7 +1964,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           final selected = i == _selectedMachineTab;
           final qty = MachineryPpmCatalog.unitCount(m);
           return Padding(
-            padding: EdgeInsets.only(right: i == machines.length - 1 ? 0 : 8),
+            padding: EdgeInsets.only(right: i == machines.length - 1 ? 0 : 6),
             child: InkWell(
               onTap: () {
                 setState(() {
@@ -1939,15 +1975,15 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   }
                 });
               },
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   color: selected
                       ? const Color(0xFFEA580C)
                       : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(8),
                   border: Border.all(
                     color: selected
                         ? const Color(0xFFEA580C)
@@ -1960,15 +1996,15 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                     Text(
                       m.name.isNotEmpty ? m.name : m.code,
                       style: GoogleFonts.outfit(
-                        fontSize: 12.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                         color: selected ? Colors.white : _kTextPrimary,
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Container(
-                      width: 22,
-                      height: 22,
+                      width: 18,
+                      height: 18,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: selected
@@ -1979,7 +2015,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                       child: Text(
                         '$qty',
                         style: GoogleFonts.outfit(
-                          fontSize: 11,
+                          fontSize: 9.5,
                           fontWeight: FontWeight.w800,
                           color: selected
                               ? const Color(0xFFEA580C)
@@ -2243,7 +2279,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             activeColor: const Color(0xFF16A34A),
             onTap: isCompleted
                 ? null
-                : () => setState(() => _checklistStatus[key] = 'OK'),
+                : () {
+                    _unfocusObservation();
+                    setState(() => _checklistStatus[key] = 'OK');
+                  },
           ),
           _buildCompactSegmentChip(
             label: 'No',
@@ -2251,7 +2290,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             activeColor: const Color(0xFFDC2626),
             onTap: isCompleted
                 ? null
-                : () => setState(() => _checklistStatus[key] = 'ISSUE'),
+                : () {
+                    _unfocusObservation();
+                    setState(() => _checklistStatus[key] = 'ISSUE');
+                  },
           ),
         ],
       ),
@@ -2260,6 +2302,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     final remarksField = TextField(
       controller: remarksCtrl,
       readOnly: isCompleted,
+      textInputAction: TextInputAction.done,
+      onEditingComplete: _unfocusObservation,
+      onTapOutside: (_) => _unfocusObservation(),
       style: GoogleFonts.outfit(fontSize: 12),
       decoration: InputDecoration(
         isDense: true,
@@ -2561,9 +2606,12 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             activeColor: const Color(0xFF16A34A),
                             onTap: isCompleted
                                 ? null
-                                : () => setState(
-                                    () => _checklistStatus[item.key] = 'OK',
-                                  ),
+                                : () {
+                                    _unfocusObservation();
+                                    setState(
+                                      () => _checklistStatus[item.key] = 'OK',
+                                    );
+                                  },
                           ),
                           _buildCompactSegmentChip(
                             label: 'No',
@@ -2571,9 +2619,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             activeColor: const Color(0xFFDC2626),
                             onTap: isCompleted
                                 ? null
-                                : () => setState(
-                                    () => _checklistStatus[item.key] = 'ISSUE',
-                                  ),
+                                : () {
+                                    _unfocusObservation();
+                                    setState(
+                                      () =>
+                                          _checklistStatus[item.key] = 'ISSUE',
+                                    );
+                                  },
                           ),
                           _buildCompactSegmentChip(
                             label: 'NA',
@@ -2581,9 +2633,12 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             activeColor: const Color(0xFF64748B),
                             onTap: isCompleted
                                 ? null
-                                : () => setState(
-                                    () => _checklistStatus[item.key] = 'NA',
-                                  ),
+                                : () {
+                                    _unfocusObservation();
+                                    setState(
+                                      () => _checklistStatus[item.key] = 'NA',
+                                    );
+                                  },
                           ),
                         ],
                       ),
@@ -2595,6 +2650,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                       child: TextField(
                         controller: remarksCtrl,
                         readOnly: isCompleted,
+                        textInputAction: TextInputAction.done,
+                        onEditingComplete: _unfocusObservation,
+                        onTapOutside: (_) => _unfocusObservation(),
                         style: GoogleFonts.outfit(fontSize: 12),
                         decoration: InputDecoration(
                           isDense: true,
@@ -2816,9 +2874,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                               activeColor: const Color(0xFF16A34A),
                               onTap: isCompleted
                                   ? null
-                                  : () => setState(
-                                      () => _checklistStatus[item.key] = 'OK',
-                                    ),
+                                  : () {
+                                      _unfocusObservation();
+                                      setState(
+                                        () =>
+                                            _checklistStatus[item.key] = 'OK',
+                                      );
+                                    },
                             ),
                             const SizedBox(width: 4),
                             _buildStatusSegmentChip(
@@ -2827,10 +2889,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                               activeColor: const Color(0xFFDC2626),
                               onTap: isCompleted
                                   ? null
-                                  : () => setState(
-                                      () =>
-                                          _checklistStatus[item.key] = 'ISSUE',
-                                    ),
+                                  : () {
+                                      _unfocusObservation();
+                                      setState(
+                                        () => _checklistStatus[item.key] =
+                                            'ISSUE',
+                                      );
+                                    },
                             ),
                             const SizedBox(width: 4),
                             _buildStatusSegmentChip(
@@ -2839,9 +2904,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                               activeColor: const Color(0xFF64748B),
                               onTap: isCompleted
                                   ? null
-                                  : () => setState(
-                                      () => _checklistStatus[item.key] = 'NA',
-                                    ),
+                                  : () {
+                                      _unfocusObservation();
+                                      setState(
+                                        () =>
+                                            _checklistStatus[item.key] = 'NA',
+                                      );
+                                    },
                             ),
                           ],
                         ),
@@ -2870,6 +2939,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         TextField(
                           controller: remarksCtrl,
                           readOnly: isCompleted,
+                          textInputAction: TextInputAction.done,
+                          onEditingComplete: _unfocusObservation,
+                          onTapOutside: (_) => _unfocusObservation(),
                           style: GoogleFonts.outfit(
                             fontSize: 12.5,
                             color: _kTextPrimary,
@@ -3361,7 +3433,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   Widget _buildAttachmentsSection(ActivityItemDetailModel act) {
-    final canEdit = !_isReadOnly && !act.isMomSent;
+    final canEdit = _canEditMom;
     final canAddMore =
         canEdit &&
         !_uploadingAttachments &&
@@ -3563,7 +3635,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         helperText:
             'Defaults To Site Contact Person. Use Add For Additional To Recipients.',
         emails: _toList,
-        isReadonly: act.isMomSent,
+        isReadonly: !_canEditMom,
         extraSuggestions: site.contactEmails.isNotEmpty
             ? site.contactEmails.map((e) => e.value)
             : [
@@ -3593,7 +3665,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         helperText:
             'Defaults To Site Allocation + HR / EHS / Machine. Use Add For Extra Cc Emails.',
         emails: _ccList,
-        isReadonly: act.isMomSent,
+        isReadonly: !_canEditMom,
         extraSuggestions: site.contactEmails.map((e) => e.value),
         chipBackgroundColor: const Color(0xFFF1F5F9),
         chipBorderColor: const Color(0xFFE2E8F0),
@@ -3632,7 +3704,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       const SizedBox(height: 6),
       TextField(
         controller: _subjectController,
-        readOnly: act.isMomSent,
+        readOnly: !_canEditMom,
         style: GoogleFonts.outfit(
           fontSize: 13.5,
           fontWeight: FontWeight.w500,
@@ -3673,7 +3745,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       const SizedBox(height: 6),
       TextField(
         controller: _bodyController,
-        readOnly: act.isMomSent,
+        readOnly: !_canEditMom,
         maxLines: act.isEmailOnlyActivity ? 4 : 3,
         style: GoogleFonts.outfit(fontSize: 13, color: _kTextPrimary),
         decoration: InputDecoration(
@@ -3756,7 +3828,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         const SizedBox(height: 6),
         TextField(
           controller: _meetingAttendeesController,
-          readOnly: act.isMomSent,
+          readOnly: !_canEditMom,
           style: GoogleFonts.outfit(fontSize: 13, color: _kTextPrimary),
           decoration: InputDecoration(
             hintText: 'Names Of PropCare Attendees',
@@ -3798,7 +3870,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         const SizedBox(height: 6),
         TextField(
           controller: _clientAttendeesController,
-          readOnly: act.isMomSent,
+          readOnly: !_canEditMom,
           style: GoogleFonts.outfit(fontSize: 13, color: _kTextPrimary),
           decoration: InputDecoration(
             hintText: 'Client Attendees...',
@@ -3831,8 +3903,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         // Points Discussed Header, Cards/Table & Add Point button (same UI as MOM)
         _buildPointsDiscussedHeader(isSent: act.isMomSent),
         const SizedBox(height: 10),
-        _buildPointsTable(isReadonly: act.isMomSent, isTablet: isTablet),
-        if (!act.isMomSent) ...[
+        _buildPointsTable(isReadonly: !_canEditMom, isTablet: isTablet),
+        if (_canEditMom) ...[
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
@@ -3887,7 +3959,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         const SizedBox(height: 6),
         TextField(
           controller: _closingController,
-          readOnly: act.isMomSent,
+          readOnly: !_canEditMom,
           maxLines: 3,
           style: GoogleFonts.outfit(fontSize: 13, color: _kTextPrimary),
           decoration: InputDecoration(
@@ -3950,159 +4022,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     bool isTablet,
   ) {
     final points = _actionPointsForDisplay(act);
-    final completed = points.where((p) => p.isDone).length;
-    final pending = points.length - completed;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 3 Metric Cards Row (All, Pending, Completed)
-        Row(
-          children: [
-            // All
-            Expanded(
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isTablet ? 14 : 10,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _kBorderColor),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'All',
-                      style: GoogleFonts.outfit(
-                        fontSize: isTablet ? 12 : 11,
-                        fontWeight: FontWeight.w500,
-                        color: _kTextSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${points.length}',
-                      style: GoogleFonts.outfit(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: _kTextPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(width: isTablet ? 10 : 8),
-
-            // Pending (Amber)
-            Expanded(
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isTablet ? 14 : 10,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFFDE68A)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            'Pending',
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.outfit(
-                              fontSize: isTablet ? 12 : 11,
-                              fontWeight: FontWeight.w500,
-                              color: const Color(0xFFD97706),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 3),
-                        const Icon(
-                          Icons.access_time_rounded,
-                          size: 13,
-                          color: Color(0xFFD97706),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '$pending',
-                      style: GoogleFonts.outfit(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFFD97706),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(width: isTablet ? 10 : 8),
-
-            // Completed (Green)
-            Expanded(
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isTablet ? 14 : 10,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDF4),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFBBF7D0)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            'Completed',
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.outfit(
-                              fontSize: isTablet ? 12 : 11,
-                              fontWeight: FontWeight.w500,
-                              color: const Color(0xFF16A34A),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 3),
-                        const Icon(
-                          Icons.check_circle_outline_rounded,
-                          size: 13,
-                          color: Color(0xFF16A34A),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '$completed',
-                      style: GoogleFonts.outfit(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF16A34A),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-
         // Action Points Table
         if (points.isEmpty)
           Container(
@@ -4324,8 +4247,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         final p = points[idx];
         final ticket = _ticketForMomPoint(p);
         final deptLabel = momDepartmentLabel(p.department);
-        final isDone = p.isDone;
-        final isUpdating = _isMomPointUpdating(p.id);
 
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -4366,7 +4287,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  if (deptLabel.isNotEmpty) ...[
+                  if (deptLabel.isNotEmpty)
                     Flexible(
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -4388,10 +4309,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                  ],
-                  const Spacer(),
-                  MomTicketWorkflowStatusChip(ticket: ticket),
                 ],
               ),
               const SizedBox(height: 10),
@@ -4419,113 +4336,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
               const SizedBox(height: 10),
               MomTicketDetailCell(ticket: ticket),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Text(
-                    'Point:',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: _kTextSecondary,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (isUpdating) ...[
-                    const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: _kPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Updating...',
-                      style: GoogleFonts.outfit(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: _kPrimary,
-                      ),
-                    ),
-                  ] else ...[
-                    InkWell(
-                      onTap: isDone
-                          ? () => _updateMomPointStatus(
-                                activityId: act.id,
-                                pointId: p.id,
-                                status: 'OPEN',
-                              )
-                          : null,
-                      borderRadius: BorderRadius.circular(6),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: !isDone
-                              ? const Color(0xFFD97706)
-                              : const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: !isDone
-                                ? const Color(0xFFD97706)
-                                : const Color(0xFFCBD5E1),
-                          ),
-                        ),
-                        child: Text(
-                          'Pending',
-                          style: GoogleFonts.outfit(
-                            fontSize: 11.5,
-                            fontWeight:
-                                !isDone ? FontWeight.w700 : FontWeight.w500,
-                            color: !isDone ? Colors.white : _kTextSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    InkWell(
-                      onTap: !isDone
-                          ? () => _updateMomPointStatus(
-                                activityId: act.id,
-                                pointId: p.id,
-                                status: 'DONE',
-                              )
-                          : null,
-                      borderRadius: BorderRadius.circular(6),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isDone
-                              ? const Color(0xFF16A34A)
-                              : const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: isDone
-                                ? const Color(0xFF16A34A)
-                                : const Color(0xFFCBD5E1),
-                          ),
-                        ),
-                        child: Text(
-                          'Completed',
-                          style: GoogleFonts.outfit(
-                            fontSize: 11.5,
-                            fontWeight:
-                                isDone ? FontWeight.w700 : FontWeight.w500,
-                            color: isDone ? Colors.white : _kTextSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
             ],
           ),
         );
@@ -4585,6 +4395,36 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             ],
           ),
         ),
+        if (isSent) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFDCFCE7),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFF86EFAC)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  size: 14,
+                  color: Color(0xFF16A34A),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Completed',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF16A34A),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
         if (_points.isNotEmpty)
           Container(
             width: 28,
@@ -5538,7 +5378,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               _buildMasterRow('Role', act.roleLabel),
               _buildMasterRow('Due', act.dueDate ?? '—'),
               _buildMasterRow('Frequency', act.frequencyLabel),
-              _buildMasterRow('Status', act.statusLabel, isStatus: true),
+              _buildMasterRow('Status', act.displayStatusLabel, isStatus: true),
               _buildMasterRow('Email', act.isMomSent ? 'Sent' : 'Pending'),
             ] else ...[
               _buildMasterRow('Activity ID', act.code),
@@ -5562,7 +5402,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         : (isTablet ? 'Walk Around Checklist' : 'Checklist'))
                     : (isTablet ? 'MOM & Email' : 'MOM'),
               ),
-              _buildMasterRow('Status', act.statusLabel, isStatus: true),
+              _buildMasterRow('Status', act.displayStatusLabel, isStatus: true),
             ],
           ],
         ),
@@ -6273,9 +6113,16 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   void _sendMom() {
-    if (_isReadOnly) {
-      final name =
-          widget.activityDetail.activity.assignedToName?.trim() ?? 'the assigned SPOC';
+    if (!_canEditMom) {
+      final act = widget.activityDetail.activity;
+      if (act.isMomSent) {
+        AppSnackBar.info(
+          context,
+          message: 'MOM already sent for this activity.',
+        );
+        return;
+      }
+      final name = act.assignedToName?.trim() ?? 'the assigned SPOC';
       AppSnackBar.warning(
         context,
         message: 'Only $name can submit this activity.',

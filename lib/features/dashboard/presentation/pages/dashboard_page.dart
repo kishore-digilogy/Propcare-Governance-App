@@ -6357,15 +6357,19 @@ class _GovernanceCompactParamCard extends StatelessWidget {
     const ink = Color(0xFF0F172A);
     const muted = Color(0xFF94A3B8);
     final icon = _governanceParamIcon(param.key);
+    final isMmr = _WebGovernanceParamsGrid._isMmrParam(param);
+    final isRr = _WebGovernanceParamsGrid._isRrParam(param);
+    // MMR / R&R: Pending = summaryPending + summaryOverdue (API pending + due).
+    final useCombinedPending = isMmr || isRr;
 
     final planned = param.target;
     final completed = param.completed;
-    final pending = param.due;
+    final pending =
+        useCombinedPending ? (param.pending + param.due) : param.due;
 
     void open({String? status}) {
       // MMR / R&R → dedicated pages with status + dates (not Overall Governance).
-      if (_WebGovernanceParamsGrid._isMmrParam(param) ||
-          _WebGovernanceParamsGrid._isRrParam(param)) {
+      if (useCombinedPending) {
         _openDedicatedPage(context, status: status);
         return;
       }
@@ -6491,7 +6495,9 @@ class _GovernanceCompactParamCard extends StatelessWidget {
                   label: 'Pending',
                   value: pending,
                   color: ink,
-                  onTap: () => open(status: 'due'),
+                  // MMR / R&R: open with both pending + due filters selected.
+                  onTap: () =>
+                      open(status: useCombinedPending ? 'pending,due' : 'due'),
                 ),
               ],
             ),

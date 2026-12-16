@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../../core/storage/hive_storage.dart';
+
 class SiteActivityCountsModel extends Equatable {
   final int today;
   final int upcoming;
@@ -12,6 +14,8 @@ class SiteActivityCountsModel extends Equatable {
   final int summaryOverdue;
   final int summaryPending;
   final int summaryTotal;
+  /// True when API included summary* keys (0 is a valid count — do not fall back).
+  final bool hasSummaryCounts;
 
   const SiteActivityCountsModel({
     required this.today,
@@ -25,6 +29,7 @@ class SiteActivityCountsModel extends Equatable {
     required this.summaryOverdue,
     this.summaryPending = 0,
     this.summaryTotal = 0,
+    this.hasSummaryCounts = false,
   });
 
   factory SiteActivityCountsModel.fromJson(Map<String, dynamic>? json) {
@@ -41,12 +46,16 @@ class SiteActivityCountsModel extends Equatable {
         summaryOverdue: 0,
         summaryPending: 0,
         summaryTotal: 0,
+        hasSummaryCounts: false,
       );
     }
 
     final scheduled = (json['scheduled'] as num?)?.toInt() ?? 0;
     final assigned = (json['assigned'] as num?)?.toInt() ?? 0;
     final all = (json['all'] as num?)?.toInt() ?? 0;
+    final hasSummary = json.containsKey('summaryOverdue') ||
+        json.containsKey('summaryPending') ||
+        json.containsKey('summaryTotal');
 
     return SiteActivityCountsModel(
       today: (json['today'] as num?)?.toInt() ?? 0,
@@ -58,8 +67,10 @@ class SiteActivityCountsModel extends Equatable {
       assigned: assigned,
       completed: (json['completed'] as num?)?.toInt() ?? 0,
       summaryOverdue: (json['summaryOverdue'] as num?)?.toInt() ?? 0,
-      summaryPending: (json['summaryPending'] as num?)?.toInt() ?? (scheduled + assigned),
+      summaryPending:
+          (json['summaryPending'] as num?)?.toInt() ?? (scheduled + assigned),
       summaryTotal: (json['summaryTotal'] as num?)?.toInt() ?? all,
+      hasSummaryCounts: hasSummary,
     );
   }
 
@@ -76,6 +87,7 @@ class SiteActivityCountsModel extends Equatable {
         summaryOverdue,
         summaryPending,
         summaryTotal,
+        hasSummaryCounts,
       ];
 }
 
@@ -210,7 +222,9 @@ class SiteActivityItemModel extends Equatable {
       siteId: json['siteId']?.toString() ?? '',
       role: json['role']?.toString() ?? '',
       kind: json['kind']?.toString() ?? 'GOVERNANCE',
-      title: json['title']?.toString() ?? 'Visit',
+      title: HiveStorage.replaceMachineTechnicianLabel(
+        json['title']?.toString() ?? 'Visit',
+      ),
       assignedToId: json['assignedToId']?.toString(),
       assignedToName: json['assignedToName']?.toString(),
       scheduledDate: json['scheduledDate']?.toString(),
@@ -222,19 +236,122 @@ class SiteActivityItemModel extends Equatable {
       siteCity: json['siteCity']?.toString() ?? 'NA',
       zoneName: json['zoneName']?.toString() ?? '',
       clusterName: json['clusterName']?.toString() ?? '',
-      functionLabel: json['functionLabel']?.toString() ?? '',
-      roleLabel: (json['roleLabel'] != null && json['roleLabel'].toString().isNotEmpty)
-          ? json['roleLabel'].toString()
-          : (json['role']?.toString().toUpperCase() == 'CRRM'
-              ? 'CRRM / Super Admin'
-              : (json['role']?.toString() ?? '')),
+      functionLabel: HiveStorage.replaceMachineTechnicianLabel(
+        () {
+          final raw = json['functionLabel']?.toString() ?? '';
+          final role = json['role']?.toString() ?? '';
+          if (HiveStorage.isMachineTechnicianRole(raw) ||
+              HiveStorage.isMachineTechnicianRole(role)) {
+            return HiveStorage.scmEquipmentDisplayLabel;
+          }
+          return raw;
+        }(),
+      ),
+      roleLabel: () {
+        final role = json['role']?.toString() ?? '';
+        final apiLabel = json['roleLabel']?.toString().trim() ?? '';
+        if (HiveStorage.isMachineTechnicianRole(role) ||
+            HiveStorage.isMachineTechnicianRole(apiLabel)) {
+          return HiveStorage.scmEquipmentDisplayLabel;
+        }
+        if (apiLabel.isNotEmpty) {
+          return HiveStorage.replaceMachineTechnicianLabel(apiLabel);
+        }
+        if (role.toUpperCase() == 'CRRM') return 'CRRM / Super Admin';
+        return HiveStorage.replaceMachineTechnicianLabel(role);
+      }(),
       frequencyLabel: json['frequencyLabel']?.toString() ?? 'Quarterly',
       priority: json['priority']?.toString() ?? 'Medium',
-      statusLabel: isDone ? 'Completed' : (json['statusLabel']?.toString() ?? 'Scheduled'),
+      statusLabel: _resolveStatusLabel(
+        status: statusStr,
+        isDone: isDone,
+        dueDate: json['dueDate']?.toString(),
+        apiLabel: json['statusLabel']?.toString(),
+      ),
       completedAt: completedAtStr,
       completedById: completedByIdStr,
       visitDate: visitDateStr,
     );
+  }
+
+  /// OPEN / SCHEDULED → Pending; past dueDate → Due; never "Scheduled".
+  static String _resolveStatusLabel({
+    required String status,
+    required bool isDone,
+    String? dueDate,
+    String? apiLabel,
+  }) {
+    if (isDone) return 'Completed';
+    final upper = status.trim().toUpperCase();
+    if (upper == 'OVERDUE' || upper == 'DUE') return 'Due';
+    if (_isPastDueDate(dueDate)) return 'Due';
+    final label = (apiLabel ?? '').trim().toLowerCase();
+    if (label == 'scheduled' ||
+        label == 'open' ||
+        label == 'assigned' ||
+        label.isEmpty ||
+        upper == 'OPEN' ||
+        upper == 'SCHEDULED' ||
+        upper == 'ASSIGNED' ||
+        upper == 'PENDING') {
+      return 'Pending';
+    }
+    if (label == 'due' || label == 'overdue') return 'Due';
+    if (label == 'completed' || label == 'sent') {
+      return apiLabel!.trim();
+    }
+    // Prefer Pending over opaque API labels like Assigned/Scheduled.
+    return 'Pending';
+  }
+
+  static bool _isPastDueDate(String? dueDate) {
+    if (dueDate == null || dueDate.trim().isEmpty) return false;
+    try {
+      final due = DateTime.parse(dueDate.trim());
+      final now = DateTime.now();
+      final dueDay = DateTime(due.year, due.month, due.day);
+      final today = DateTime(now.year, now.month, now.day);
+      return dueDay.isBefore(today);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool get isCompletedStatus {
+    final s = status.toUpperCase();
+    return s == 'COMPLETED' ||
+        s == 'CLOSED' ||
+        s == 'DONE' ||
+        completedAt != null ||
+        completedById != null;
+  }
+
+  bool get isPastDue =>
+      !isCompletedStatus && _isPastDueDate(dueDate);
+
+  /// UI label: Completed | Due | Pending (never Scheduled / Assigned).
+  String get displayStatusLabel {
+    if (isCompletedStatus) return 'Completed';
+    if (isPastDue ||
+        status.toUpperCase() == 'OVERDUE' ||
+        status.toUpperCase() == 'DUE') {
+      return 'Due';
+    }
+    final label = statusLabel.trim().toLowerCase();
+    if (label == 'due' || label == 'overdue') return 'Due';
+    // OPEN / SCHEDULED / ASSIGNED / etc. → Pending
+    return 'Pending';
+  }
+
+  /// Key used for pill colors: COMPLETED | OVERDUE | PENDING.
+  String get displayStatusKey {
+    if (isCompletedStatus) return 'COMPLETED';
+    if (isPastDue ||
+        status.toUpperCase() == 'OVERDUE' ||
+        status.toUpperCase() == 'DUE') {
+      return 'OVERDUE';
+    }
+    return 'PENDING';
   }
 
   /// Formatted date e.g. "2027-02-02" -> "2 Feb 2027"
@@ -260,11 +377,17 @@ class BelowRoleItemModel extends Equatable {
 
   const BelowRoleItemModel({required this.role, required this.label});
 
-  factory BelowRoleItemModel.fromJson(Map<String, dynamic> json) =>
-      BelowRoleItemModel(
-        role: json['role']?.toString() ?? '',
-        label: json['label']?.toString() ?? '',
-      );
+  factory BelowRoleItemModel.fromJson(Map<String, dynamic> json) {
+    final role = json['role']?.toString() ?? '';
+    final label = json['label']?.toString() ?? '';
+    return BelowRoleItemModel(
+      role: role,
+      label: HiveStorage.isMachineTechnicianRole(role) ||
+              HiveStorage.isMachineTechnicianRole(label)
+          ? HiveStorage.scmEquipmentDisplayLabel
+          : HiveStorage.replaceMachineTechnicianLabel(label),
+    );
+  }
 
   @override
   List<Object?> get props => [role, label];

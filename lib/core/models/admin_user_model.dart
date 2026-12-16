@@ -156,7 +156,7 @@ class AdminUserModel extends Equatable {
     if (upper == 'EHS') return 'EHS';
     if (upper == 'SALES') return 'Sales';
     if (upper == 'CRRM' || upper.contains('ADMIN')) return 'CRRM';
-    if (upper == 'MACHINE_TECHNICIAN') return 'Machine';
+    if (upper == 'MACHINE_TECHNICIAN') return 'SCM - Equipments';
     return 'Operations';
   }
 

@@ -93,7 +93,7 @@ class GovernanceMatrixItemModel {
       case 'hr_compliance':
         return 'HR & Compliance';
       case 'machine_technician':
-        return 'Machine Technician';
+        return 'SCM - Equipments';
       case 'crrm':
         return 'CRRM';
       default:
@@ -123,7 +123,7 @@ class GovernanceMatrixResponseModel {
   static const empty = GovernanceMatrixResponseModel(items: []);
 
   /// Unique tabs sorted in canonical order:
-  /// Operations, L & D, EHS Audit, HR & Compliance, Machine Technician, CRRM
+  /// Operations, L & D, EHS Audit, HR & Compliance, SCM - Equipments, CRRM
   List<({String key, String name})> get uniqueTabs {
     const canonicalOrder = [
       'operations',

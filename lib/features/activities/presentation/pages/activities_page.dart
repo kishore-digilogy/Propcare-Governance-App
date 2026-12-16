@@ -84,6 +84,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   /// True when opened from dashboard with a status — hides the 4 count cards.
   late bool _fromDashboardStatus;
   NestedBackController? _shellBackController;
+  ValueNotifier<bool>? _shellHideBottomNav;
 
   String? get _view {
     if (widget.omitView) return null;
@@ -256,12 +257,22 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     }
   }
 
+  void _syncShellBottomNav(ActivitiesState state) {
+    final hide = state is ActivitiesLoaded &&
+        (state.selectedActivityDetail != null ||
+            state.isLoadingActivity ||
+            state.selectedSite != null);
+    final n = _shellHideBottomNav;
+    if (n != null && n.value != hide) n.value = hide;
+  }
+
   @override
   void dispose() {
     DashboardPeriodStore.instance.removeListener(_onDashboardPeriodChanged);
     if (_shellBackController?.handleBack == _handleNestedBack) {
       _shellBackController?.handleBack = null;
     }
+    if (_shellHideBottomNav != null) _shellHideBottomNav!.value = false;
     _searchController.dispose();
     if (_ownsBloc) {
       _bloc.close();
@@ -271,13 +282,16 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
   @override
   Widget build(BuildContext context) {
+    _shellHideBottomNav ??= ShellBackScope.maybeOf(context)?.hideBottomNav;
     final scaffold = Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
+        bottom: false,
         child: Padding(
           padding: const EdgeInsets.only(top: 10),
           child: BlocConsumer<ActivitiesBloc, ActivitiesState>(
             listener: (context, state) {
+              _syncShellBottomNav(state);
               if (state is ActivitiesLoaded) {
                 if (state.actionSuccessMessage != null) {
                   AppSnackBar.success(
@@ -294,6 +308,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
               }
             },
             builder: (context, state) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _syncShellBottomNav(state);
+            });
             if (state is ActivitiesLoading || state is ActivitiesInitial) {
               return const ConnectedNodesLoader(
                 message: 'Connecting your workspace...',
@@ -331,12 +348,18 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                     message: 'Connecting your workspace...',
                   );
                 }
+                final detail = state.selectedActivityDetail!;
+                final listStatus = _listCardStatusForActivity(
+                  state,
+                  detail.activity.id,
+                );
                 return ActivityExecutionView(
-                  activityDetail: state.selectedActivityDetail!,
+                  activityDetail: detail,
                   isSubmittingVisit: state.isSubmittingVisit,
                   isSendingMom: state.isSendingMom,
                   updatingMomPointId: state.updatingMomPointId,
                   viewOnly: widget.viewOnlyDetail,
+                  listStatusLabel: listStatus,
                   bloc: _bloc,
                   onBack: () {
                     _bloc.add(const CloseActivityDetail());
@@ -583,6 +606,47 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     }
   }
 
+  /// Same text as the list/card pill for [activityId] (header must match).
+  String _listCardStatusForActivity(ActivitiesLoaded state, String activityId) {
+    SiteActivityItemModel? match;
+    for (final a in state.filteredActivities) {
+      if (a.id == activityId) {
+        match = a;
+        break;
+      }
+    }
+    if (match == null) {
+      final siteItems = state.selectedSiteActivities?.items;
+      if (siteItems != null) {
+        for (final a in siteItems) {
+          if (a.id == activityId) {
+            match = a;
+            break;
+          }
+        }
+      }
+    }
+    if (match == null) {
+      for (final a in state.activitiesResponse.items) {
+        if (a.id == activityId) {
+          match = a;
+          break;
+        }
+      }
+    }
+    if (match == null) {
+      return state.selectedActivityDetail?.activity.displayStatusLabel ??
+          'Pending';
+    }
+    final key = match.displayStatusKey;
+    if (_summaryStyle) {
+      if (key == 'COMPLETED') return 'Completed';
+      if (key == 'OVERDUE') return 'Overdue';
+      return 'Upcoming';
+    }
+    return match.displayStatusLabel;
+  }
+
   Color _statusAccent(String? status) {
     switch ((status ?? '').toLowerCase()) {
       case 'planned':
@@ -671,12 +735,16 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
       due = counts.summaryOverdue;
     } else {
       total = state.activitiesResponse.total;
-      pending = counts.summaryPending > 0
+      pending = counts.hasSummaryCounts
           ? counts.summaryPending
-          : (counts.scheduled + counts.assigned);
-      due = counts.summaryOverdue > 0
+          : (counts.summaryPending > 0
+              ? counts.summaryPending
+              : (counts.scheduled + counts.assigned));
+      due = counts.hasSummaryCounts
           ? counts.summaryOverdue
-          : counts.overdue;
+          : (counts.summaryOverdue > 0
+              ? counts.summaryOverdue
+              : counts.overdue);
     }
     // Upcoming → API statusBucket=pending; Overdue → due
     final upcomingBucket = 'pending';
@@ -2144,7 +2212,10 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _buildStatusPill(activity.status, activity.statusLabel),
+                _buildStatusPill(
+                  activity.displayStatusKey,
+                  activity.displayStatusLabel,
+                ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

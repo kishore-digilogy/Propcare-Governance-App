@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 /// Navigation helpers that prevent popping the root route or non-current routes.
@@ -28,21 +29,36 @@ class NestedBackController {
 }
 
 /// Provides [NestedBackController] instances from AppShell to embedded tabs.
+///
+/// [hideBottomNav] is set by nested detail screens (activity card, site
+/// detail, MOM form) so the shell bottom bar is hidden on those pages.
 class ShellBackScope extends InheritedWidget {
   final NestedBackController myGovBack;
   final NestedBackController teamGovBack;
   final NestedBackController overallGovBack;
+  final ValueNotifier<bool> hideBottomNav;
 
   const ShellBackScope({
     super.key,
     required this.myGovBack,
     required this.teamGovBack,
     required this.overallGovBack,
+    required this.hideBottomNav,
     required super.child,
   });
 
   static ShellBackScope? maybeOf(BuildContext context) {
     return context.dependOnInheritedWidgetOfExactType<ShellBackScope>();
+  }
+
+  /// Updates shell bottom-nav visibility without rebuilding the tree.
+  static void setHideBottomNav(BuildContext context, bool hide) {
+    final scope = context
+        .getInheritedWidgetOfExactType<ShellBackScope>();
+    if (scope == null) return;
+    if (scope.hideBottomNav.value != hide) {
+      scope.hideBottomNav.value = hide;
+    }
   }
 
   NestedBackController controllerFor({
@@ -57,5 +73,6 @@ class ShellBackScope extends InheritedWidget {
   bool updateShouldNotify(covariant ShellBackScope oldWidget) =>
       myGovBack != oldWidget.myGovBack ||
       teamGovBack != oldWidget.teamGovBack ||
-      overallGovBack != oldWidget.overallGovBack;
+      overallGovBack != oldWidget.overallGovBack ||
+      hideBottomNav != oldWidget.hideBottomNav;
 }

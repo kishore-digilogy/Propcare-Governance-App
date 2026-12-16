@@ -442,10 +442,10 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
     if (current is! SitesLoaded) return;
     final query = event.query.trim();
     if (query == current.searchQuery.trim()) return;
+    // Keep list visible while searching — full-page shimmer steals TextField focus.
     emit(current.copyWith(
-      searchQuery: event.query,
+      searchQuery: query,
       currentPage: 1,
-      isLoadingPage: true,
     ));
     await _fetchAndEmit(
       emit: emit,
@@ -457,7 +457,8 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
       clientType: current.selectedClientType,
       mode: current.selectedMode,
       transition: current.selectedTransition,
-      searchQuery: event.query,
+      industryTypeId: current.selectedIndustryTypeId,
+      searchQuery: query,
     );
   }
 

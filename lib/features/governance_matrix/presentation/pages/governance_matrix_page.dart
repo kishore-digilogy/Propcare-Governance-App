@@ -1332,7 +1332,7 @@ class _MatrixCardItem extends StatelessWidget {
                       const SizedBox(width: 9),
                       Flexible(
                         child: Text(
-                          'Client Tier ${item.clientType}',
+                          'Client type ${item.clientType}',
                           style: GoogleFonts.outfit(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w600,

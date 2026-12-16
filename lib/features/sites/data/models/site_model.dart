@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../../core/storage/hive_storage.dart';
+
 class MachineryItemModel extends Equatable {
   final String code;
   final String name;
@@ -220,22 +222,21 @@ class SiteItemModel extends Equatable {
     }
   }
 
-  /// Formats raw billing string (e.g. "740000.00") to "₹7.40L"
+  /// Formats raw billing string (e.g. "740000.00") to "₹7.40L".
+  /// Always Lakh (`L`) — never `K`.
   String get formattedBillingPm {
     if (billingPm == null || billingPm!.isEmpty) return '—';
-    final parsed = double.tryParse(billingPm!);
+    final parsed = double.tryParse(billingPm!.replaceAll(',', ''));
     if (parsed == null) return '₹$billingPm';
+    if (parsed == 0) return '—';
 
-    if (parsed >= 100000) {
-      final inLakhs = parsed / 100000.0;
-      // e.g. 7.4 -> "₹7.40L" or 40.4 -> "₹40.40L"
-      return '₹${inLakhs.toStringAsFixed(2)}L';
-    } else if (parsed >= 1000) {
-      final inK = parsed / 1000.0;
-      return '₹${inK.toStringAsFixed(1)}K';
-    }
-    return '₹${parsed.toStringAsFixed(0)}';
+    final inLakhs = parsed / 100000.0;
+    return '₹${inLakhs.toStringAsFixed(2)}L';
   }
+
+  /// CRRM/COO only, and only when amount is non-zero.
+  bool get showBillingPm =>
+      HiveStorage.shouldShowBillingPm(billingPm);
 
   String get sublineDisplay {
     final parts = <String>[];

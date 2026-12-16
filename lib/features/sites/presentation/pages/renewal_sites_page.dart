@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/models/meta_model.dart';
 import '../../../../core/services/meta_service.dart';
+import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/custom_dropdown_button2.dart';
 import '../../../../core/widgets/app_shimmer.dart';
@@ -1052,16 +1053,17 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
                     ),
                   ),
                 ),
-                DataColumn(
-                  label: Text(
-                    'Billing PM',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF475569),
+                if (HiveStorage.canViewBillingPm)
+                  DataColumn(
+                    label: Text(
+                      'Billing PM',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF475569),
+                      ),
                     ),
                   ),
-                ),
                 DataColumn(
                   label: Text(
                     'SPOC',
@@ -1207,17 +1209,18 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
                       ),
                     ),
 
-                    // Billing PM
-                    DataCell(
-                      Text(
-                        site.formattedBillingPm,
-                        style: GoogleFonts.outfit(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF0F172A),
+                    // Billing PM — CRRM/COO only; blank when null/0
+                    if (HiveStorage.canViewBillingPm)
+                      DataCell(
+                        Text(
+                          site.showBillingPm ? site.formattedBillingPm : '',
+                          style: GoogleFonts.outfit(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF0F172A),
+                          ),
                         ),
                       ),
-                    ),
 
                     // SPOC / Contact
                     DataCell(
@@ -1366,15 +1369,17 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
                     value: site.formattedContractEndDate,
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildRenewalMetaItem(
-                    icon: Icons.currency_rupee_rounded,
-                    label: 'Billing PM',
-                    value: site.formattedBillingPm,
-                    isHighlighted: true,
+                if (site.showBillingPm) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _buildRenewalMetaItem(
+                      icon: Icons.currency_rupee_rounded,
+                      label: 'Billing PM',
+                      value: site.formattedBillingPm,
+                      isHighlighted: true,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
             const SizedBox(height: 10),

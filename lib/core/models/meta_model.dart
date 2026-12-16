@@ -75,7 +75,7 @@ class MetaUserModel {
     if (upper == 'EHS') return 'EHS';
     if (upper == 'SALES') return 'Sales';
     if (upper == 'CRRM' || upper.contains('ADMIN')) return 'CRRM';
-    if (upper == 'MACHINE_TECHNICIAN') return 'Machine';
+    if (upper == 'MACHINE_TECHNICIAN') return 'SCM - Equipments';
     return 'Operations';
   }
 
@@ -94,13 +94,15 @@ class MetaUserModel {
   String get displayWithRole {
     final upper = role.trim().toUpperCase();
     final formattedRole = HiveStorage.knownRoles[upper] ??
-        role
-            .replaceAll('_', ' ')
-            .split(' ')
-            .map((w) => w.isNotEmpty
-                ? '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}'
-                : '')
-            .join(' ');
+        HiveStorage.replaceMachineTechnicianLabel(
+          role
+              .replaceAll('_', ' ')
+              .split(' ')
+              .map((w) => w.isNotEmpty
+                  ? '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}'
+                  : '')
+              .join(' '),
+        );
     return '$name · $formattedRole';
   }
 }

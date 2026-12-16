@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/app_top_header.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../data/datasources/mom_remote_datasource.dart';
@@ -52,15 +53,24 @@ class _MomView extends StatefulWidget {
 
 class _MomViewState extends State<_MomView> {
   final TextEditingController _searchController = TextEditingController();
+  ValueNotifier<bool>? _shellHideBottomNav;
+
+  void _syncShellBottomNav(MomState state) {
+    final hide = state is MomLoaded && state.selectedSite != null;
+    final n = _shellHideBottomNav;
+    if (n != null && n.value != hide) n.value = hide;
+  }
 
   @override
   void dispose() {
+    if (_shellHideBottomNav != null) _shellHideBottomNav!.value = false;
     _searchController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    _shellHideBottomNav ??= ShellBackScope.maybeOf(context)?.hideBottomNav;
     return BlocBuilder<MomBloc, MomState>(
       buildWhen: (prev, curr) {
         final prevSite = prev is MomLoaded ? prev.selectedSite : null;
@@ -72,6 +82,9 @@ class _MomViewState extends State<_MomView> {
       builder: (context, momState) {
         final canGoBackToSites =
             momState is MomLoaded && momState.selectedSite != null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _syncShellBottomNav(momState);
+        });
 
         return PopScope(
           canPop: !canGoBackToSites,
@@ -84,6 +97,7 @@ class _MomViewState extends State<_MomView> {
           child: Scaffold(
             backgroundColor: const Color(0xFFF8FAFC),
             body: SafeArea(
+              bottom: false,
               child: Column(
                 children: [
                   // PropCare Top Header

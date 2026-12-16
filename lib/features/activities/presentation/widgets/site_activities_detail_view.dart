@@ -141,16 +141,18 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
     final scheduledVal = counts.scheduled > 0 ? counts.scheduled : (counts.today + counts.upcoming);
     final assignedVal = counts.assigned;
     final completedVal = counts.completed;
-    final overdueVal = counts.summaryOverdue > 0 ? counts.summaryOverdue : counts.overdue;
+    final overdueVal = counts.hasSummaryCounts
+        ? counts.summaryOverdue
+        : (counts.summaryOverdue > 0 ? counts.summaryOverdue : counts.overdue);
 
     return LayoutBuilder(
       builder: (ctx, constraints) {
         final isNarrow = constraints.maxWidth < 640;
 
         final cardScheduled = _buildCountCard(
-          title: 'Scheduled',
+          title: 'Pending',
           count: scheduledVal,
-          subtitle: 'Due today / upcoming',
+          subtitle: 'Open / upcoming',
           icon: Icons.calendar_month_outlined,
           iconColor: const Color(0xFFD97706),
           iconBgColor: const Color(0xFFFEF3C7),
@@ -493,7 +495,7 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Scheduled governance visits will appear here.',
+            'Pending governance visits will appear here.',
             style: GoogleFonts.outfit(
               fontSize: 13,
               color: const Color(0xFF64748B),
@@ -536,7 +538,10 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _buildStatusPill(activity.status, activity.statusLabel),
+                _buildStatusPill(
+                  activity.displayStatusKey,
+                  activity.displayStatusLabel,
+                ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -765,7 +770,10 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
                     widget.bloc.add(SelectActivityForDetail(activity.id));
                   },
                   cells: [
-                    DataCell(_buildStatusPill(activity.status, activity.statusLabel)),
+                    DataCell(_buildStatusPill(
+                      activity.displayStatusKey,
+                      activity.displayStatusLabel,
+                    )),
                     DataCell(
                       Text(
                         activity.formattedDate,
@@ -829,29 +837,30 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
 
     switch (status.toUpperCase()) {
       case 'COMPLETED':
+      case 'CLOSED':
+      case 'DONE':
         bg = const Color(0xFFF0FDF4);
         border = const Color(0xFFBBF7D0);
         text = const Color(0xFF16A34A);
         dot = const Color(0xFF22C55E);
         break;
-      case 'ASSIGNED':
-        bg = const Color(0xFFEFF6FF);
-        border = const Color(0xFFBFDBFE);
-        text = const Color(0xFF2563EB);
-        dot = const Color(0xFF3B82F6);
-        break;
       case 'OVERDUE':
+      case 'DUE':
         bg = const Color(0xFFFEF2F2);
         border = const Color(0xFFFECACA);
         text = const Color(0xFFDC2626);
         dot = const Color(0xFFEF4444);
         break;
+      case 'PENDING':
+      case 'OPEN':
+      case 'ASSIGNED':
       case 'SCHEDULED':
       default:
-        bg = const Color(0xFFF8FAFC);
-        border = const Color(0xFFE2E8F0);
-        text = const Color(0xFF64748B);
-        dot = const Color(0xFF94A3B8);
+        // OPEN / pending — amber (never grey "Scheduled")
+        bg = const Color(0xFFFFFBEB);
+        border = const Color(0xFFFDE68A);
+        text = const Color(0xFFD97706);
+        dot = const Color(0xFFD97706);
         break;
     }
 

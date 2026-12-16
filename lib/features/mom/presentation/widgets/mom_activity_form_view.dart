@@ -150,10 +150,18 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
 
   Future<void> _loadTickets() async {
     final code = widget.activity.code.trim();
-    if (code.isEmpty) return;
+    final uuid = widget.activity.id.trim();
+    final activityId = code.isNotEmpty ? code : uuid;
+    if (activityId.isEmpty) return;
     setState(() => _ticketsLoading = true);
     try {
-      final list = await _ticketsDs.getActivityTickets(activityId: code);
+      var list = await _ticketsDs.getActivityTickets(activityId: activityId);
+      if (list.isEmpty &&
+          code.isNotEmpty &&
+          uuid.isNotEmpty &&
+          code != uuid) {
+        list = await _ticketsDs.getActivityTickets(activityId: uuid);
+      }
       if (!mounted) return;
       setState(() {
         _tickets = list;
@@ -170,8 +178,22 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
 
   /// When MOM has no points yet but activity tickets exist, show them.
   void _hydratePointsFromTicketsIfNeeded() {
-    if (_points.isNotEmpty || _tickets.isEmpty) return;
+    if (_tickets.isEmpty) return;
+    final existingIds = <String>{};
+    final existingTexts = <String>{};
+    for (final p in _points) {
+      final id = normalizeGovernanceTicketKey(p.id);
+      if (id.isNotEmpty) existingIds.add(id);
+      final text = p.pointController.text.trim().toLowerCase();
+      if (text.isNotEmpty) existingTexts.add(text);
+    }
     for (final t in _tickets) {
+      final tid = normalizeGovernanceTicketKey(t.id);
+      final desc = t.issueDescription.trim();
+      if (tid.isNotEmpty && existingIds.contains(tid)) continue;
+      if (desc.isNotEmpty && existingTexts.contains(desc.toLowerCase())) {
+        continue;
+      }
       _points.add(
         _EditableMomPoint(
           id: t.id,
@@ -180,11 +202,26 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           targetDate: t.targetDate,
         ),
       );
+      if (tid.isNotEmpty) existingIds.add(tid);
+      if (desc.isNotEmpty) existingTexts.add(desc.toLowerCase());
     }
   }
 
-  /// Action Points tab: prefer MOM points; fall back to ticket records.
+  /// Action Points tab: prefer tickets API so Status / Reason show after send.
   List<MomPointModel> _actionPointsForDisplay(MomActivityModel act) {
+    if (_tickets.isNotEmpty) {
+      return _tickets
+          .map(
+            (t) => MomPointModel(
+              id: t.id,
+              point: t.issueDescription,
+              department: t.department,
+              targetDate: t.targetDate,
+              status: (t.status ?? '').toUpperCase(),
+            ),
+          )
+          .toList();
+    }
     if (act.mom.points.isNotEmpty) return act.mom.points;
     if (_points.isNotEmpty) {
       return _points
@@ -199,17 +236,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           .where((p) => p.point.isNotEmpty)
           .toList();
     }
-    return _tickets
-        .map(
-          (t) => MomPointModel(
-            id: t.id,
-            point: t.issueDescription,
-            department: t.department,
-            targetDate: t.targetDate,
-            status: (t.status ?? 'OPEN').toUpperCase(),
-          ),
-        )
-        .toList();
+    return const [];
   }
 
   GovernanceTicketModel? _ticketForPoint(_EditableMomPoint p) =>
@@ -456,7 +483,17 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     }
     final currentRole = act.role.isNotEmpty ? act.role : act.roleLabel;
 
-    return LayoutBuilder(
+    return BlocListener<MomBloc, MomState>(
+      listenWhen: (prev, next) {
+        final was = prev is MomLoaded && prev.momSendSuccess;
+        final now = next is MomLoaded && next.momSendSuccess;
+        return !was && now;
+      },
+      listener: (context, state) {
+        setState(() => _selectedSubTab = 1);
+        _loadTickets();
+      },
+      child: LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 650;
 
@@ -784,6 +821,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           ),
         );
       },
+    ),
     );
   }
 
@@ -1522,58 +1560,56 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         ),
         const SizedBox(height: 22),
 
-        // Actions if pending
+        // Actions if pending — SafeArea keeps button above OS nav.
         if (!isSent) ...[
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Draft saved locally.')),
-                    );
-                  },
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFFCBD5E1)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+          SafeArea(
+            top: false,
+            minimum: const EdgeInsets.only(bottom: 8),
+            child: BlocBuilder<MomBloc, MomState>(
+              buildWhen: (prev, next) {
+                final a = prev is MomLoaded ? prev.isSendingMom : false;
+                final b = next is MomLoaded ? next.isSendingMom : false;
+                return a != b;
+              },
+              builder: (context, state) {
+                final isBusy =
+                    state is MomLoaded ? state.isSendingMom : false;
+                return SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: isBusy ? null : _sendMomEmail,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _kBlue,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: _kBlue.withValues(alpha: 0.7),
+                      disabledForegroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
+                    child: isBusy
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            'Send MOM',
+                            style: GoogleFonts.outfit(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
                   ),
-                  child: Text(
-                    'Save Draft',
-                    style: GoogleFonts.outfit(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: _kDarkText,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: _sendMomEmail,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _kBlue,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  child: Text(
-                    'Send MOM',
-                    style: GoogleFonts.outfit(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+                );
+              },
+            ),
           ),
         ],
       ],
@@ -1805,6 +1841,36 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             ],
           ),
         ),
+        if (isSent) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFDCFCE7),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFF86EFAC)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  size: 14,
+                  color: Color(0xFF16A34A),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Completed',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF16A34A),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
         if (_points.isNotEmpty)
           Container(
             width: 28,
@@ -2371,55 +2437,11 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
   // ── Action Points Sub-tab (Metric Cards + Status Toggle Table) ────────────
   Widget _buildActionPointsSubTabContent(MomActivityModel act, bool isWide) {
     final points = _actionPointsForDisplay(act);
-    final completed = points.where((p) => p.isDone).length;
-    final pending = points.length - completed;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 3 Inner Metric Cards (All, Pending, Completed)
-        Row(
-          children: [
-            // All
-            Expanded(
-              child: _ActionPointMiniCard(
-                title: 'All',
-                count: points.length,
-                activeColor: _kDarkText,
-                bgColor: Colors.white,
-                borderColor: const Color(0xFFE2E8F0),
-              ),
-            ),
-            const SizedBox(width: 10),
-
-            // Pending
-            Expanded(
-              child: _ActionPointMiniCard(
-                title: 'Pending',
-                count: pending,
-                activeColor: _kAmber,
-                bgColor: const Color(0xFFFFFBEB),
-                borderColor: const Color(0xFFFDE68A),
-                icon: Icons.access_time_rounded,
-              ),
-            ),
-            const SizedBox(width: 10),
-
-            // Completed
-            Expanded(
-              child: _ActionPointMiniCard(
-                title: 'Completed',
-                count: completed,
-                activeColor: _kGreen,
-                bgColor: const Color(0xFFF0FDF4),
-                borderColor: const Color(0xFFBBF7D0),
-                icon: Icons.check_circle_outline_rounded,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-
+        // All / Pending / Completed metric cards hidden for now.
         // Action Points List / Table
         if (points.isEmpty)
           Container(
@@ -2769,8 +2791,6 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                     const SizedBox(width: 8),
                   ],
-                  const Spacer(),
-                  MomTicketWorkflowStatusChip(ticket: ticket),
                 ],
               ),
               const SizedBox(height: 10),
@@ -2798,60 +2818,6 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
               const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
               const SizedBox(height: 10),
               MomTicketDetailCell(ticket: ticket),
-              // Keep legacy status toggles below ticket info for OPEN/DONE.
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Text(
-                    'Point:',
-                    style: GoogleFonts.outfit(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: _kSlate,
-                    ),
-                  ),
-                  const Spacer(),
-                  Builder(
-                    builder: (context) {
-                      final updatingId = _momUpdatingPointId(context);
-                      final isUpdating =
-                          updatingId != null && updatingId == p.id;
-                      final isDone = p.isDone;
-                      if (isUpdating) return _momPointStatusLoader();
-                      return Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                    _statusToggleButton(
-                      label: 'Pending',
-                      isActive: !isDone,
-                      activeColor: _kAmber,
-                      onTap: isDone
-                          ? () => _requestMomPointStatusUpdate(
-                                activityId: act.id,
-                                pointId: p.id,
-                                status: 'OPEN',
-                              )
-                          : null,
-                    ),
-                    const SizedBox(width: 8),
-                    _statusToggleButton(
-                      label: 'Completed',
-                      isActive: isDone,
-                      activeColor: _kGreen,
-                      onTap: !isDone
-                          ? () => _requestMomPointStatusUpdate(
-                                activityId: act.id,
-                                pointId: p.id,
-                                status: 'DONE',
-                              )
-                          : null,
-                    ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
-              ),
             ],
           ),
         );
