@@ -105,9 +105,10 @@ class RoadsRouteService {
     return (points: cleaned, isRoadSnapped: false);
   }
 
-  /// Snaps GPS points strictly via Google Roads `snapToRoads` (`interpolate=true`)
-  /// without calling Directions/Routes/OSRM so it never invents unvisited detours.
-  /// Falls back cleanly to the cleaned GPS points if Roads API is unavailable.
+  /// Snaps each recorded GPS lat/lng to the nearest road (`snapToRoads`)
+  /// and connects those snapped points in trail order.
+  /// Does not call Routes/Directions/OSRM, so it never invents a path that
+  /// was not nearest to the API coordinates.
   Future<({List<LatLng> points, bool isRoadSnapped})> snapOnlyToRoads(
     List<LatLng> raw,
   ) async {
@@ -128,44 +129,14 @@ class RoadsRouteService {
     }
 
     try {
-      // Snap chunks where consecutive points are within reasonable road-snap spacing;
-      // if an offline/large gap (> 300m) occurs between two points, connect directly
-      // rather than guessing a multi-km detour route.
-      final out = <LatLng>[];
-      var cluster = <LatLng>[cleaned.first];
-      var anySnapped = false;
-
-      Future<void> snapCluster(List<LatLng> c) async {
-        if (c.isEmpty) return;
-        if (c.length == 1) {
-          _append(out, c);
-          return;
-        }
-        final snapped = await _snapAll(c, key);
-        if (snapped.length >= 2) {
-          anySnapped = true;
-          _append(out, snapped);
-        } else {
-          _append(out, c);
-        }
-      }
-
-      for (var i = 1; i < cleaned.length; i++) {
-        final prev = cleaned[i - 1];
-        final curr = cleaned[i];
-        if (_distanceMeters(prev, curr) > 300) {
-          await snapCluster(cluster);
-          _append(out, [prev, curr]);
-          cluster = [curr];
-        } else {
-          cluster.add(curr);
-        }
-      }
-      await snapCluster(cluster);
-
-      if (anySnapped && out.length >= 2) {
-        _cache[cacheKey] = out;
-        return (points: out, isRoadSnapped: true);
+      final snapped = await _snapAllPreservingPoints(cleaned, key);
+      if (snapped.length >= 2) {
+        _cache[cacheKey] = snapped;
+        developer.log(
+          'Nearest-road snap ready: ${cleaned.length} GPS → ${snapped.length} road pts',
+          name: 'RoadsRoute',
+        );
+        return (points: snapped, isRoadSnapped: true);
       }
     } catch (e, st) {
       developer.log('Roads snap-only failed: $e', name: 'RoadsRoute', stackTrace: st);
@@ -467,17 +438,37 @@ class RoadsRouteService {
     if (apiKey.isEmpty) return const [];
     final input = MapEfficiency.downsampleLatLng(pts, maxPoints: 96);
     if (input.length < 2) return const [];
+    return _snapChunks(input, apiKey, failClosed: false);
+  }
 
+  /// Sends every recorded point (chunked at the Roads API 100-point limit)
+  /// so the nearest-road result stays aligned to the actual trail coordinates.
+  Future<List<LatLng>> _snapAllPreservingPoints(
+    List<LatLng> pts,
+    String apiKey,
+  ) async {
+    if (apiKey.isEmpty || pts.length < 2) return const [];
+    return _snapChunks(pts, apiKey, failClosed: true);
+  }
+
+  Future<List<LatLng>> _snapChunks(
+    List<LatLng> input,
+    String apiKey, {
+    required bool failClosed,
+  }) async {
     final snapped = <LatLng>[];
     for (var i = 0; i < input.length; i += _maxPointsPerRequest - 1) {
-      final end = (i + _maxPointsPerRequest).clamp(0, input.length);
+      final end = math.min(i + _maxPointsPerRequest, input.length);
       final chunk = input.sublist(i, end);
       if (chunk.length < 2) {
         if (chunk.isNotEmpty) snapped.add(chunk.first);
         continue;
       }
       final part = await _snapChunk(chunk, apiKey);
-      if (part.isEmpty) continue;
+      if (part.length < 2) {
+        if (failClosed) return const [];
+        continue;
+      }
       if (snapped.isNotEmpty && _samePoint(snapped.last, part.first)) {
         snapped.addAll(part.skip(1));
       } else {

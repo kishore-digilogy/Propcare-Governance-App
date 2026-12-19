@@ -20,8 +20,10 @@ const _kSlate = Color(0xFF64748B);
 
 class IssuesPage extends StatelessWidget {
   final IssuesBloc? bloc;
+  /// Pre-select status chip on open (e.g. `OPEN` from dashboard Open issues).
+  final String? initialStatus;
 
-  const IssuesPage({super.key, this.bloc});
+  const IssuesPage({super.key, this.bloc, this.initialStatus});
 
   @override
   Widget build(BuildContext context) {
@@ -29,10 +31,15 @@ class IssuesPage extends StatelessWidget {
       return BlocProvider.value(value: bloc!, child: const _IssuesView());
     }
 
+    // Default to Open tickets when entering Issues.
+    final status = initialStatus?.trim().isNotEmpty == true
+        ? initialStatus!.trim().toUpperCase()
+        : 'OPEN';
+
     return BlocProvider(
       create: (_) =>
           IssuesBloc(dataSource: IssuesRemoteDataSourceImpl())
-            ..add(const LoadIssues()),
+            ..add(LoadIssues(initialStatus: status)),
       child: const _IssuesView(),
     );
   }
@@ -46,14 +53,6 @@ class _IssuesView extends StatefulWidget {
 }
 
 class _IssuesViewState extends State<_IssuesView> {
-  final TextEditingController _searchController = TextEditingController();
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<IssuesBloc, IssuesState>(
@@ -292,73 +291,20 @@ class _IssuesViewState extends State<_IssuesView> {
           ),
           const SizedBox(height: 16),
 
-          // ── Action & Filter Row (Same Row: Record Issue + Filters + Status Tabs) ──
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: [
-                _buildRecordIssueButton(context),
-                const SizedBox(width: 10),
-                _buildFilterButton(context, state, meta),
-                const SizedBox(width: 8),
-                _buildQuickStatusTab(
-                  context: context,
-                  label: 'All',
-                  isSelected:
-                      state.selectedStatus == null ||
-                      state.selectedStatus!.isEmpty,
-                  onTap: () => context.read<IssuesBloc>().add(
-                    const FilterStatusChanged(null),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                _buildQuickStatusTab(
-                  context: context,
-                  label: 'Open',
-                  isSelected: state.selectedStatus == 'OPEN',
-                  dotColor: const Color(0xFFD97706),
-                  onTap: () => context.read<IssuesBloc>().add(
-                    const FilterStatusChanged('OPEN'),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                _buildQuickStatusTab(
-                  context: context,
-                  label: 'In Progress',
-                  isSelected: state.selectedStatus == 'IN_PROGRESS',
-                  dotColor: const Color(0xFF2563EB),
-                  onTap: () => context.read<IssuesBloc>().add(
-                    const FilterStatusChanged('IN_PROGRESS'),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                _buildQuickStatusTab(
-                  context: context,
-                  label: 'Resolved',
-                  isSelected: state.selectedStatus == 'RESOLVED',
-                  dotColor: const Color(0xFF16A34A),
-                  onTap: () => context.read<IssuesBloc>().add(
-                    const FilterStatusChanged('RESOLVED'),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                _buildQuickStatusTab(
-                  context: context,
-                  label: 'Closed',
-                  isSelected: state.selectedStatus == 'CLOSED',
-                  dotColor: const Color(0xFF64748B),
-                  onTap: () => context.read<IssuesBloc>().add(
-                    const FilterStatusChanged('CLOSED'),
-                  ),
-                ),
-              ],
-            ),
+          // ── Action row: Record Issue + Filters (full width) ─────────────────
+          Row(
+            children: [
+              Expanded(child: _buildRecordIssueButton(context)),
+              const SizedBox(width: 10),
+              Expanded(child: _buildFilterButton(context, state, meta)),
+            ],
           ),
           const SizedBox(height: 14),
 
-          // ── Active Filters Chips (if any zone/cluster/site selected) ───────
-          if (activeCount > 0) ...[
+          // ── Active Filters Chips (zone / cluster / site only) ─────────────
+          if (state.selectedZoneId != null ||
+              state.selectedClusterId != null ||
+              state.selectedSiteId != null) ...[
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.only(bottom: 12),
@@ -386,97 +332,13 @@ class _IssuesViewState extends State<_IssuesView> {
                         const FilterSiteChanged(null),
                       ),
                     ),
-                  TextButton(
-                    onPressed: () {
-                      final bloc = context.read<IssuesBloc>();
-                      bloc.add(const FilterZoneChanged(null));
-                      bloc.add(const FilterClusterChanged(null));
-                      bloc.add(const FilterSiteChanged(null));
-                      bloc.add(const FilterStatusChanged(null));
-                    },
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFFEF4444),
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: Text(
-                      'Clear all',
-                      style: GoogleFonts.outfit(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
           ],
 
-          // ── Search Bar ─────────────────────────────────────────────────────
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: TextField(
-              controller: _searchController,
-              onChanged: (val) {
-                context.read<IssuesBloc>().add(SearchIssuesQueryChanged(val));
-              },
-              style: GoogleFonts.outfit(
-                fontSize: 13.5,
-                color: const Color(0xFF0F172A),
-              ),
-              decoration: InputDecoration(
-                hintText: 'Search issue title, description, or priority...',
-                hintStyle: GoogleFonts.outfit(
-                  fontSize: 13,
-                  color: const Color(0xFF94A3B8),
-                ),
-                prefixIcon: const Icon(
-                  Icons.search_rounded,
-                  color: Color(0xFF94A3B8),
-                  size: 20,
-                ),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(
-                          Icons.clear_rounded,
-                          size: 18,
-                          color: Color(0xFF94A3B8),
-                        ),
-                        onPressed: () {
-                          _searchController.clear();
-                          context.read<IssuesBloc>().add(
-                            const SearchIssuesQueryChanged(''),
-                          );
-                        },
-                      )
-                    : null,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                disabledBorder: InputBorder.none,
-                errorBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // ── Scope Summary Banner ("7 Issues In Your Scope") ─────────────────
-          _buildScopeBanner(state),
+          // ── Status count cards — tap to filter / tap again to clear ────────
+          _buildCountsRow(context, state),
           const SizedBox(height: 14),
 
           // ── Issues Cards List (New Design Matching User Reference) ─────────
@@ -493,71 +355,143 @@ class _IssuesViewState extends State<_IssuesView> {
     );
   }
 
-  Widget _buildScopeBanner(IssuesLoaded state) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFDF5),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFFDE68A), width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x04000000),
-            blurRadius: 4,
-            offset: Offset(0, 1),
+  Widget _buildCountsRow(BuildContext context, IssuesLoaded state) {
+    final counts = state.data.counts;
+    final selected = state.selectedStatus?.toUpperCase();
+
+    return Row(
+      children: [
+        Expanded(
+          child: _buildCountCard(
+            label: 'Open',
+            value: counts.open,
+            valueColor: const Color(0xFFB45309),
+            background: const Color(0xFFFFF7ED),
+            borderColor: const Color(0xFFFED7AA),
+            icon: Icons.warning_amber_rounded,
+            iconColor: const Color(0xFFB45309),
+            selected: selected == 'OPEN',
+            onTap: () {
+              context.read<IssuesBloc>().add(
+                    FilterStatusChanged(
+                      selected == 'OPEN' ? null : 'OPEN',
+                    ),
+                  );
+            },
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Stack(
-          children: [
-            Positioned(
-              bottom: 0,
-              right: 0,
-              width: 130,
-              height: 52,
-              child: IgnorePointer(
-                child: CustomPaint(painter: _ScopeBannerWavePainter()),
-              ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _buildCountCard(
+            label: 'In Progress',
+            value: counts.inProgress,
+            valueColor: const Color(0xFFEA580C),
+            background: const Color(0xFFFFF7ED),
+            borderColor: const Color(0xFFFDBA74),
+            icon: Icons.schedule_rounded,
+            iconColor: const Color(0xFFEA580C),
+            selected: selected == 'IN_PROGRESS',
+            onTap: () {
+              context.read<IssuesBloc>().add(
+                    FilterStatusChanged(
+                      selected == 'IN_PROGRESS' ? null : 'IN_PROGRESS',
+                    ),
+                  );
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _buildCountCard(
+            label: 'Closed',
+            value: counts.closed,
+            valueColor: const Color(0xFF16A34A),
+            background: const Color(0xFFF0FDF4),
+            borderColor: const Color(0xFFBBF7D0),
+            icon: Icons.check_circle_outline_rounded,
+            iconColor: const Color(0xFF16A34A),
+            selected: selected == 'CLOSED',
+            onTap: () {
+              context.read<IssuesBloc>().add(
+                    FilterStatusChanged(
+                      selected == 'CLOSED' ? null : 'CLOSED',
+                    ),
+                  );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCountCard({
+    required String label,
+    required int value,
+    required Color valueColor,
+    required Color background,
+    required Color borderColor,
+    required IconData icon,
+    required Color iconColor,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? valueColor : borderColor,
+              width: selected ? 1.6 : 1.0,
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Row(
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: valueColor.withValues(alpha: 0.12),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: const Color(0xFFFDE68A),
-                        width: 1.0,
-                      ),
-                    ),
-                    child: const Center(
-                      child: Icon(
-                        Icons.assignment_turned_in_outlined,
-                        size: 18,
-                        color: Color(0xFFB45309),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '${state.data.total} ${state.data.total == 1 ? 'Issue' : 'Issues'} In Your Scope',
+                      label,
                       style: GoogleFonts.outfit(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF0F172A),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _kSlate,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  Icon(icon, size: 16, color: iconColor),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                '$value',
+                style: GoogleFonts.outfit(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: valueColor,
+                  height: 1.1,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -568,14 +502,26 @@ class _IssuesViewState extends State<_IssuesView> {
       onTap: () {
         RecordIssueDialog.show(
           context,
-          onSave: (payload) {
-            context.read<IssuesBloc>().add(CreateIssueSubmitted(payload));
+          onSave: (payload) async {
+            final bloc = context.read<IssuesBloc>();
+            bloc.add(CreateIssueSubmitted(payload));
+            final next = await bloc.stream.firstWhere((s) {
+              if (s is! IssuesLoaded) return false;
+              return !s.isCreating &&
+                  (s.createSuccess || s.errorMessage != null);
+            });
+            if (next is IssuesLoaded && !next.createSuccess) {
+              throw Exception(
+                next.errorMessage ?? 'Failed to create issue.',
+              );
+            }
           },
         );
       },
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9.5),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         decoration: BoxDecoration(
           color: const Color(0xFF1E293B),
           borderRadius: BorderRadius.circular(12),
@@ -588,7 +534,7 @@ class _IssuesViewState extends State<_IssuesView> {
           ],
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const Icon(Icons.add_rounded, size: 16, color: Colors.white),
             const SizedBox(width: 5),
@@ -616,7 +562,8 @@ class _IssuesViewState extends State<_IssuesView> {
       onTap: () => _openFilterBottomSheet(context, state, meta),
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8.5),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10.5),
         decoration: BoxDecoration(
           color: activeCount > 0 ? const Color(0xFFEFF6FF) : Colors.white,
           borderRadius: BorderRadius.circular(12),
@@ -635,7 +582,7 @@ class _IssuesViewState extends State<_IssuesView> {
           ],
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
               Icons.tune_rounded,
@@ -1164,80 +1111,6 @@ class _IssuesViewState extends State<_IssuesView> {
     return count;
   }
 
-  Widget _buildQuickStatusTab({
-    required BuildContext context,
-    required String label,
-    required bool isSelected,
-    Color? dotColor,
-    required VoidCallback onTap,
-  }) {
-    Color bgColor = Colors.white;
-    Color borderColor = const Color(0xFFE2E8F0);
-    Color textColor = const Color(0xFF475569);
-
-    if (isSelected) {
-      if (label == 'All') {
-        bgColor = const Color(0xFFFEF3C7);
-        borderColor = const Color(0xFFF59E0B);
-        textColor = const Color(0xFFB45309);
-      } else if (label == 'Open') {
-        bgColor = const Color(0xFFFEF3C7);
-        borderColor = const Color(0xFFF59E0B);
-        textColor = const Color(0xFFB45309);
-      } else if (label == 'In Progress') {
-        bgColor = const Color(0xFFEFF6FF);
-        borderColor = const Color(0xFF3B82F6);
-        textColor = const Color(0xFF1D4ED8);
-      } else if (label == 'Resolved') {
-        bgColor = const Color(0xFFF0FDF4);
-        borderColor = const Color(0xFF22C55E);
-        textColor = const Color(0xFF15803D);
-      } else {
-        bgColor = const Color(0xFFF1F5F9);
-        borderColor = const Color(0xFF64748B);
-        textColor = const Color(0xFF334155);
-      }
-    }
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7.5),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: borderColor, width: isSelected ? 1.3 : 1.0),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (dotColor != null) ...[
-              Container(
-                width: 6.5,
-                height: 6.5,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 5),
-            ],
-            Text(
-              label,
-              style: GoogleFonts.outfit(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: textColor,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   void _openFilterBottomSheet(
     BuildContext context,
     IssuesLoaded state,
@@ -1705,46 +1578,6 @@ class _IssuesHeaderWavePainter extends CustomPainter {
     path3.lineTo(size.width, size.height);
     path3.close();
     canvas.drawPath(path3, accentPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _ScopeBannerWavePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint1 = Paint()
-      ..color = const Color(0xFFFDE68A).withValues(alpha: 0.45)
-      ..style = PaintingStyle.fill;
-
-    final path1 = Path();
-    path1.moveTo(0, size.height);
-    path1.quadraticBezierTo(
-      size.width * 0.35,
-      size.height * 0.2,
-      size.width,
-      0,
-    );
-    path1.lineTo(size.width, size.height);
-    path1.close();
-    canvas.drawPath(path1, paint1);
-
-    final paint2 = Paint()
-      ..color = const Color(0xFFF59E0B).withValues(alpha: 0.25)
-      ..style = PaintingStyle.fill;
-
-    final path2 = Path();
-    path2.moveTo(size.width * 0.3, size.height);
-    path2.quadraticBezierTo(
-      size.width * 0.65,
-      size.height * 0.45,
-      size.width,
-      size.height * 0.25,
-    );
-    path2.lineTo(size.width, size.height);
-    path2.close();
-    canvas.drawPath(path2, paint2);
   }
 
   @override

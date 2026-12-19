@@ -61,16 +61,39 @@ class AttendanceTrailLoader {
           .getLocationTrailFull(item.activityId);
     }
 
-    final events = parseEvents(full);
+    // Promote nested `session` fields (remarks, odometer, etc.) to trail root.
+    final trail = flattenSessionTrail(full);
+    final events = parseEvents(trail);
     final coords = punchCoords(events);
     return AttendanceTrailResult(
-      trail: full,
+      trail: trail,
       events: events,
       checkInLat: coords.$1,
       checkInLng: coords.$2,
       checkOutLat: coords.$3,
       checkOutLng: coords.$4,
     );
+  }
+
+  /// When the API wraps a session as `{ session, trailItems }`, lift session
+  /// fields (remarks, odometer*) onto the map used by detail UI.
+  static Map<String, dynamic> flattenSessionTrail(Map<String, dynamic> full) {
+    final sessionRaw = full['session'];
+    if (sessionRaw is! Map) return full;
+    final session = Map<String, dynamic>.from(sessionRaw);
+    final trailItems = full['trailItems'] ?? session['trailItems'] ?? session['items'];
+    if (trailItems is List) {
+      session['trailItems'] = trailItems;
+    }
+    if (full['timeline'] != null && session['timeline'] == null) {
+      session['timeline'] = full['timeline'];
+    }
+    for (final key in ['route', 'roads', 'polyline']) {
+      if (full[key] != null && session[key] == null) {
+        session[key] = full[key];
+      }
+    }
+    return session;
   }
 
   static List<Map<String, dynamic>> parseEvents(Map<String, dynamic> full) {

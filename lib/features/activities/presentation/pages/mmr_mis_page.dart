@@ -46,7 +46,7 @@ class _MmrMisPageState extends State<MmrMisPage>
   bool _isTableView = false;
   /// Metric card counts from unfiltered (or first) load — stay stable on status tap.
   SiteActivityCountsModel? _stickyCounts;
-  ValueNotifier<bool>? _shellHideBottomNav;
+  ShellHideBottomNav? _shellHideBottomNav;
 
   late final AnimationController _animController;
   late final Animation<double> _headerFadeAnimation;
@@ -164,13 +164,12 @@ class _MmrMisPageState extends State<MmrMisPage>
   void _syncShellBottomNav(ActivitiesState state) {
     final hide = state is ActivitiesLoaded &&
         (state.selectedActivityDetail != null || state.isLoadingActivity);
-    final n = _shellHideBottomNav;
-    if (n != null && n.value != hide) n.value = hide;
+    _shellHideBottomNav?.set('mmr', hide);
   }
 
   @override
   void dispose() {
-    if (_shellHideBottomNav != null) _shellHideBottomNav!.value = false;
+    _shellHideBottomNav?.clear('mmr');
     _animController.dispose();
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
@@ -1247,20 +1246,34 @@ class _MmrMisPageState extends State<MmrMisPage>
             ];
 
             Future<void> pickDueDate({required bool isFrom}) async {
-              final initial = DateTime.tryParse(
-                    isFrom ? (draftDueFrom ?? '') : (draftDueTo ?? ''),
-                  ) ??
-                  DateTime.now();
+              final absoluteFirst = DateTime(2020);
+              final absoluteLast = DateTime(2035);
+              final fromDate = DateTime.tryParse(draftDueFrom ?? '');
+              final toDate = DateTime.tryParse(draftDueTo ?? '');
+              final firstDate =
+                  (!isFrom && fromDate != null) ? fromDate : absoluteFirst;
+              var initial = isFrom
+                  ? (fromDate ?? DateTime.now())
+                  : (fromDate ?? toDate ?? DateTime.now());
+              if (!isFrom && toDate != null && !toDate.isBefore(firstDate)) {
+                initial = toDate;
+              }
+              if (initial.isBefore(firstDate)) initial = firstDate;
+              if (initial.isAfter(absoluteLast)) initial = absoluteLast;
               final picked = await showDatePicker(
                 context: ctx,
                 initialDate: initial,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2035),
+                firstDate: firstDate,
+                lastDate: absoluteLast,
               );
               if (picked == null) return;
               setSheetState(() {
                 if (isFrom) {
                   draftDueFrom = _toApiDate(picked);
+                  final currentTo = DateTime.tryParse(draftDueTo ?? '');
+                  if (currentTo != null && picked.isAfter(currentTo)) {
+                    draftDueTo = _toApiDate(picked);
+                  }
                 } else {
                   draftDueTo = _toApiDate(picked);
                 }

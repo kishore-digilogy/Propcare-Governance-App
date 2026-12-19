@@ -241,7 +241,13 @@ class SiteDetailModel extends Equatable {
     final manpowerDep = (json['manpowerDeployed'] as num?)?.toInt() ?? 0;
     final shortageVal = (json['shortage'] as num?)?.toInt() ?? (manpowerReq - manpowerDep);
 
-    final isSpecial = json['special'] == true || json['special']?.toString() == 'true';
+    // API may send specialAttention / specialAttentionActive / special.
+    final isSpecial = json['special'] == true ||
+        json['special']?.toString() == 'true' ||
+        json['specialAttention'] == true ||
+        json['specialAttention']?.toString() == 'true' ||
+        json['specialAttentionActive'] == true ||
+        json['specialAttentionActive']?.toString() == 'true';
 
     return SiteDetailModel(
       id: json['id']?.toString() ?? '',

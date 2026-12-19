@@ -23,6 +23,7 @@ class TransitionDetailBloc extends Bloc<TransitionDetailEvent, TransitionDetailS
     LoadTransitionDetail event,
     Emitter<TransitionDetailState> emit,
   ) async {
+    final previous = state;
     if (!event.isRefresh) {
       emit(const TransitionDetailLoading());
     }
@@ -57,11 +58,26 @@ class TransitionDetailBloc extends Bloc<TransitionDetailEvent, TransitionDetailS
         defaultStep = 4;
       }
 
+      final keepStep = event.isRefresh && previous is TransitionDetailLoaded
+          ? previous.selectedStep
+          : defaultStep;
+
+      final nextVersion = previous is TransitionDetailLoaded
+          ? previous.loadVersion + 1
+          : 1;
       emit(TransitionDetailLoaded(
         response: response,
-        selectedStep: defaultStep,
+        selectedStep: keepStep,
+        loadVersion: nextVersion,
       ));
     } catch (e) {
+      if (event.isRefresh && previous is TransitionDetailLoaded) {
+        emit(previous.copyWith(
+          errorMessage: e.toString().replaceFirst('Exception: ', ''),
+          loadVersion: previous.loadVersion + 1,
+        ));
+        return;
+      }
       emit(TransitionDetailError(e.toString()));
     }
   }

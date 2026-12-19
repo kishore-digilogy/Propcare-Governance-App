@@ -104,7 +104,12 @@ class _SiteDetailView extends StatelessWidget {
             }
 
             if (state is SiteDetailLoaded) {
-              return _buildLoadedView(context, state.detail);
+              return _buildLoadedView(
+                context,
+                state.detail,
+                submittingAction: state.submittingAction,
+                isUpdatingManpower: state.isUpdatingManpower,
+              );
             }
 
             return const SizedBox.shrink();
@@ -116,8 +121,10 @@ class _SiteDetailView extends StatelessWidget {
 
   Widget _buildLoadedView(
     BuildContext context,
-    SiteDetailResponseModel detail,
-  ) {
+    SiteDetailResponseModel detail, {
+    required String? submittingAction,
+    required bool isUpdatingManpower,
+  }) {
     final site = detail.site;
 
     return LayoutBuilder(
@@ -208,7 +215,11 @@ class _SiteDetailView extends StatelessWidget {
                   Expanded(child: _buildTitleAndChips(site)),
                   if (HiveStorage.isSuperAdminOrCoo) ...[
                     const SizedBox(width: 16),
-                    _buildActionButtons(context, site),
+                    _buildActionButtons(
+                      context,
+                      site,
+                      submittingAction: submittingAction,
+                    ),
                   ],
                 ],
               )
@@ -216,13 +227,22 @@ class _SiteDetailView extends StatelessWidget {
               _buildTitleAndChips(site),
               if (HiveStorage.isSuperAdminOrCoo) ...[
                 const SizedBox(height: 14),
-                _buildActionButtons(context, site),
+                _buildActionButtons(
+                  context,
+                  site,
+                  submittingAction: submittingAction,
+                ),
               ],
             ],
             const SizedBox(height: 20),
 
             // ── 4 Stat Cards Row ──────────────────────────────────────────────
-            _buildStatCardsRow(site, isDesktop),
+            _buildStatCardsRow(
+              context,
+              site,
+              isDesktop,
+              isUpdatingManpower: isUpdatingManpower,
+            ),
             const SizedBox(height: 22),
 
             // ── 2-Column Split: Governance Activities (Left) + Site Master (Right) ─
@@ -372,133 +392,277 @@ class _SiteDetailView extends StatelessWidget {
     );
   }
 
-  Widget _buildActionButtons(BuildContext context, SiteDetailModel site) {
+  String _ymdLocal(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  void _submitRemoveSpecialAttention(
+    BuildContext context,
+    SiteDetailModel site,
+  ) {
+    final now = DateTime.now();
+    final from = (site.specialAttentionStart != null &&
+            site.specialAttentionStart!.trim().isNotEmpty)
+        ? site.specialAttentionStart!.trim().substring(0, 10)
+        : _ymdLocal(now);
+    final to = (site.specialAttentionEnd != null &&
+            site.specialAttentionEnd!.trim().isNotEmpty)
+        ? site.specialAttentionEnd!.trim().substring(0, 10)
+        : from;
+    final reason = (site.specialReason != null &&
+            site.specialReason!.trim().length >= 5)
+        ? site.specialReason!.trim()
+        : 'Removed special attention';
+    context.read<SiteDetailBloc>().add(
+          SubmitSpecialAttention(
+            siteId: site.id,
+            enabled: false,
+            fromDate: from,
+            toDate: to,
+            reason: reason,
+          ),
+        );
+  }
+
+  Widget _actionButtonLoader(Color color) {
+    return SizedBox(
+      width: 18,
+      height: 18,
+      child: CircularProgressIndicator(strokeWidth: 2, color: color),
+    );
+  }
+
+  Widget _buildActionButtons(
+    BuildContext context,
+    SiteDetailModel site, {
+    required String? submittingAction,
+  }) {
+    final isSpecial = site.specialAttention || site.specialAttentionActive;
+    final isInactive = site.status.toUpperCase() == 'INACTIVE' ||
+        site.status.toUpperCase() == 'LOST';
+    final busy = submittingAction != null;
+    final loadingSpecial =
+        submittingAction == SiteDetailSubmitAction.specialAttention;
+    final loadingClient =
+        submittingAction == SiteDetailSubmitAction.classification;
+    final loadingLifecycle =
+        submittingAction == SiteDetailSubmitAction.lifecycle;
+    const removeOrange = Color(0xFFC2410C);
+    const activeGreen = Color(0xFF16A34A);
+
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
-        // 1. Mark special attention button
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: _kBlue,
-            side: const BorderSide(color: Color(0xFF93C5FD)),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-            backgroundColor: Colors.white,
-          ),
-          onPressed: () {
-            showDialog(
-              context: context,
-              builder: (_) => SpecialAttentionDialog(
-                site: site,
-                onConfirm: (fromDate, toDate, reason) {
-                  context.read<SiteDetailBloc>().add(
-                    SubmitSpecialAttention(
-                      siteId: site.id,
-                      enabled: true,
-                      fromDate: fromDate.toIso8601String().substring(0, 10),
-                      toDate: toDate.toIso8601String().substring(0, 10),
-                      reason: reason,
-                    ),
-                  );
-                },
+        // Special attention + Client type only when site is active (not Lost).
+        if (!isInactive) ...[
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: isSpecial ? removeOrange : _kBlue,
+              side: BorderSide(
+                color: isSpecial
+                    ? const Color(0xFFFDBA74)
+                    : const Color(0xFF93C5FD),
               ),
-            );
-          },
-          child: Text(
-            'Mark special attention',
-            style: GoogleFonts.outfit(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              backgroundColor: Colors.white,
             ),
+            onPressed: busy
+                ? null
+                : () {
+                    if (isSpecial) {
+                      showDialog<void>(
+                        context: context,
+                        builder: (dialogCtx) => AlertDialog(
+                          backgroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          title: Text(
+                            'Remove special attention?',
+                            style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.w700,
+                              color: _kDark,
+                            ),
+                          ),
+                          content: Text(
+                            'This site will no longer be flagged for special attention.',
+                            style: GoogleFonts.outfit(
+                              fontSize: 13.5,
+                              color: _kSlate,
+                            ),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialogCtx),
+                              child: Text(
+                                'Cancel',
+                                style: GoogleFonts.outfit(
+                                  fontWeight: FontWeight.w600,
+                                  color: _kSlate,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(dialogCtx);
+                                _submitRemoveSpecialAttention(context, site);
+                              },
+                              child: Text(
+                                'Remove',
+                                style: GoogleFonts.outfit(
+                                  fontWeight: FontWeight.w700,
+                                  color: removeOrange,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                      return;
+                    }
+                    showDialog(
+                      context: context,
+                      builder: (_) => SpecialAttentionDialog(
+                        site: site,
+                        onConfirm: (fromDate, toDate, reason) {
+                          context.read<SiteDetailBloc>().add(
+                                SubmitSpecialAttention(
+                                  siteId: site.id,
+                                  enabled: true,
+                                  fromDate: _ymdLocal(fromDate),
+                                  toDate: _ymdLocal(toDate),
+                                  reason: reason,
+                                ),
+                              );
+                        },
+                      ),
+                    );
+                  },
+            child: loadingSpecial
+                ? _actionButtonLoader(isSpecial ? removeOrange : _kBlue)
+                : Text(
+                    isSpecial
+                        ? 'Remove special attention'
+                        : 'Special attention',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
           ),
-        ),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _kBlue,
+              side: const BorderSide(color: Color(0xFF93C5FD)),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              backgroundColor: Colors.white,
+            ),
+            onPressed: busy
+                ? null
+                : () {
+                    showDialog(
+                      context: context,
+                      builder: (_) => ClientTypeDialog(
+                        site: site,
+                        onConfirm: (type, reason) {
+                          final now = DateTime.now();
+                          final todayStr =
+                              "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
+                          context.read<SiteDetailBloc>().add(
+                                SubmitClassification(
+                                  siteId: site.id,
+                                  clientType: type,
+                                  effectiveDate: todayStr,
+                                  reason: reason,
+                                ),
+                              );
+                        },
+                      ),
+                    );
+                  },
+            child: loadingClient
+                ? _actionButtonLoader(_kBlue)
+                : Text(
+                    'Client type',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+          ),
+        ],
 
-        // 2. Client type button
+        // Mark inactive ↔ Mark active
         OutlinedButton(
           style: OutlinedButton.styleFrom(
-            foregroundColor: _kBlue,
-            side: const BorderSide(color: Color(0xFF93C5FD)),
+            foregroundColor:
+                isInactive ? activeGreen : const Color(0xFFDC2626),
+            side: BorderSide(
+              color: isInactive
+                  ? const Color(0xFF86EFAC)
+                  : const Color(0xFFFCA5A5),
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
             ),
             backgroundColor: Colors.white,
           ),
-          onPressed: () {
-            showDialog(
-              context: context,
-              builder: (_) => ClientTypeDialog(
-                site: site,
-                onConfirm: (type, reason) {
-                  final now = DateTime.now();
-                  final todayStr =
-                      "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
-                  context.read<SiteDetailBloc>().add(
-                    SubmitClassification(
-                      siteId: site.id,
-                      clientType: type,
-                      effectiveDate: todayStr,
-                      reason: reason,
+          onPressed: busy
+              ? null
+              : () {
+                  showDialog(
+                    context: context,
+                    builder: (_) => MarkInactiveDialog(
+                      site: site,
+                      markActive: isInactive,
+                      onConfirm: (reason) {
+                        context.read<SiteDetailBloc>().add(
+                              SubmitLifecycle(
+                                siteId: site.id,
+                                // Web: inactive → lose site; reactivate → restore.
+                                action:
+                                    isInactive ? 'reactivate' : 'inactive',
+                                reason: reason,
+                              ),
+                            );
+                      },
                     ),
                   );
                 },
-              ),
-            );
-          },
-          child: Text(
-            'Client type',
-            style: GoogleFonts.outfit(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-
-        // 3. Mark inactive button
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFFDC2626),
-            side: const BorderSide(color: Color(0xFFFCA5A5)),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-            backgroundColor: Colors.white,
-          ),
-          onPressed: () {
-            showDialog(
-              context: context,
-              builder: (_) => MarkInactiveDialog(
-                site: site,
-                onConfirm: (reason) {
-                  context.read<SiteDetailBloc>().add(
-                    SubmitLifecycle(
-                      siteId: site.id,
-                      action: 'inactive',
-                      reason: reason,
-                    ),
-                  );
-                },
-              ),
-            );
-          },
-          child: Text(
-            'Mark inactive',
-            style: GoogleFonts.outfit(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+          child: loadingLifecycle
+              ? _actionButtonLoader(
+                  isInactive ? activeGreen : const Color(0xFFDC2626),
+                )
+              : Text(
+                  isInactive ? 'Mark active' : 'Mark inactive',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
         ),
       ],
     );
   }
 
   // ── 4 Stat Cards Row (Manpower, Open issues, Machinery, Next Activity) ──────
-  Widget _buildStatCardsRow(SiteDetailModel site, bool isDesktop) {
+  Widget _buildStatCardsRow(
+    BuildContext context,
+    SiteDetailModel site,
+    bool isDesktop, {
+    required bool isUpdatingManpower,
+  }) {
+    final canEditManpower = HiveStorage.canUpdateManpower;
     final cards = [
       _buildStatCard(
         title: 'Manpower',
@@ -506,6 +670,26 @@ class _SiteDetailView extends StatelessWidget {
         subtitle: 'Shortage ${site.shortage}',
         subtitleColor: _kRed,
         accentColor: _kRed,
+        isLoading: isUpdatingManpower,
+        onEdit: canEditManpower && !isUpdatingManpower
+            ? () {
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => ManpowerUpdateDialog(
+                    site: site,
+                    onConfirm: (required, deployed) {
+                      context.read<SiteDetailBloc>().add(
+                            SubmitManpower(
+                              siteId: site.id,
+                              manpowerRequired: required,
+                              manpowerDeployed: deployed,
+                            ),
+                          );
+                    },
+                  ),
+                );
+              }
+            : null,
       ),
       _buildStatCard(
         title: 'Open issues',
@@ -559,6 +743,8 @@ class _SiteDetailView extends StatelessWidget {
     required String subtitle,
     Color? subtitleColor,
     required Color accentColor,
+    VoidCallback? onEdit,
+    bool isLoading = false,
   }) {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
@@ -592,44 +778,75 @@ class _SiteDetailView extends StatelessWidget {
               ),
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                title,
-                style: GoogleFonts.outfit(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: _kSlate,
+          Opacity(
+            opacity: isLoading ? 0.55 : 1,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: _kSlate,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (isLoading)
+                      SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: accentColor,
+                        ),
+                      )
+                    else if (onEdit != null)
+                      InkWell(
+                        onTap: onEdit,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.edit_outlined,
+                            size: 16,
+                            color: accentColor,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                value,
-                style: GoogleFonts.outfit(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: _kDark,
-                  letterSpacing: -0.4,
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  style: GoogleFonts.outfit(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: _kDark,
+                    letterSpacing: -0.4,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: GoogleFonts.outfit(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: subtitleColor ?? _kSlate,
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: GoogleFonts.outfit(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: subtitleColor ?? _kSlate,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

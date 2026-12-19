@@ -17,35 +17,57 @@ class SiteDetailLoading extends SiteDetailState {
   const SiteDetailLoading();
 }
 
+/// Which action button is running an API call.
+abstract class SiteDetailSubmitAction {
+  static const specialAttention = 'specialAttention';
+  static const classification = 'classification';
+  static const lifecycle = 'lifecycle';
+}
+
 class SiteDetailLoaded extends SiteDetailState {
   final SiteDetailResponseModel detail;
-  final bool isSubmitting;
+  /// `specialAttention` | `classification` | `lifecycle` while that button loads.
+  final String? submittingAction;
+  /// True while PATCH manpower + site-detail refresh are in flight.
+  final bool isUpdatingManpower;
   final String? successMessage;
   final String? errorMessage;
 
   const SiteDetailLoaded({
     required this.detail,
-    this.isSubmitting = false,
+    this.submittingAction,
+    this.isUpdatingManpower = false,
     this.successMessage,
     this.errorMessage,
   });
 
+  bool get isSubmitting => submittingAction != null;
+
   SiteDetailLoaded copyWith({
     SiteDetailResponseModel? detail,
-    bool? isSubmitting,
+    String? Function()? submittingAction,
+    bool? isUpdatingManpower,
     String? successMessage,
     String? errorMessage,
   }) {
     return SiteDetailLoaded(
       detail: detail ?? this.detail,
-      isSubmitting: isSubmitting ?? this.isSubmitting,
+      submittingAction:
+          submittingAction != null ? submittingAction() : this.submittingAction,
+      isUpdatingManpower: isUpdatingManpower ?? this.isUpdatingManpower,
       successMessage: successMessage,
       errorMessage: errorMessage,
     );
   }
 
   @override
-  List<Object?> get props => [detail, isSubmitting, successMessage, errorMessage];
+  List<Object?> get props => [
+        detail,
+        submittingAction,
+        isUpdatingManpower,
+        successMessage,
+        errorMessage,
+      ];
 }
 
 class SiteDetailError extends SiteDetailState {
@@ -56,4 +78,3 @@ class SiteDetailError extends SiteDetailState {
   @override
   List<Object?> get props => [message];
 }
-

@@ -154,3 +154,22 @@ class ChangeIndustryTypeFilter extends SitesEvent {
   List<Object?> get props => [industryTypeId];
 }
 
+/// Instantly update one site card (manpower / special flag) before API refresh.
+class ApplySiteStatsPatch extends SitesEvent {
+  final String siteId;
+  final int? manpowerRequired;
+  final int? manpowerDeployed;
+  final bool? specialAttention;
+
+  const ApplySiteStatsPatch({
+    required this.siteId,
+    this.manpowerRequired,
+    this.manpowerDeployed,
+    this.specialAttention,
+  });
+
+  @override
+  List<Object?> get props =>
+      [siteId, manpowerRequired, manpowerDeployed, specialAttention];
+}
+

@@ -121,7 +121,7 @@ void main() {
     HiveStorage.mockUserRole = null;
   });
 
-  testWidgets('QuickActionsGridView renders Training, Role & Access, and Approvals for L&D role', (tester) async {
+  testWidgets('QuickActionsGridView renders Training and Role & Access for L&D role', (tester) async {
     HiveStorage.mockUserRole = 'LD_HEAD';
 
     await tester.pumpWidget(
@@ -134,14 +134,16 @@ void main() {
       ),
     );
 
-    // Should show Reports, Training, Role & Access, Approvals
+    // Should show Reports, Training, Role & Access
     expect(find.text('Reports'), findsOneWidget);
     expect(find.text('Training'), findsOneWidget);
     expect(find.text('Role & Access'), findsOneWidget);
-    expect(find.text('Approvals'), findsOneWidget);
 
-    // Should NOT show Issues or Governance Matrix
-    expect(find.text('Issues'), findsNothing);
+    expect(find.text('Issues'), findsOneWidget);
+    expect(find.text('Checklist Report'), findsNothing);
+
+    // Should NOT show Approvals or Governance Matrix
+    expect(find.text('Approvals'), findsNothing);
     expect(find.text('Governance Matrix'), findsNothing);
 
     // Reset role
@@ -300,12 +302,12 @@ void main() {
       ),
     );
 
-    expect(find.text('Governance Overview'), findsOneWidget);
+    expect(find.text('Governance Visit Performance'), findsOneWidget);
     expect(find.text('No governance'), findsNothing);
-    expect(find.text('Total Items'), findsOneWidget);
-    expect(find.text('10'), findsOneWidget);
-    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Planned'), findsOneWidget);
+    expect(find.text('Upcoming'), findsOneWidget);
     expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('Due'), findsOneWidget);
+    expect(find.text('Overdue'), findsOneWidget);
+    expect(find.text('Pending'), findsNothing);
   });
 }

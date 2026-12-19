@@ -124,6 +124,7 @@ class LocationTrackingService with WidgetsBindingObserver {
 
   Timer? _pingTimer;
   StreamSubscription<Position>? _movementSub;
+  bool _checkoutFlushInProgress = false;
   LocationTrackingStatus _status = const LocationTrackingStatus();
   LocationResult? _lastSampleLocation;
   DateTime? _lastSampleTime;
@@ -188,6 +189,9 @@ class LocationTrackingService with WidgetsBindingObserver {
   /// Test hook to capture exact batch JSON sent to POST /attendance/pings.
   static Future<bool> Function(Map<String, dynamic> payload)?
   mockBatchPingSender;
+
+  /// Test hook: treat the next ping POST as HTTP 429 rate-limited.
+  static bool mockRateLimited = false;
 
   /// Test hook to swap in an isolated in-memory database during unit tests.
   static AppDatabase? testDatabase;
@@ -1084,7 +1088,9 @@ class LocationTrackingService with WidgetsBindingObserver {
 
     late final _BatchPingOutcome outcome;
 
-    if (mockBatchPingSender != null) {
+    if (mockRateLimited) {
+      outcome = const _BatchPingOutcome(succeeded: false, rateLimited: true);
+    } else if (mockBatchPingSender != null) {
       final ok = await mockBatchPingSender!(payload);
       outcome = _BatchPingOutcome(succeeded: ok);
     } else if (mockPingSender != null) {
@@ -1221,16 +1227,23 @@ class LocationTrackingService with WidgetsBindingObserver {
     }
 
     if (outcome.rateLimited && isCheckoutFlush) {
-      // User is online and server rate-limited (429, e.g. <180s).
-      // Do not permanently block checkout since POST /attendance/checkout sends final GPS.
+      // 429 means the server already has a recent ping. Checkout POST still
+      // sends the final GPS, so drop leftover pending points and stop retrying.
       if (outcome.lastPingAtUtc != null) {
         _lastServerPingAt = outcome.lastPingAtUtc;
-        await trackingRepo?.markLocationsBeforeCutoff(
-          outcome.lastPingAtUtc!,
-          sessionId: trackingKey,
-          status: 'skipped_stale',
+      }
+      if (trackingRepo != null) {
+        for (final record in recordsToSend) {
+          await trackingRepo.markLocationSynced(
+            record.id,
+            status: 'skipped_rate_limited',
+          );
+        }
+        await trackingRepo.clearAllPendingLocations(
+          status: 'skipped_rate_limited',
         );
       }
+      await NativeTrackingPlatform.clearPendingBackgroundPings();
       _hasPendingNetworkRetry = false;
       return true;
     }
@@ -1478,7 +1491,7 @@ class LocationTrackingService with WidgetsBindingObserver {
           reason: isBatchTooSoon ? 'BATCH_TOO_SOON_30S' : 'RATE_LIMITED',
           responseBody: response.data,
         );
-        if (!isBatchTooSoon) {
+        if (!isBatchTooSoon && !_checkoutFlushInProgress) {
           _backoffAfterRateLimit(trackingKey);
         }
         return _BatchPingOutcome(
@@ -1549,7 +1562,7 @@ class LocationTrackingService with WidgetsBindingObserver {
           reason: isBatchTooSoon ? 'BATCH_TOO_SOON_30S' : 'RATE_LIMITED',
           responseBody: rawData ?? e.message,
         );
-        if (!isBatchTooSoon) {
+        if (!isBatchTooSoon && !_checkoutFlushInProgress) {
           _backoffAfterRateLimit(trackingKey);
         }
         return _BatchPingOutcome(
@@ -1629,40 +1642,58 @@ class LocationTrackingService with WidgetsBindingObserver {
 
     await _ingestNativeBackgroundPings(trackingRepo);
 
-    while (true) {
-      final pendingRecords =
-          await trackingRepo.getPendingLocations(limit: _maxBatchItems * 3);
-      if (pendingRecords.isEmpty) {
-        return;
-      }
+    _checkoutFlushInProgress = true;
+    try {
+      var loops = 0;
+      while (true) {
+        loops++;
+        if (loops > 20) {
+          throw Exception(
+            'Unable to finish sending cached location points. Please try Check Out again.',
+          );
+        }
 
-      developer.log(
-        '📤 Syncing ${pendingRecords.length} pending location record(s) before checkout...',
-        name: 'LocationTracking',
-      );
-      final beforeCount = pendingRecords.length;
-      final sent = await _flushBatchRecords(
-        trackingRepo,
-        pendingRecords,
-        siteId: siteId,
-        isCheckoutFlush: true,
-      );
-      if (!sent) {
+        final pendingRecords =
+            await trackingRepo.getPendingLocations(limit: _maxBatchItems * 3);
+        if (pendingRecords.isEmpty) {
+          return;
+        }
+
+        developer.log(
+          '📤 Syncing ${pendingRecords.length} pending location record(s) before checkout...',
+          name: 'LocationTracking',
+        );
+        final beforeCount = pendingRecords.length;
+        final sent = await _flushBatchRecords(
+          trackingRepo,
+          pendingRecords,
+          siteId: siteId,
+          isCheckoutFlush: true,
+        );
         final remainingCount =
             (await trackingRepo.getPendingLocations(limit: 1000)).length;
         if (remainingCount == 0) {
-          // Remaining entries were all skipped as stale/too-close/invalid.
           return;
         }
-        if (remainingCount < beforeCount) {
-          // Dropped a conflicting head item (e.g. "Batch starts too soon"); continue uploading rest.
-          continue;
+        if (!sent) {
+          if (remainingCount < beforeCount) {
+            // Dropped a conflicting head item (e.g. "Batch starts too soon"); continue uploading rest.
+            continue;
+          }
+          throw Exception(
+            'Unable to send $remainingCount offline location point(s) to the server. '
+            'Your location data is safely cached locally — please connect to the internet and try Check Out again.',
+          );
         }
-        throw Exception(
-          'Unable to send $remainingCount offline location point(s) to the server. '
-          'Your location data is safely cached locally — please connect to the internet and try Check Out again.',
-        );
+        if (remainingCount >= beforeCount) {
+          throw Exception(
+            'Unable to send $remainingCount offline location point(s) to the server. '
+            'Please try Check Out again.',
+          );
+        }
       }
+    } finally {
+      _checkoutFlushInProgress = false;
     }
   }
 

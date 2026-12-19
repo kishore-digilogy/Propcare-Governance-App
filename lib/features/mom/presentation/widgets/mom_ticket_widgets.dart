@@ -18,15 +18,18 @@ const _kOrange = Color(0xFFEA580C);
 Future<String?> showMomDepartmentPicker({
   required BuildContext context,
   String? current,
+  bool includeOperations = true,
 }) async {
   var search = '';
   final currentLabel = momDepartmentLabel(current);
+  final departments =
+      momDepartmentPickerOptions(includeOperations: includeOperations);
 
   return showDialog<String>(
     context: context,
     builder: (dialogCtx) => StatefulBuilder(
       builder: (context, setModalState) {
-        final filtered = kMomDepartments
+        final filtered = departments
             .where((d) => d.toLowerCase().contains(search.toLowerCase()))
             .toList();
 
@@ -44,14 +47,15 @@ Future<String?> showMomDepartmentPicker({
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Select Department',
-                        style: GoogleFonts.outfit(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: _kDarkText,
+                      Expanded(
+                        child: Text(
+                          'Select Department',
+                          style: GoogleFonts.outfit(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: _kDarkText,
+                          ),
                         ),
                       ),
                       IconButton(
@@ -160,6 +164,7 @@ Widget buildMomDepartmentField({
   required ValueChanged<String> onChanged,
   bool readOnly = false,
   Color accent = const Color(0xFFF97316),
+  bool includeOperations = true,
 }) {
   final label = momDepartmentLabel(value);
   final has = label.isNotEmpty;
@@ -177,6 +182,7 @@ Widget buildMomDepartmentField({
       final picked = await showMomDepartmentPicker(
         context: context,
         current: value,
+        includeOperations: includeOperations,
       );
       if (picked != null && picked.isNotEmpty) onChanged(picked);
     },
@@ -226,96 +232,447 @@ String formatMomTicketDate(String? iso) {
   }
 }
 
-/// Ticket Raise / Ticket column cell (CREATED / FAILED) — no reason text.
+/// Ticket Raise column — raised status / internal saved / date / reason.
 class MomTicketRaiseCell extends StatelessWidget {
   final GovernanceTicketModel? ticket;
+  /// Fallback when MOM has `raiseTicket` / `ticketRaisedAt` but tickets API
+  /// record is not loaded yet.
+  final String? raisedAt;
+  final bool raised;
 
-  const MomTicketRaiseCell({super.key, this.ticket});
+  const MomTicketRaiseCell({
+    super.key,
+    this.ticket,
+    this.raisedAt,
+    this.raised = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    if (ticket == null) {
+    final hasTicket = ticket != null;
+    final isRaised = hasTicket || raised || (raisedAt ?? '').trim().isNotEmpty;
+    if (!isRaised) {
       return Text(
         '—',
         style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
       );
     }
-    final t = ticket!;
-    final failed = t.isFailed;
-    final number = (t.ticketNumber ?? '').trim();
-    final title = failed
-        ? 'Ticket Failed'
-        : (number.isNotEmpty ? number : 'Ticket Created');
-    final badge = failed ? 'FAILED' : 'CREATED';
-    final color = failed ? _kRed : _kGreen;
-    final bg = failed ? const Color(0xFFFEF2F2) : const Color(0xFFF0FDF4);
-    final border = failed ? const Color(0xFFFECACA) : const Color(0xFFBBF7D0);
-    final icon = failed
-        ? Icons.error_outline_rounded
-        : Icons.check_circle_outline_rounded;
+
+    if (ticket?.isInternal == true) {
+      final savedOn = formatMomTicketDate(ticket?.createdAt ?? raisedAt);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Saved',
+            style: GoogleFonts.outfit(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: _kGreen,
+            ),
+          ),
+          if (savedOn.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              savedOn,
+              style: GoogleFonts.outfit(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: _kSlate,
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    final reason = (ticket?.reason ?? '').trim();
+    final ticketStatus = (ticket?.ticketStatus ?? '').trim();
+    if (ticket != null &&
+        (ticket!.isFailed ||
+            ((ticket!.status ?? '').trim().isEmpty && reason.isNotEmpty))) {
+      final label = ticketStatus.isNotEmpty
+          ? ticketStatus.toUpperCase()
+          : (reason.isNotEmpty ? reason.toUpperCase() : 'TICKET FAILED');
+      final raisedOn = formatMomTicketDate(ticket?.createdAt ?? raisedAt);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            softWrap: true,
+            style: GoogleFonts.outfit(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              color: _kOrange,
+              height: 1.25,
+            ),
+          ),
+          if (raisedOn.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              raisedOn,
+              style: GoogleFonts.outfit(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: _kSlate,
+              ),
+            ),
+          ],
+          if (reason.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              reason,
+              softWrap: true,
+              style: GoogleFonts.outfit(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: _kRed,
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    final raisedOn = formatMomTicketDate(
+      ticket?.createdAt ?? raisedAt,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Ticket Raised',
+          style: GoogleFonts.outfit(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: _kGreen,
+          ),
+        ),
+        if (raisedOn.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            raisedOn,
+            style: GoogleFonts.outfit(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: _kSlate,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Internal Operations ticket status — Open / Completed. Locked after complete.
+class MomInternalStatusToggle extends StatelessWidget {
+  final String status;
+  final bool busy;
+  final VoidCallback? onComplete;
+
+  const MomInternalStatusToggle({
+    super.key,
+    required this.status,
+    this.busy = false,
+    this.onComplete,
+  });
+
+  bool get _completed {
+    final raw = status.trim().toUpperCase();
+    return raw == 'COMPLETED' || raw == 'DONE';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (busy) {
+      return const SizedBox(
+        width: 18,
+        height: 18,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    }
 
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border),
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: _kBorder),
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(9),
-            ),
-            child: Icon(icon, size: 18, color: color),
+          _pill(
+            label: 'Open',
+            selected: !_completed,
+            selectedColor: _kSlate,
+            selectedBg: Colors.white,
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  softWrap: true,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.outfit(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                    height: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    badge,
-                    style: GoogleFonts.outfit(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: color,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          _pill(
+            label: 'Completed',
+            selected: _completed,
+            selectedColor: Colors.white,
+            selectedBg: _kGreen,
+            onTap: _completed ? null : onComplete,
           ),
         ],
       ),
     );
   }
+
+  Widget _pill({
+    required String label,
+    required bool selected,
+    required Color selectedColor,
+    required Color selectedBg,
+    VoidCallback? onTap,
+  }) {
+    final child = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: selected ? selectedBg : Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        border: selected && selectedBg == Colors.white
+            ? Border.all(color: _kBorder)
+            : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            selected && label == 'Completed'
+                ? Icons.check_rounded
+                : Icons.schedule_rounded,
+            size: 13,
+            color: selected ? selectedColor : _kSlate,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: GoogleFonts.outfit(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: selected ? selectedColor : _kSlate,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (onTap == null) return child;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: child,
+    );
+  }
+}
+
+/// Status column for Points Discussed (web rules):
+/// - MOM point status always wins for DONE / OPEN badge
+/// - ticket status used only while MOM point is still OPEN and a ticket exists
+/// - ticket status null + reason → "—" (reason on Ticket Raise)
+class MomPointTicketStatusCell extends StatelessWidget {
+  final GovernanceTicketModel? ticket;
+  /// MOM point status from activity (`OPEN` / `DONE`) — source of truth.
+  final String? momStatus;
+  final bool pointDone;
+  final VoidCallback? onMarkDone;
+  final VoidCallback? onReopen;
+  final bool actionBusy;
+
+  const MomPointTicketStatusCell({
+    super.key,
+    this.ticket,
+    this.momStatus,
+    this.pointDone = false,
+    this.onMarkDone,
+    this.onReopen,
+    this.actionBusy = false,
+  });
+
+  bool get _isMomDone {
+    final s = (momStatus ?? '').trim().toUpperCase();
+    return pointDone || s == 'DONE' || s == 'COMPLETED';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Activity MOM point status wins over ticket workflow status.
+    if (_isMomDone) {
+      return _statusWithAction(
+        label: 'DONE',
+        color: _kGreen,
+        bg: const Color(0xFFF0FDF4),
+        action: onReopen == null
+            ? null
+            : _StatusAction(
+                label: 'Reopen',
+                icon: Icons.replay_rounded,
+                color: _kSlate,
+                bg: Colors.white,
+                border: _kBorder,
+                onTap: onReopen!,
+              ),
+        busy: actionBusy,
+      );
+    }
+
+    final ticketStatus = (ticket?.status ?? '').trim();
+    final reason = (ticket?.reason ?? '').trim();
+
+    // While MOM is OPEN: prefer live ticket status when present.
+    if (ticket != null && ticketStatus.isNotEmpty) {
+      final upper = ticketStatus.toUpperCase();
+      final isOpen = upper == 'OPEN';
+      final isDone = upper == 'DONE' || upper == 'COMPLETED';
+      return _statusWithAction(
+        label: upper,
+        color: isDone
+            ? _kGreen
+            : isOpen
+                ? _kAmber
+                : _kOrange,
+        bg: isDone
+            ? const Color(0xFFF0FDF4)
+            : isOpen
+                ? const Color(0xFFFFFBEB)
+                : const Color(0xFFFFF7ED),
+        action: isOpen && onMarkDone != null
+            ? _StatusAction(
+                label: 'Mark done',
+                icon: Icons.check_rounded,
+                color: _kOrange,
+                bg: const Color(0xFFFFF7ED),
+                border: const Color(0xFFFDBA74),
+                onTap: onMarkDone!,
+              )
+            : null,
+        busy: actionBusy,
+      );
+    }
+
+    // Failed raise / null ticket status — status column is —.
+    if (ticket != null && reason.isNotEmpty) {
+      return Text(
+        '—',
+        style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
+      );
+    }
+
+    // Default: MOM OPEN (with or without ticket raised).
+    return _statusWithAction(
+      label: 'OPEN',
+      color: _kAmber,
+      bg: const Color(0xFFFFFBEB),
+      action: onMarkDone == null
+          ? null
+          : _StatusAction(
+              label: 'Mark done',
+              icon: Icons.check_rounded,
+              color: _kOrange,
+              bg: const Color(0xFFFFF7ED),
+              border: const Color(0xFFFDBA74),
+              onTap: onMarkDone!,
+            ),
+      busy: actionBusy,
+    );
+  }
+
+  Widget _statusWithAction({
+    required String label,
+    required Color color,
+    required Color bg,
+    required _StatusAction? action,
+    required bool busy,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: color.withValues(alpha: 0.35)),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.outfit(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: color,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ),
+        if (action != null) ...[
+          const SizedBox(height: 6),
+          busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: action.onTap,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Ink(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: action.bg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: action.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(action.icon, size: 14, color: action.color),
+                          const SizedBox(width: 4),
+                          Text(
+                            action.label,
+                            style: GoogleFonts.outfit(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: action.color,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+        ],
+      ],
+    );
+  }
+}
+
+class _StatusAction {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final Color bg;
+  final Color border;
+  final VoidCallback onTap;
+
+  const _StatusAction({
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.bg,
+    required this.border,
+    required this.onTap,
+  });
 }
 
 /// Ticket info for Action Points tab.
@@ -446,17 +803,36 @@ class MomTicketWorkflowStatusChip extends StatelessWidget {
   }
 }
 
+/// Match governance tickets by [issueId] (preferred), then ticket/[point] id,
+/// then issue description. MOM point ids (`p-…`) are not ticket ids.
 GovernanceTicketModel? findTicketForPoint(
   List<GovernanceTicketModel> tickets,
   String? pointId, {
+  String? issueId,
   String? issueDescription,
 }) {
+  final pointKey = (pointId ?? '').trim();
+  if (pointKey.isNotEmpty) {
+    for (final t in tickets) {
+      if ((t.pointId ?? '').trim() == pointKey) return t;
+    }
+  }
+  final issueKey = normalizeGovernanceTicketKey(issueId);
+  if (issueKey.isNotEmpty) {
+    for (final t in tickets) {
+      if (normalizeGovernanceTicketKey(t.id) == issueKey) return t;
+      if (normalizeGovernanceTicketKey(t.momTicketId) == issueKey) return t;
+      if (normalizeGovernanceTicketKey(t.ticketId) == issueKey) return t;
+    }
+  }
   final key = normalizeGovernanceTicketKey(pointId);
-  if (key.isNotEmpty) {
+  // Skip MOM point ids like `p-1797505041044` — those are not ticket UUIDs.
+  if (key.isNotEmpty &&
+      !key.toLowerCase().startsWith('p-') &&
+      !key.toLowerCase().startsWith('draft-')) {
     for (final t in tickets) {
       final ticketKey = normalizeGovernanceTicketKey(t.id);
       if (ticketKey == key) return t;
-      // MOM point ids are often `ticket-<uuid>` while ticket records use bare uuid.
       if (ticketKey.isNotEmpty &&
           (key.endsWith(ticketKey) || ticketKey.endsWith(key))) {
         return t;
@@ -469,4 +845,10 @@ GovernanceTicketModel? findTicketForPoint(
     if (t.issueDescription.trim().toLowerCase() == desc) return t;
   }
   return null;
+}
+
+/// True when [id] is a MOM action-point id (`p-…`), safe for mark-done PATCH.
+bool isMomPointId(String? id) {
+  final v = (id ?? '').trim().toLowerCase();
+  return v.startsWith('p-');
 }

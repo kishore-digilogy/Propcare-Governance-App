@@ -9,6 +9,7 @@ import '../../../activities/data/models/machinery_ppm_catalog.dart';
 import '../../data/datasources/mom_remote_datasource.dart';
 import '../../data/models/mom_activity_model.dart';
 import '../../data/models/mom_by_site_model.dart';
+import '../widgets/mom_filter_bar.dart';
 import 'mom_event.dart';
 import 'mom_state.dart';
 
@@ -25,6 +26,7 @@ class MomBloc extends Bloc<MomEvent, MomState> {
     on<LoadMomBySite>(_onLoadMomBySite);
     on<ApplyMomFilters>(_onApplyMomFilters);
     on<ChangeMomTab>(_onChangeMomTab);
+    on<ChangeMomPage>(_onChangeMomPage);
     on<SearchMomQueryChanged>(_onSearchMomQueryChanged);
     on<SelectMomSite>(_onSelectMomSite);
     on<SelectMomActivityDirectly>(_onSelectMomActivityDirectly);
@@ -78,34 +80,81 @@ class MomBloc extends Bloc<MomEvent, MomState> {
     );
   }
 
-  Future<(MomBySiteModel, List<MomActivityModel>)> _fetchMomData({
+  String? _tabQueryForIndex(int? tabIndex) {
+    if (tabIndex == 1) return 'pending';
+    if (tabIndex == 2) return 'completed';
+    return null;
+  }
+
+  Future<({MomBySiteModel siteData, List<MomActivityModel> activities, int listTotal})>
+      _fetchMomData({
     String? zoneId,
     String? clusterId,
     String? siteId,
     String? fromDate,
     String? toDate,
+    String? dueFrom,
+    String? dueTo,
+    String? tab,
+    bool? ops,
+    String? role,
+    String? kind,
+    int limit = MomLoaded.defaultPageSize,
+    int offset = 0,
   }) async {
     final hasQueryFilters = (zoneId != null && zoneId.trim().isNotEmpty) ||
         (clusterId != null && clusterId.trim().isNotEmpty) ||
         (siteId != null && siteId.trim().isNotEmpty) ||
         (fromDate != null && fromDate.trim().isNotEmpty) ||
-        (toDate != null && toDate.trim().isNotEmpty);
+        (toDate != null && toDate.trim().isNotEmpty) ||
+        (dueFrom != null && dueFrom.trim().isNotEmpty) ||
+        (dueTo != null && dueTo.trim().isNotEmpty) ||
+        (tab != null && tab.trim().isNotEmpty) ||
+        ops == true ||
+        (role != null && role.trim().isNotEmpty) ||
+        (kind != null && kind.trim().isNotEmpty);
 
-    List<MomActivityModel> activities = [];
+    var activities = <MomActivityModel>[];
+    var apiPending = 0;
+    var apiCompleted = 0;
+    var listTotal = 0;
     try {
-      activities = await dataSource.getGovernanceActivities(
+      // Match web MOM page: fromDate/toDate only — do not mirror into dueFrom/dueTo.
+      final page = await dataSource.getGovernanceActivities(
         zoneId: zoneId,
         clusterId: clusterId,
         siteId: siteId,
         fromDate: fromDate,
         toDate: toDate,
+        dueFrom: dueFrom,
+        dueTo: dueTo,
+        tab: tab,
+        ops: ops,
+        role: role,
+        kind: kind,
+        limit: limit,
+        offset: offset,
       );
+      activities = page.items;
+      apiPending = page.pending;
+      apiCompleted = page.completed;
+      listTotal = page.listTotal;
     } catch (e) {
       developer.log('Failed to fetch governance activities: $e', name: 'MOM');
     }
 
     if (hasQueryFilters) {
-      return (_synthesizeSiteData(activities), activities);
+      final synthesized = _synthesizeSiteData(activities);
+      // Prefer server pending/completed totals when present (may exceed page size).
+      return (
+        siteData: MomBySiteModel(
+          items: synthesized.items,
+          pending: apiPending > 0 ? apiPending : synthesized.pending,
+          completed: apiCompleted > 0 ? apiCompleted : synthesized.completed,
+        ),
+        activities: activities,
+        listTotal: listTotal > 0 ? listTotal : activities.length,
+      );
     }
 
     MomBySiteModel siteData = MomBySiteModel.empty;
@@ -137,7 +186,17 @@ class MomBloc extends Bloc<MomEvent, MomState> {
       }
     }
 
-    return (siteData, activities);
+    final fallbackTotal = listTotal > 0
+        ? listTotal
+        : (siteData.pending + siteData.completed > 0
+            ? siteData.pending + siteData.completed
+            : activities.length);
+
+    return (
+      siteData: siteData,
+      activities: activities,
+      listTotal: fallbackTotal,
+    );
   }
 
   Future<void> _onLoadMomBySite(
@@ -152,29 +211,132 @@ class MomBloc extends Bloc<MomEvent, MomState> {
     final activeLoaded =
         (event.isRefresh && currentState is MomLoaded) ? currentState : null;
 
+    final bootstrapFrom = (event.initialFromDate != null &&
+            event.initialFromDate!.trim().isNotEmpty)
+        ? event.initialFromDate!.trim()
+        : null;
+    final bootstrapTo = (event.initialToDate != null &&
+            event.initialToDate!.trim().isNotEmpty)
+        ? event.initialToDate!.trim()
+        : null;
+
+    // Default period = This Month when opening MOM with no dates.
+    final month = momThisMonthDateRange();
+    final useDefaultThisMonth = activeLoaded == null &&
+        bootstrapFrom == null &&
+        bootstrapTo == null;
+    final fromDate =
+        activeLoaded?.fromDate ?? bootstrapFrom ?? (useDefaultThisMonth ? month.$1 : null);
+    final toDate =
+        activeLoaded?.toDate ?? bootstrapTo ?? (useDefaultThisMonth ? month.$2 : null);
+    final datePreset = activeLoaded?.selectedDatePreset ??
+        (useDefaultThisMonth
+            ? 'this_month'
+            : ((bootstrapFrom != null || bootstrapTo != null) ? 'custom' : null));
+    final tabIndex = event.initialTabIndex ??
+        (currentState is MomLoaded ? currentState.selectedTabIndex : 0);
+    final ops = event.initialOps ?? activeLoaded?.filterOps;
+    final kind = event.initialKind ?? activeLoaded?.filterKind;
+    // Match web: ops + role both allowed; L&D kind=TRAINING omits role.
+    final rawRole = event.initialRole ?? activeLoaded?.filterRole;
+    final isTraining =
+        (kind ?? '').toUpperCase().contains('TRAINING');
+    final role = isTraining ? null : rawRole;
+    final tab = _tabQueryForIndex(tabIndex);
+    final pageSize = activeLoaded?.pageSize ?? MomLoaded.defaultPageSize;
+    // Refresh keeps page; first load / tab bootstrap starts at page 1.
+    final currentPage = (event.isRefresh && activeLoaded != null)
+        ? activeLoaded.currentPage.clamp(1, 999999)
+        : 1;
+    final offset = (currentPage - 1) * pageSize;
+
     try {
-      final (siteData, activities) = await _fetchMomData(
+      final fetched = await _fetchMomData(
         zoneId: activeLoaded?.selectedZoneId,
         clusterId: activeLoaded?.selectedClusterId,
         siteId: activeLoaded?.selectedSiteId,
-        fromDate: activeLoaded?.fromDate,
-        toDate: activeLoaded?.toDate,
+        fromDate: fromDate,
+        toDate: toDate,
+        tab: tab,
+        ops: ops,
+        role: role,
+        kind: kind,
+        limit: pageSize,
+        offset: offset,
       );
+      final siteData = fetched.siteData;
+      final activities = fetched.activities;
+      final listTotal = fetched.listTotal;
+
+      final fetchLooksSuccessful = activities.isNotEmpty ||
+          siteData.items.isNotEmpty ||
+          listTotal > 0;
+      final mergedSite = activeLoaded != null
+          ? MomBySiteModel(
+              items: siteData.items.isNotEmpty
+                  ? siteData.items
+                  : activeLoaded.data.items,
+              pending: fetchLooksSuccessful
+                  ? siteData.pending
+                  : activeLoaded.data.pending,
+              completed: fetchLooksSuccessful
+                  ? siteData.completed
+                  : activeLoaded.data.completed,
+            )
+          : siteData;
 
       if (currentState is MomLoaded) {
         final preserveBase =
             activeLoaded != null && activeLoaded.hasActiveFilters;
+        MomActivityModel? nextSelected = currentState.selectedActivity;
+        if (nextSelected != null) {
+          nextSelected = activities
+                  .where((a) => a.id == nextSelected!.id)
+                  .firstOrNull ??
+              nextSelected;
+        }
+        var nextSiteActivities = currentState.siteActivities;
+        if (currentState.selectedSite != null && nextSiteActivities.isNotEmpty) {
+          nextSiteActivities = nextSiteActivities
+              .map((a) =>
+                  activities.where((n) => n.id == a.id).firstOrNull ?? a)
+              .toList();
+        }
         emit(currentState.copyWith(
-          data: siteData,
+          data: mergedSite,
           allActivities: activities,
           baseActivities: preserveBase ? currentState.baseActivities : activities,
+          selectedTabIndex: tabIndex,
+          fromDate: () => fromDate,
+          toDate: () => toDate,
+          filterOps: () => ops,
+          filterRole: () => role,
+          filterKind: () => kind,
+          selectedDatePreset: () =>
+              activeLoaded?.selectedDatePreset ?? datePreset,
+          currentPage: currentPage,
+          pageSize: pageSize,
+          listTotal: listTotal,
           isFiltering: false,
+          isLoadingPage: false,
+          selectedActivity: () => nextSelected,
+          siteActivities: nextSiteActivities,
         ));
       } else {
         emit(MomLoaded(
-          data: siteData,
+          data: mergedSite,
           allActivities: activities,
           baseActivities: activities,
+          selectedTabIndex: tabIndex.clamp(0, 2),
+          fromDate: fromDate,
+          toDate: toDate,
+          filterOps: ops,
+          filterRole: role,
+          filterKind: kind,
+          selectedDatePreset: datePreset,
+          currentPage: currentPage,
+          pageSize: pageSize,
+          listTotal: listTotal,
         ));
       }
     } on DioException catch (e) {
@@ -200,7 +362,9 @@ class MomBloc extends Bloc<MomEvent, MomState> {
         selectedDatePreset: () => event.datePreset,
         fromDate: () => event.fromDate,
         toDate: () => event.toDate,
+        currentPage: 1,
         isFiltering: true,
+        isLoadingPage: true,
         actionError: () => null,
       ));
     } else {
@@ -208,13 +372,38 @@ class MomBloc extends Bloc<MomEvent, MomState> {
     }
 
     try {
-      final (siteData, activities) = await _fetchMomData(
+      final latestBefore = state;
+      final tabIndex =
+          latestBefore is MomLoaded ? latestBefore.selectedTabIndex : 0;
+      final pageSize = latestBefore is MomLoaded
+          ? latestBefore.pageSize
+          : MomLoaded.defaultPageSize;
+      final ops = event.ops ??
+          (latestBefore is MomLoaded ? latestBefore.filterOps : null);
+      final kind = event.kind ??
+          (latestBefore is MomLoaded ? latestBefore.filterKind : null);
+      final rawRole = event.role ??
+          (latestBefore is MomLoaded ? latestBefore.filterRole : null);
+      final isTraining =
+          (kind ?? '').toUpperCase().contains('TRAINING');
+      final role = isTraining ? null : rawRole;
+
+      final fetched = await _fetchMomData(
         zoneId: event.zoneId,
         clusterId: event.clusterId,
         siteId: event.siteId,
         fromDate: event.fromDate,
         toDate: event.toDate,
+        tab: _tabQueryForIndex(tabIndex),
+        ops: ops,
+        role: role,
+        kind: kind,
+        limit: pageSize,
+        offset: 0,
       );
+      final siteData = fetched.siteData;
+      final activities = fetched.activities;
+      final listTotal = fetched.listTotal;
 
       final hasQueryFilters = (event.zoneId != null && event.zoneId!.trim().isNotEmpty) ||
           (event.clusterId != null && event.clusterId!.trim().isNotEmpty) ||
@@ -236,7 +425,14 @@ class MomBloc extends Bloc<MomEvent, MomState> {
           selectedDatePreset: () => event.datePreset,
           fromDate: () => event.fromDate,
           toDate: () => event.toDate,
+          filterOps: () => ops,
+          filterRole: () => role,
+          filterKind: () => kind,
+          currentPage: 1,
+          pageSize: pageSize,
+          listTotal: listTotal,
           isFiltering: false,
+          isLoadingPage: false,
         ));
       } else {
         emit(MomLoaded(
@@ -249,6 +445,12 @@ class MomBloc extends Bloc<MomEvent, MomState> {
           selectedDatePreset: event.datePreset,
           fromDate: event.fromDate,
           toDate: event.toDate,
+          filterOps: ops,
+          filterRole: role,
+          filterKind: kind,
+          currentPage: 1,
+          pageSize: pageSize,
+          listTotal: listTotal,
         ));
       }
     } catch (e) {
@@ -286,7 +488,74 @@ class MomBloc extends Bloc<MomEvent, MomState> {
       emit(loaded.copyWith(
         selectedTabIndex: event.tabIndex,
         selectedActivity: () => nextSelectedActivity,
+        currentPage: 1,
+        isLoadingPage: true,
       ));
+
+      // Always refetch list page for the selected tab (server tab= + pagination).
+      add(const LoadMomBySite(isRefresh: true));
+    }
+  }
+
+  Future<void> _onChangeMomPage(
+    ChangeMomPage event,
+    Emitter<MomState> emit,
+  ) async {
+    if (state is! MomLoaded) return;
+    final loaded = state as MomLoaded;
+    final page = event.page.clamp(1, loaded.totalPages);
+    if (page == loaded.currentPage && !loaded.isLoadingPage) return;
+
+    emit(loaded.copyWith(
+      currentPage: page,
+      isLoadingPage: true,
+      isFiltering: true,
+    ));
+
+    try {
+      final offset = (page - 1) * loaded.pageSize;
+      final fetched = await _fetchMomData(
+        zoneId: loaded.selectedZoneId,
+        clusterId: loaded.selectedClusterId,
+        siteId: loaded.selectedSiteId,
+        fromDate: loaded.fromDate,
+        toDate: loaded.toDate,
+        tab: _tabQueryForIndex(loaded.selectedTabIndex),
+        ops: loaded.filterOps,
+        role: loaded.filterRole,
+        kind: loaded.filterKind,
+        limit: loaded.pageSize,
+        offset: offset,
+      );
+
+      if (state is! MomLoaded) return;
+      final latest = state as MomLoaded;
+      // Keep All/Pending/Completed card totals when a tab-scoped page omits them.
+      final merged = MomBySiteModel(
+        items: fetched.siteData.items,
+        pending: fetched.siteData.pending > 0
+            ? fetched.siteData.pending
+            : latest.data.pending,
+        completed: fetched.siteData.completed > 0
+            ? fetched.siteData.completed
+            : latest.data.completed,
+      );
+      emit(latest.copyWith(
+        data: merged,
+        allActivities: fetched.activities,
+        listTotal: fetched.listTotal,
+        currentPage: page,
+        isLoadingPage: false,
+        isFiltering: false,
+      ));
+    } catch (e) {
+      if (state is MomLoaded) {
+        emit((state as MomLoaded).copyWith(
+          isLoadingPage: false,
+          isFiltering: false,
+          actionError: () => 'Failed to load page.',
+        ));
+      }
     }
   }
 
@@ -435,6 +704,8 @@ class MomBloc extends Bloc<MomEvent, MomState> {
         actionMessage: () => null,
         momSendSuccess: false,
       ));
+      // Refetch Completed/Pending counts after tickets / MOM work.
+      add(const LoadMomBySite(isRefresh: true));
     }
   }
 
@@ -495,10 +766,19 @@ class MomBloc extends Bloc<MomEvent, MomState> {
       await _ensureChecklistDoesNotBlockMom(event.activityId);
 
       // Same API as Governance: POST /activities/{id}/mom
-      final updatedAct = await dataSource.sendMomEmail(
+      var updatedAct = await dataSource.sendMomEmail(
         activityId: event.activityId,
         payload: event.payload,
       );
+      // Ensure UI flips to green "Sent" even if API omits mom.sentAt.
+      if (!updatedAct.isSent) {
+        updatedAct = updatedAct.copyWith(
+          statusLabel: 'Sent',
+          mom: updatedAct.mom.copyWith(
+            sentAt: DateTime.now().toUtc().toIso8601String(),
+          ),
+        );
+      }
 
       // Refresh site activities list (same as governance refresh after MOM).
       List<MomActivityModel> updatedActivities = current.siteActivities

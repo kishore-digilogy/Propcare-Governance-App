@@ -41,13 +41,11 @@ class _ClockInPageState extends State<ClockInPage> {
   bool _refreshingLocation = false;
 
   bool _isServerCheckedIn = false;
-  String? _serverCheckedInActivityId;
   bool _isLoadingServerStatus = true;
   bool _isBusy = false;
 
   List<LinkableVisit> _linkableVisits = [];
   LinkableVisit? _selectedVisit;
-  bool _loadingActivities = false;
   final _attendanceDs = AttendanceRemoteDataSourceImpl();
 
   @override
@@ -57,17 +55,8 @@ class _ClockInPageState extends State<ClockInPage> {
     if (_controller.booting) {
       _controller.bootstrap();
     }
-    // Fast paint first (last-known / high), then refine in background.
-    unawaited(_controller.refreshCurrentPosition(silent: true));
-    unawaited(
-      Future<void>.delayed(const Duration(milliseconds: 400), () {
-        if (!mounted) return;
-        unawaited(
-          _controller.refreshCurrentPosition(silent: true, forceFresh: true),
-        );
-      }),
-    );
-    _startLocationListener();
+    // Only read GPS after permission is already granted. Never auto-prompt.
+    unawaited(_prepareLocationIfPermitted());
 
     _trackingSub = LocationTrackingService.instance.statusStream.listen((_) {
       if (mounted) setState(() {});
@@ -77,7 +66,29 @@ class _ClockInPageState extends State<ClockInPage> {
     _checkServerAttendanceStatus();
   }
 
+  Future<void> _prepareLocationIfPermitted() async {
+    if (!await hasGrantedLocationPermission()) return;
+    if (!mounted) return;
+    unawaited(_controller.refreshCurrentPosition(silent: true));
+    unawaited(
+      Future<void>.delayed(const Duration(milliseconds: 400), () {
+        if (!mounted) return;
+        unawaited(
+          _controller.refreshCurrentPosition(silent: true, forceFresh: true),
+        );
+      }),
+    );
+    // Continuous attendance tracking only while clocked in.
+    if (_isCheckedIn) _startLocationListener();
+  }
+
+  Future<void> _stopLocationListener() async {
+    await _locationSub?.cancel();
+    _locationSub = null;
+  }
+
   void _startLocationListener() {
+    if (_locationSub != null) return;
     try {
       _locationSub = Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
@@ -103,9 +114,6 @@ class _ClockInPageState extends State<ClockInPage> {
         _checkServerAttendanceStatus(),
         _controller.refreshCurrentPosition(forceFresh: true, silent: true),
       ]);
-      if (_isCheckedIn) {
-        await _loadLinkableVisits();
-      }
     } finally {
       if (mounted) setState(() => _isLoadingServerStatus = false);
     }
@@ -207,16 +215,18 @@ class _ClockInPageState extends State<ClockInPage> {
       );
     }
 
+    _startLocationListener();
     if (mounted) {
       setState(() {
         _isServerCheckedIn = true;
-        _serverCheckedInActivityId = actId;
         _linkableVisits = active.linkableVisits;
         if (actId != null) {
           final match = _linkableVisits.where((v) => v.id == actId).toList();
           _selectedVisit = match.isNotEmpty
               ? match.first
               : LinkableVisit(id: actId, title: 'Linked visit');
+        } else {
+          _selectedVisit = null;
         }
       });
     }
@@ -228,7 +238,6 @@ class _ClockInPageState extends State<ClockInPage> {
       final active = await _attendanceDs.getActiveAttendanceResult();
       if (active.active) {
         await _applyActiveSession(active);
-        unawaited(_loadLinkableVisits(siteId: active.siteId));
         return;
       }
 
@@ -241,10 +250,10 @@ class _ClockInPageState extends State<ClockInPage> {
       if (LocationTrackingService.instance.isTracking) {
         await LocationTrackingService.instance.stopTracking();
       }
+      await _stopLocationListener();
       if (mounted) {
         setState(() {
           _isServerCheckedIn = false;
-          _serverCheckedInActivityId = null;
           _selectedVisit = null;
           _linkableVisits = [];
         });
@@ -262,10 +271,12 @@ class _ClockInPageState extends State<ClockInPage> {
             final saved = HiveStorage.getString(
               StorageKeys.activeTrackingActivityId,
             );
-            _serverCheckedInActivityId =
-                (saved != null && saved.isNotEmpty && saved != 'duty_tracking')
-                    ? saved
-                    : null;
+            if (saved != null &&
+                saved.isNotEmpty &&
+                saved != 'duty_tracking' &&
+                _selectedVisit == null) {
+              _selectedVisit = LinkableVisit(id: saved, title: 'Linked visit');
+            }
           });
         }
       }
@@ -278,12 +289,16 @@ class _ClockInPageState extends State<ClockInPage> {
 
   Future<bool> _ensureLocationPermissionsForDuty({
     String actionLabel = 'check in',
+    bool requireAlways = true,
   }) {
-    // Blocks check-in/out API until GPS on + Always + notifications.
+    // Check-in needs Always so duty tracking can continue in background.
+    // Check-out only needs a one-shot GPS fix; tracking must stop after.
     return ensureDutyPermissionsForApi(
       context,
       actionLabel: actionLabel,
       requireMobile: _controller.isMobile,
+      requireAlways: requireAlways,
+      requireNotifications: requireAlways,
     );
   }
 
@@ -293,33 +308,6 @@ class _ClockInPageState extends State<ClockInPage> {
         msg.contains('not checked in') ||
         msg.contains('already checked out') ||
         msg.contains('no open session');
-  }
-
-  Future<void> _loadLinkableVisits({String? siteId}) async {
-    if (!_isCheckedIn && siteId == null) {
-      if (mounted) setState(() => _linkableVisits = []);
-      return;
-    }
-    if (mounted) setState(() => _loadingActivities = true);
-    try {
-      final visits = await _attendanceDs.getLinkableVisits(
-        siteId: siteId ?? HiveStorage.getString(StorageKeys.activeTrackingSiteId),
-      );
-      if (!mounted) return;
-      setState(() {
-        _linkableVisits = visits;
-        _loadingActivities = false;
-        if (_serverCheckedInActivityId != null) {
-          final locked = visits
-              .where((v) => v.id == _serverCheckedInActivityId)
-              .toList();
-          if (locked.isNotEmpty) _selectedVisit = locked.first;
-        }
-      });
-    } catch (e) {
-      developer.log('Linkable visits: $e', name: 'ClockInPage');
-      if (mounted) setState(() => _loadingActivities = false);
-    }
   }
 
   /// Returns a site UUID only when present and shaped like a UUID; otherwise null.
@@ -338,6 +326,7 @@ class _ClockInPageState extends State<ClockInPage> {
     String title = 'Link a site visit (optional)',
     String subtitle =
         'Select a governance visit for this check-in, or skip for daily duty only.',
+    bool requireSelection = false,
   }) async {
     if (visits.isEmpty) return null;
     return showModalBottomSheet<LinkableVisit>(
@@ -465,101 +454,40 @@ class _ClockInPageState extends State<ClockInPage> {
                     },
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: Text(
-                      'Skip — daily duty only',
-                      style: GoogleFonts.outfit(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.grey,
+                if (!requireSelection)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(
+                        'Skip — daily duty only',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.grey,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(
+                        'Cancel',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.grey,
+                        ),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
         );
       },
     );
-  }
-
-  Future<void> _showActivityPicker() async {
-    if (!_isCheckedIn) {
-      AppSnackBar.info(
-        context,
-        title: 'Check in first',
-        message: 'Site visits can be linked after you check in.',
-      );
-      return;
-    }
-    await _loadLinkableVisits();
-    if (!mounted) return;
-    if (_linkableVisits.isEmpty) {
-      AppSnackBar.info(
-        context,
-        title: 'No visits',
-        message: 'No linkable site visits for this check-in.',
-      );
-      return;
-    }
-    final selected = await _showLinkableVisitSheet(
-      visits: _linkableVisits,
-      selected: _selectedVisit,
-    );
-    if (selected == null || !mounted) return;
-    await _linkVisit(selected);
-  }
-
-  Future<void> _linkVisit(LinkableVisit? visit) async {
-    try {
-      final result = await _attendanceDs.linkActiveActivity(visit?.id);
-      final actId = result.activityId ?? visit?.id;
-      if (actId != null && actId.isNotEmpty) {
-        await HiveStorage.put(StorageKeys.activeTrackingActivityId, actId);
-      } else {
-        await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
-      }
-      if (mounted) {
-        setState(() {
-          _selectedVisit = visit;
-          _serverCheckedInActivityId = actId;
-        });
-        AppSnackBar.success(
-          context,
-          title: visit == null ? 'Visit cleared' : 'Visit linked',
-          message: visit == null
-              ? 'Check-in continues as daily duty.'
-              : 'Linked to ${visit.title}.',
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        AppSnackBar.error(
-          context,
-          title: 'Could not link visit',
-          message: e.toString().replaceAll('Exception: ', ''),
-        );
-      }
-    }
-  }
-
-  Future<void> _clearLinkedVisit() async {
-    if (_isCheckedIn) {
-      await _linkVisit(null);
-    } else if (mounted) {
-      setState(() => _selectedVisit = null);
-    }
-  }
-
-  Future<void> _promptLinkableVisits(List<LinkableVisit> visits) async {
-    if (!mounted || visits.isEmpty) return;
-    final selected = await _showLinkableVisitSheet(visits: visits);
-    if (selected != null) {
-      await _linkVisit(selected);
-    }
   }
 
   /// Reuse map/stream fix when fresh enough — avoids a second cold GPS wait.
@@ -593,6 +521,87 @@ class _ClockInPageState extends State<ClockInPage> {
     return uploaded.id;
   }
 
+  /// Ask whether this check-in is Daily Duty or an Activity visit.
+  /// Returns `true` = activity, `false` = daily duty, `null` = cancelled.
+  Future<bool?> _askDailyDutyOrActivity() async {
+    return showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'What are you checking in for?',
+                    style: GoogleFonts.outfit(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.secondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Choose Daily Duty or link this clock-in to a site visit activity.',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12.5,
+                      color: AppColors.grey,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _CheckInModeTile(
+                    icon: Icons.work_outline_rounded,
+                    title: 'Daily Duty',
+                    subtitle: 'General field duty — no site visit linked',
+                    onTap: () => Navigator.pop(ctx, false),
+                  ),
+                  const SizedBox(height: 10),
+                  _CheckInModeTile(
+                    icon: Icons.assignment_outlined,
+                    title: 'Activity',
+                    subtitle: 'Link check-in to a governance site visit',
+                    onTap: () => Navigator.pop(ctx, true),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: Text(
+                      'Cancel',
+                      style: GoogleFonts.outfit(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.grey,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _handleCheckIn() async {
     if (_isBusy) return;
 
@@ -605,6 +614,53 @@ class _ClockInPageState extends State<ClockInPage> {
       unawaited(_controller.refreshCurrentPosition(silent: true));
     }
     if (!mounted) return;
+
+    // Ask Daily Duty vs Activity before odometer / API.
+    final wantActivity = await _askDailyDutyOrActivity();
+    if (wantActivity == null || !mounted) return;
+
+    LinkableVisit? selectedForCheckIn;
+    if (wantActivity) {
+      try {
+        final visits = await _attendanceDs.getLinkableVisits(
+          siteId: HiveStorage.getString(StorageKeys.activeTrackingSiteId),
+        );
+        if (!mounted) return;
+        setState(() => _linkableVisits = visits);
+        if (visits.isEmpty) {
+          AppSnackBar.info(
+            context,
+            title: 'No activities',
+            message:
+                'No linkable site visits found. Check in as Daily Duty instead, or try again later.',
+          );
+          return;
+        }
+        selectedForCheckIn = await _showLinkableVisitSheet(
+          visits: visits,
+          selected: _selectedVisit,
+          title: 'Select activity',
+          subtitle:
+              'Pick the site visit for this check-in. Required for Activity mode.',
+          requireSelection: true,
+        );
+        if (selectedForCheckIn == null || !mounted) {
+          // User cancelled activity list — abort check-in.
+          return;
+        }
+      } catch (e) {
+        if (mounted) {
+          AppSnackBar.error(
+            context,
+            title: 'Could not load activities',
+            message: e.toString().replaceAll('Exception: ', ''),
+          );
+        }
+        return;
+      }
+    } else if (mounted) {
+      setState(() => _selectedVisit = null);
+    }
 
     final capture = await OdometerCapturePage.open(
       context,
@@ -661,10 +717,15 @@ class _ClockInPageState extends State<ClockInPage> {
       final loc = results[1] as LocationResult;
       final device = results[2]! as Map<String, dynamic>;
 
+      final activityIdForCheckIn = selectedForCheckIn?.id.trim();
       AttendanceDutyResult duty;
       try {
         final apiSw = Stopwatch()..start();
         duty = await _attendanceDs.dutyCheckIn(
+          activityId: (activityIdForCheckIn != null &&
+                  activityIdForCheckIn.isNotEmpty)
+              ? activityIdForCheckIn
+              : null,
           latitude: loc.latitude,
           longitude: loc.longitude,
           accuracy: loc.accuracy,
@@ -674,6 +735,7 @@ class _ClockInPageState extends State<ClockInPage> {
           device: device,
           odometerUploadId: uploadId,
           odometerReading: capture.readingKm,
+          remarks: capture.remarks,
           // Always false — mock GPS is rejected by stage with 422
           mockLocation: false,
           locationPermission: 'granted',
@@ -695,10 +757,6 @@ class _ClockInPageState extends State<ClockInPage> {
               message: 'Restored your open attendance session.',
             );
           }
-          if (active.linkableVisits.isNotEmpty &&
-              active.activityId == null) {
-            unawaited(_promptLinkableVisits(active.linkableVisits));
-          }
           return;
         }
         rethrow;
@@ -708,14 +766,32 @@ class _ClockInPageState extends State<ClockInPage> {
       final sessionId = duty.sessionId;
 
       await HiveStorage.put(StorageKeys.isDutyCheckedIn, true);
-      await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
+      final linkedActivityId = (duty.activityId != null &&
+              duty.activityId!.isNotEmpty)
+          ? duty.activityId
+          : activityIdForCheckIn;
+      if (linkedActivityId != null && linkedActivityId.isNotEmpty) {
+        await HiveStorage.put(
+          StorageKeys.activeTrackingActivityId,
+          linkedActivityId,
+        );
+      } else {
+        await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
+      }
       if (resolvedSiteId != null && resolvedSiteId.isNotEmpty) {
         await HiveStorage.put(StorageKeys.activeTrackingSiteId, resolvedSiteId);
+      } else if (selectedForCheckIn?.siteId != null &&
+          selectedForCheckIn!.siteId!.isNotEmpty) {
+        await HiveStorage.put(
+          StorageKeys.activeTrackingSiteId,
+          selectedForCheckIn.siteId,
+        );
       }
-      if (duty.siteName != null && duty.siteName!.isNotEmpty) {
+      final siteName = duty.siteName ?? selectedForCheckIn?.siteName;
+      if (siteName != null && siteName.isNotEmpty) {
         await HiveStorage.put(
           StorageKeys.activeTrackingSiteName,
-          duty.siteName,
+          siteName,
         );
       }
       if (sessionId != null && sessionId.isNotEmpty) {
@@ -732,14 +808,15 @@ class _ClockInPageState extends State<ClockInPage> {
       );
 
       await LocationTrackingService.instance.startTracking(
-        siteId: resolvedSiteId,
+        siteId: resolvedSiteId ?? selectedForCheckIn?.siteId,
         sessionId: sessionId,
-        siteName: duty.siteName ?? 'Field Duty',
+        siteName: siteName ?? 'Field Duty',
         checkInAt: DateTime.tryParse(loc.capturedAt),
         initialLocation: loc,
         recommendedPingSeconds: duty.recommendedPingSeconds,
         minPingIntervalSeconds: duty.minPingIntervalSeconds,
       );
+      _startLocationListener();
       await HiveStorage.put(
         StorageKeys.activeTrackingStartTime,
         loc.capturedAt,
@@ -760,23 +837,19 @@ class _ClockInPageState extends State<ClockInPage> {
       if (mounted) {
         setState(() {
           _isServerCheckedIn = true;
-          _serverCheckedInActivityId = duty.activityId;
           _linkableVisits = duty.linkableVisits;
-          _selectedVisit = null;
+          _selectedVisit = selectedForCheckIn;
         });
         AppSnackBar.success(
           context,
           title: 'Checked In',
-          message:
-              'Successfully checked in for duty. Location tracking started.',
+          message: selectedForCheckIn != null
+              ? 'Checked in for ${selectedForCheckIn.title}. Location tracking started.'
+              : 'Successfully checked in for daily duty. Location tracking started.',
         );
       }
 
-      if (duty.linkableVisits.isNotEmpty) {
-        unawaited(_promptLinkableVisits(duty.linkableVisits));
-      } else {
-        unawaited(_loadLinkableVisits(siteId: resolvedSiteId));
-      }
+      // Visit is locked at check-in — no post check-in visits list / re-prompt.
     } catch (e) {
       if (mounted) {
         final msg = e.toString().toLowerCase();
@@ -843,6 +916,7 @@ class _ClockInPageState extends State<ClockInPage> {
 
     final hasGps = await _ensureLocationPermissionsForDuty(
       actionLabel: 'check out',
+      requireAlways: false,
     );
     if (!hasGps || !mounted) return;
 
@@ -954,6 +1028,7 @@ class _ClockInPageState extends State<ClockInPage> {
       // Stop capture/pings first so nothing else is sent after checkout.
       await HiveStorage.put(StorageKeys.isDutyCheckedIn, false);
       await LocationTrackingService.instance.stopTracking();
+      await _stopLocationListener();
       await HiveStorage.delete(StorageKeys.activeTrackingActivityId);
       await HiveStorage.delete(StorageKeys.activeTrackingSiteId);
       await HiveStorage.delete(StorageKeys.activeTrackingSessionId);
@@ -974,7 +1049,6 @@ class _ClockInPageState extends State<ClockInPage> {
       if (mounted) {
         setState(() {
           _isServerCheckedIn = false;
-          _serverCheckedInActivityId = null;
           _selectedVisit = null;
           _linkableVisits = [];
         });
@@ -1059,13 +1133,10 @@ class _ClockInPageState extends State<ClockInPage> {
             controller: _controller,
             isCheckedIn: _isCheckedIn,
             isLoading: _isLoadingServerStatus || _isBusy,
-            loadingActivities: _loadingActivities,
             selectedVisit: _selectedVisit,
             batteryPercent: _controller.battery,
             isRefreshingLocation: _refreshingLocation,
             onRefreshLocation: _refreshLocation,
-            onPickActivity: _showActivityPicker,
-            onClearActivity: _clearLinkedVisit,
             onCheckIn: _handleCheckIn,
             onCheckOut: _handleCheckOut,
           ),
@@ -1384,13 +1455,10 @@ class _TodayAttendanceTab extends StatelessWidget {
   final AppController controller;
   final bool isCheckedIn;
   final bool isLoading;
-  final bool loadingActivities;
   final LinkableVisit? selectedVisit;
   final int batteryPercent;
   final bool isRefreshingLocation;
   final VoidCallback onRefreshLocation;
-  final VoidCallback onPickActivity;
-  final VoidCallback onClearActivity;
   final VoidCallback onCheckIn;
   final VoidCallback onCheckOut;
 
@@ -1399,13 +1467,10 @@ class _TodayAttendanceTab extends StatelessWidget {
     required this.controller,
     required this.isCheckedIn,
     required this.isLoading,
-    required this.loadingActivities,
     required this.selectedVisit,
     required this.batteryPercent,
     required this.isRefreshingLocation,
     required this.onRefreshLocation,
-    required this.onPickActivity,
-    required this.onClearActivity,
     required this.onCheckIn,
     required this.onCheckOut,
   });
@@ -1474,11 +1539,11 @@ class _TodayAttendanceTab extends StatelessWidget {
                   ),
                 ],
               ),
-              // Linkable visit — only shown once checked in (clock-out state).
-              if (isCheckedIn) ...[
+              // After activity check-in: show linked visit read-only (no clear/change).
+              // Daily duty check-in: hide visits UI entirely.
+              if (isCheckedIn && hasSelection) ...[
                 const SizedBox(height: 12),
                 _InfoContainer(
-                  onTap: loadingActivities ? null : onPickActivity,
                   child: Row(
                     children: [
                       Container(
@@ -1488,10 +1553,8 @@ class _TodayAttendanceTab extends StatelessWidget {
                           color: AppColors.primary.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Icon(
-                          hasSelection
-                              ? Icons.link_rounded
-                              : Icons.apartment_rounded,
+                        child: const Icon(
+                          Icons.link_rounded,
                           size: 18,
                           color: AppColors.primary,
                         ),
@@ -1502,9 +1565,7 @@ class _TodayAttendanceTab extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              hasSelection
-                                  ? 'LINKED SITE VISIT'
-                                  : 'SITE VISIT (OPTIONAL)',
+                              'LINKED SITE VISIT',
                               style: GoogleFonts.outfit(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
@@ -1514,37 +1575,26 @@ class _TodayAttendanceTab extends StatelessWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              loadingActivities
-                                  ? 'Loading visits…'
-                                  : hasSelection
-                                      ? [
-                                          if (selectedVisit!.siteName != null &&
-                                              selectedVisit!
-                                                  .siteName!.isNotEmpty)
-                                            selectedVisit!.siteName!,
-                                          selectedVisit!.title,
-                                        ].join(' — ')
-                                      : 'Tap to link a site visit',
+                              [
+                                if (selectedVisit!.siteName != null &&
+                                    selectedVisit!.siteName!.isNotEmpty)
+                                  selectedVisit!.siteName!,
+                                selectedVisit!.title,
+                              ].join(' — '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.outfit(
                                 fontSize: 13,
-                                fontWeight: hasSelection
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: hasSelection
-                                    ? AppColors.secondary
-                                    : AppColors.grey,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.secondary,
                               ),
                             ),
                             Text(
-                              hasSelection
-                                  ? [
-                                      if (selectedVisit!.role.isNotEmpty)
-                                        selectedVisit!.role,
-                                      selectedVisit!.statusBucket,
-                                    ].join(' · ')
-                                  : 'Daily duty works without a visit',
+                              [
+                                if (selectedVisit!.role.isNotEmpty)
+                                  selectedVisit!.role,
+                                selectedVisit!.statusBucket,
+                              ].join(' · '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.outfit(
@@ -1555,32 +1605,6 @@ class _TodayAttendanceTab extends StatelessWidget {
                           ],
                         ),
                       ),
-                      if (loadingActivities)
-                        const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      else if (hasSelection)
-                        IconButton(
-                          tooltip: 'Clear visit link',
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 32,
-                          ),
-                          onPressed: onClearActivity,
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: Color(0xFF94A3B8),
-                          ),
-                        )
-                      else
-                        const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.grey,
-                        ),
                     ],
                   ),
                 ),
@@ -1963,6 +1987,81 @@ class _SlideToActionState extends State<_SlideToAction>
           ),
         );
       },
+    );
+  }
+}
+
+class _CheckInModeTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _CheckInModeTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFFF8FAFC),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: AppColors.primary, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: GoogleFonts.outfit(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.secondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        color: AppColors.grey,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: Color(0xFF94A3B8),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

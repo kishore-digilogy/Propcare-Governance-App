@@ -13,7 +13,6 @@ const _kBorder = Color(0xFFE2E8F0);
 
 /// Full in-app interactive Report Viewer screen.
 /// Chart-first layout: status breakdown + zone chips, then compact detail cards.
-/// Table view remains available as a secondary toggle.
 class ReportViewerPage extends StatefulWidget {
   final String title;
   final String csvContent;
@@ -25,6 +24,10 @@ class ReportViewerPage extends StatefulWidget {
   /// the page becomes active. Defaults to true for standalone pushes.
   final bool isActive;
 
+  /// When true, render without Scaffold/SafeArea so a parent NestedScrollView
+  /// can drive the primary scroll (sticky report chips).
+  final bool nestUnderParentScroll;
+
   const ReportViewerPage({
     super.key,
     required this.title,
@@ -33,6 +36,7 @@ class ReportViewerPage extends StatefulWidget {
     this.showBackButton,
     this.onBack,
     this.isActive = true,
+    this.nestUnderParentScroll = false,
   });
 
   @override
@@ -44,7 +48,6 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
   List<String> _headers = [];
   List<List<String>> _allRows = [];
   List<List<String>> _searchRows = [];
-  bool _isCardView = true; // Chart + compact cards is default
   bool _isLoading = false;
   bool _hasAttemptedLoad = false;
   String? _errorMessage;
@@ -54,6 +57,9 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
 
   String? _selectedStatus;
   String? _selectedZone;
+
+  static const int _pageSize = 10;
+  int _currentPage = 1;
 
   // Column indexes (resolved after parse)
   int _titleIdx = -1;
@@ -122,6 +128,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
           _searchRows = List.from(_allRows);
           _selectedStatus = null;
           _selectedZone = null;
+          _currentPage = 1;
           _isLoading = false;
         });
       }
@@ -278,6 +285,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
         );
         if (!stillPresent) _selectedZone = null;
       }
+      _currentPage = 1;
     });
   }
 
@@ -286,7 +294,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
     return row[idx].trim();
   }
 
-  /// Rows after search + status + zone filters (what cards/table show).
+  /// Rows after search + status + zone filters.
   List<List<String>> get _displayRows {
     var rows = _searchRows;
     if (_selectedStatus != null && _statusIdx >= 0) {
@@ -302,6 +310,22 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
           .toList();
     }
     return rows;
+  }
+
+  int get _totalPages {
+    final total = _displayRows.length;
+    if (total <= 0) return 1;
+    return ((total + _pageSize - 1) ~/ _pageSize).clamp(1, 999999);
+  }
+
+  List<List<String>> get _pageRows {
+    final rows = _displayRows;
+    if (rows.isEmpty) return const [];
+    final page = _currentPage.clamp(1, _totalPages);
+    final start = (page - 1) * _pageSize;
+    if (start >= rows.length) return const [];
+    final end = (start + _pageSize).clamp(0, rows.length);
+    return rows.sublist(start, end);
   }
 
   /// Status counts from search-filtered rows (zone filter does not shrink chart).
@@ -345,147 +369,153 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
   @override
   Widget build(BuildContext context) {
     // No AppBar title row — chips / shell already name the report.
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      body: SafeArea(
-        child: _isLoading
-            ? Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const CircularProgressIndicator(color: _kBlue),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Loading ${widget.title}...',
+    final Widget body;
+    if (_isLoading) {
+      body = Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(color: _kBlue),
+            const SizedBox(height: 16),
+            Text(
+              'Loading ${widget.title}...',
+              style: GoogleFonts.outfit(
+                fontSize: 14,
+                color: _kSlate,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      );
+    } else if (_errorMessage != null) {
+      body = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: _accessDenied
+                      ? const Color(0xFFF1F5F9)
+                      : const Color(0xFFFEE2E2),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  _accessDenied
+                      ? Icons.lock_outline_rounded
+                      : Icons.error_outline_rounded,
+                  size: 32,
+                  color: _accessDenied
+                      ? const Color(0xFF64748B)
+                      : Colors.redAccent,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                _errorTitle ??
+                    (_accessDenied ? 'Access Restricted' : 'Unable to Load'),
+                textAlign: TextAlign.center,
+                style: GoogleFonts.outfit(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.outfit(
+                  fontSize: 14,
+                  height: 1.4,
+                  color: AppColors.secondary,
+                ),
+              ),
+              if (!_accessDenied) ...[
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: _loadReportData,
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('Retry'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _kBlue,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    } else {
+      body = Column(
+        children: [
+          _buildSearchAndMetaBar(),
+          const Divider(height: 1, color: _kBorder),
+          Expanded(
+            child: _headers.isEmpty
+                ? Center(
+                    child: Text(
+                      'No data returned for this report.',
                       style: GoogleFonts.outfit(
                         fontSize: 14,
                         color: _kSlate,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            : _errorMessage != null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 64,
-                            height: 64,
-                            decoration: BoxDecoration(
-                              color: _accessDenied
-                                  ? const Color(0xFFF1F5F9)
-                                  : const Color(0xFFFEE2E2),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              _accessDenied
-                                  ? Icons.lock_outline_rounded
-                                  : Icons.error_outline_rounded,
-                              size: 32,
-                              color: _accessDenied
-                                  ? const Color(0xFF64748B)
-                                  : Colors.redAccent,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            _errorTitle ??
-                                (_accessDenied
-                                    ? 'Access Restricted'
-                                    : 'Unable to Load'),
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.outfit(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF0F172A),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _errorMessage!,
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.outfit(
-                              fontSize: 14,
-                              height: 1.4,
-                              color: AppColors.secondary,
-                            ),
-                          ),
-                          if (!_accessDenied) ...[
-                            const SizedBox(height: 16),
-                            ElevatedButton.icon(
-                              onPressed: _loadReportData,
-                              icon: const Icon(Icons.refresh_rounded, size: 16),
-                              label: const Text('Retry'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _kBlue,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
                       ),
                     ),
                   )
-                : Column(
-                    children: [
-                      _buildSearchAndMetaBar(),
-                      const Divider(height: 1, color: _kBorder),
-                      Expanded(
-                        child: _headers.isEmpty
-                            ? Center(
-                                child: Text(
-                                  'No data returned for this report.',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 14,
-                                    color: _kSlate,
-                                  ),
-                                ),
-                              )
-                            : _displayRows.isEmpty
-                                ? Center(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.search_off_rounded,
-                                          size: 40,
-                                          color: _kSlate,
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          'No matching rows found',
-                                          style: GoogleFonts.outfit(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.secondary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          'Try clearing search or filters',
-                                          style: GoogleFonts.outfit(
-                                            fontSize: 12,
-                                            color: _kSlate,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                : _isCardView
-                                    ? _buildChartAndCards()
-                                    : _buildTableView(),
-                      ),
-                    ],
-                  ),
-      ),
+                : _displayRows.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.search_off_rounded,
+                              size: 40,
+                              color: _kSlate,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'No matching rows found',
+                              style: GoogleFonts.outfit(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.secondary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Try clearing search or filters',
+                              style: GoogleFonts.outfit(
+                                fontSize: 12,
+                                color: _kSlate,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : _buildChartAndCards(),
+          ),
+        ],
+      );
+    }
+
+    if (widget.nestUnderParentScroll) {
+      return ColoredBox(
+        color: Colors.white,
+        child: body,
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      body: SafeArea(child: body),
     );
   }
 
@@ -577,7 +607,6 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  _buildViewToggle(),
                   IconButton(
                     tooltip: 'Copy data as CSV',
                     visualDensity: VisualDensity.compact,
@@ -602,114 +631,149 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
     );
   }
 
-  Widget _buildViewToggle() {
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _toggleBtn(
-            label: 'Cards',
-            selected: _isCardView,
-            onTap: () {
-              if (!_isCardView) setState(() => _isCardView = true);
-            },
-          ),
-          _toggleBtn(
-            label: 'Table',
-            selected: !_isCardView,
-            onTap: () {
-              if (_isCardView) setState(() => _isCardView = false);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _toggleBtn({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: selected ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
-                ]
-              : null,
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.outfit(
-            fontSize: 11,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? _kBlue : _kSlate,
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildChartAndCards() {
     final statusCounts = _statusCounts;
     final zones = _zoneOptions;
-    final rows = _displayRows;
+    final pageRows = _pageRows;
+    final total = _displayRows.length;
+    final page = _currentPage.clamp(1, _totalPages);
+    final rowOffset = (page - 1) * _pageSize;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-      children: [
-        if (statusCounts.isNotEmpty) ...[
-          _StatusBreakdownChart(
-            counts: statusCounts,
-            selectedStatus: _selectedStatus,
-            colors: _statusPalette,
-            onSelect: (status) {
-              setState(() {
-                _selectedStatus =
-                    _selectedStatus == status ? null : status;
-              });
-            },
+    return CustomScrollView(
+      // Link to parent NestedScrollView only when embedded under reports chips.
+      primary: widget.nestUnderParentScroll,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              if (statusCounts.isNotEmpty) ...[
+                _StatusBreakdownChart(
+                  counts: statusCounts,
+                  selectedStatus: _selectedStatus,
+                  colors: _statusPalette,
+                  onSelect: (status) {
+                    setState(() {
+                      _selectedStatus =
+                          _selectedStatus == status ? null : status;
+                      _currentPage = 1;
+                    });
+                  },
+                ),
+                const SizedBox(height: 12),
+              ] else ...[
+                _RecordsSummaryStrip(count: _searchRows.length),
+                const SizedBox(height: 12),
+              ],
+            ]),
           ),
-          const SizedBox(height: 12),
-        ] else ...[
-          _RecordsSummaryStrip(count: _searchRows.length),
-          const SizedBox(height: 12),
-        ],
-        if (zones.isNotEmpty) ...[
-          _ZoneFilterChips(
-            zones: zones,
-            selectedZone: _selectedZone,
-            onSelect: (zone) {
-              setState(() {
-                _selectedZone = zone;
-              });
-            },
+        ),
+        if (zones.isNotEmpty)
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _StickyZoneChipsDelegate(
+              zones: zones,
+              selectedZone: _selectedZone,
+              onSelect: (zone) {
+                setState(() {
+                  _selectedZone = zone;
+                  _currentPage = 1;
+                });
+              },
+            ),
           ),
-          const SizedBox(height: 14),
-        ],
-        ...List.generate(rows.length, (index) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _buildCompactCard(rows[index], index),
-          );
-        }),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _buildCompactCard(
+                    pageRows[index],
+                    rowOffset + index,
+                  ),
+                );
+              },
+              childCount: pageRows.length,
+            ),
+          ),
+        ),
+        if (total > _pageSize)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+              child: _buildPaginationBar(
+                total: total,
+                page: page,
+                visible: pageRows.length,
+              ),
+            ),
+          )
+        else
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
+    );
+  }
+
+  Widget _buildPaginationBar({
+    required int total,
+    required int page,
+    required int visible,
+  }) {
+    final totalPages = _totalPages;
+    final start = visible == 0 ? 0 : (page - 1) * _pageSize + 1;
+    final end = visible == 0
+        ? 0
+        : ((page - 1) * _pageSize + visible).clamp(0, total);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: Text(
+              visible == 0
+                  ? 'Showing 0 of $total'
+                  : 'Showing $start–$end of $total',
+              style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                onPressed: page > 1
+                    ? () => setState(() => _currentPage = page - 1)
+                    : null,
+                tooltip: 'Previous page',
+              ),
+              Text(
+                'Page $page of $totalPages',
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.chevron_right_rounded, size: 20),
+                onPressed: page < totalPages
+                    ? () => setState(() => _currentPage = page + 1)
+                    : null,
+                tooltip: 'Next page',
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -823,46 +887,6 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
             ),
           ],
         ],
-      ),
-    );
-  }
-
-  Widget _buildTableView() {
-    final rows = _displayRows;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-        child: DataTable(
-          headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
-          border: TableBorder.all(color: _kBorder, width: 0.8),
-          columns: _headers.map((h) {
-            return DataColumn(
-              label: Text(
-                h,
-                style: GoogleFonts.outfit(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF0F172A),
-                ),
-              ),
-            );
-          }).toList(),
-          rows: List.generate(rows.length, (rowIdx) {
-            final row = rows[rowIdx];
-            return DataRow(
-              cells: List.generate(_headers.length, (colIdx) {
-                final value = colIdx < row.length ? row[colIdx] : '';
-                return DataCell(
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 180),
-                    child: _buildStatusBadge(value),
-                  ),
-                );
-              }),
-            );
-          }),
-        ),
       ),
     );
   }
@@ -1123,6 +1147,53 @@ class _RecordsSummaryStrip extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _StickyZoneChipsDelegate extends SliverPersistentHeaderDelegate {
+  final List<String> zones;
+  final String? selectedZone;
+  final ValueChanged<String?> onSelect;
+
+  _StickyZoneChipsDelegate({
+    required this.zones,
+    required this.selectedZone,
+    required this.onSelect,
+  });
+
+  static const double _extent = 78;
+
+  @override
+  double get minExtent => _extent;
+
+  @override
+  double get maxExtent => _extent;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Material(
+      color: const Color(0xFFF8FAFC),
+      elevation: overlapsContent ? 1.5 : 0,
+      shadowColor: Colors.black26,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+        child: _ZoneFilterChips(
+          zones: zones,
+          selectedZone: selectedZone,
+          onSelect: onSelect,
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _StickyZoneChipsDelegate oldDelegate) {
+    return zones != oldDelegate.zones ||
+        selectedZone != oldDelegate.selectedZone;
   }
 }
 

@@ -11,6 +11,7 @@ import '../../data/models/mom_by_site_model.dart';
 import '../bloc/mom_bloc.dart';
 import '../bloc/mom_event.dart';
 import '../bloc/mom_state.dart';
+import '../mom_list_refresh.dart';
 import '../widgets/mom_activity_form_view.dart';
 import '../widgets/mom_filter_bar.dart';
 
@@ -25,27 +26,74 @@ const _kDarkText = Color(0xFF0F172A);
 /// activities table (Image 9) and site activity MOM form views (Image 10).
 class MomPage extends StatelessWidget {
   final MomBloc? bloc;
-  const MomPage({super.key, this.bloc});
+  /// 0 = All, 1 = Pending (MOM Pend), 2 = Completed (MOM Done)
+  final int? initialTabIndex;
+  final String? initialFromDate;
+  final String? initialToDate;
+  final bool? initialOps;
+  final String? initialRole;
+  final String? initialKind;
+  final bool showBackButton;
+  /// From dashboard MOM Done/Pend — hide All/Pending/Completed cards.
+  final bool fromDashboard;
+  /// Shell IndexedStack: refetch `/activities/mom` when this tab is shown.
+  final bool isActive;
+
+  const MomPage({
+    super.key,
+    this.bloc,
+    this.initialTabIndex,
+    this.initialFromDate,
+    this.initialToDate,
+    this.initialOps,
+    this.initialRole,
+    this.initialKind,
+    this.showBackButton = false,
+    this.fromDashboard = false,
+    this.isActive = true,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (bloc != null) {
       return BlocProvider<MomBloc>.value(
         value: bloc!,
-        child: const _MomView(),
+        child: _MomView(
+          showBackButton: showBackButton,
+          fromDashboard: fromDashboard,
+          isActive: isActive,
+        ),
       );
     }
     return BlocProvider(
       create: (_) => MomBloc(
         dataSource: MomRemoteDataSourceImpl(),
-      )..add(const LoadMomBySite()),
-      child: const _MomView(),
+      )..add(LoadMomBySite(
+          initialFromDate: initialFromDate,
+          initialToDate: initialToDate,
+          initialTabIndex: initialTabIndex,
+          initialOps: initialOps,
+          initialRole: initialRole,
+          initialKind: initialKind,
+        )),
+      child: _MomView(
+        showBackButton: showBackButton,
+        fromDashboard: fromDashboard,
+        isActive: isActive,
+      ),
     );
   }
 }
 
 class _MomView extends StatefulWidget {
-  const _MomView();
+  final bool showBackButton;
+  final bool fromDashboard;
+  final bool isActive;
+  const _MomView({
+    this.showBackButton = false,
+    this.fromDashboard = false,
+    this.isActive = true,
+  });
 
   @override
   State<_MomView> createState() => _MomViewState();
@@ -53,25 +101,120 @@ class _MomView extends StatefulWidget {
 
 class _MomViewState extends State<_MomView> {
   final TextEditingController _searchController = TextEditingController();
-  ValueNotifier<bool>? _shellHideBottomNav;
+  ShellHideBottomNav? _shellHideBottomNav;
+  bool _refreshListenerBound = false;
+  bool _pendingRefresh = false;
 
   void _syncShellBottomNav(MomState state) {
     final hide = state is MomLoaded && state.selectedSite != null;
-    final n = _shellHideBottomNav;
-    if (n != null && n.value != hide) n.value = hide;
+    _shellHideBottomNav?.set('mom', hide);
+  }
+
+  void _refreshMomList() {
+    if (!mounted) return;
+    final bloc = context.read<MomBloc>();
+    final state = bloc.state;
+    if (state is MomInitial || state is MomLoading) {
+      _pendingRefresh = true;
+      return;
+    }
+    if (state is MomLoaded || state is MomError) {
+      _pendingRefresh = false;
+      bloc.add(const LoadMomBySite(isRefresh: true));
+    }
+  }
+
+  void _onMomListRefreshRequested() {
+    _refreshMomList();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_refreshListenerBound) {
+      _refreshListenerBound = true;
+      MomListRefresh.notifier.addListener(_onMomListRefreshRequested);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _MomView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive && widget.isActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refreshMomList();
+      });
+    }
   }
 
   @override
   void dispose() {
-    if (_shellHideBottomNav != null) _shellHideBottomNav!.value = false;
+    MomListRefresh.notifier.removeListener(_onMomListRefreshRequested);
+    _shellHideBottomNav?.clear('mom');
     _searchController.dispose();
     super.dispose();
+  }
+
+  Widget _buildDashboardStatusBanner(MomLoaded state) {
+    final tab = state.selectedTabIndex;
+    final String label;
+    final int count;
+    final Color color;
+    final IconData icon;
+    // API already scoped by tab=pending|completed — use returned list length.
+    final apiCount = state.allActivities.length;
+    switch (tab) {
+      case 1:
+        label = 'Pending';
+        count = apiCount > 0 ? apiCount : state.pendingCount;
+        color = _kAmber;
+        icon = Icons.access_time_rounded;
+      case 2:
+        label = 'Completed';
+        count = apiCount > 0 ? apiCount : state.completedCount;
+        color = _kGreen;
+        icon = Icons.check_circle_outline_rounded;
+      default:
+        label = 'All';
+        count = state.allCount;
+        color = _kBlue;
+        icon = Icons.mail_outline_rounded;
+    }
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: GoogleFonts.outfit(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          '$count',
+          style: GoogleFonts.outfit(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            color: _kDarkText,
+          ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     _shellHideBottomNav ??= ShellBackScope.maybeOf(context)?.hideBottomNav;
-    return BlocBuilder<MomBloc, MomState>(
+    return BlocListener<MomBloc, MomState>(
+      listenWhen: (prev, curr) =>
+          _pendingRefresh && (curr is MomLoaded || curr is MomError),
+      listener: (context, state) {
+        _refreshMomList();
+      },
+      child: BlocBuilder<MomBloc, MomState>(
       buildWhen: (prev, curr) {
         final prevSite = prev is MomLoaded ? prev.selectedSite : null;
         final currSite = curr is MomLoaded ? curr.selectedSite : null;
@@ -102,6 +245,39 @@ class _MomViewState extends State<_MomView> {
                 children: [
                   // PropCare Top Header
                   const AppTopHeader(),
+                  if (widget.showBackButton)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () {
+                            if (canGoBackToSites) {
+                              context
+                                  .read<MomBloc>()
+                                  .add(const BackToMomSitesList());
+                              return;
+                            }
+                            Navigator.of(context).maybePop();
+                          },
+                          icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                          label: Text(
+                            'Back',
+                            style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          style: TextButton.styleFrom(
+                            foregroundColor: _kBlue,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // Main Content Area
                   Expanded(
@@ -165,6 +341,7 @@ class _MomViewState extends State<_MomView> {
           ),
         );
       },
+    ),
     );
   }
 
@@ -380,7 +557,11 @@ class _MomViewState extends State<_MomView> {
               ),
               const SizedBox(height: 18),
 
-              // ── 3 Metric Cards Row (All 4, Pending 0, Completed 4) ────────
+              // Dashboard deep-link: only show clicked status + count (no tab cards).
+              if (widget.fromDashboard)
+                _buildDashboardStatusBanner(state)
+              else
+              // ── 3 Metric Cards Row (All / Pending / Completed) ───────────
               Row(
                 children: [
                   // All (Blue)
@@ -446,17 +627,14 @@ class _MomViewState extends State<_MomView> {
               Row(
                 children: [
                   Expanded(
-                    child: Container(
+                    child: SizedBox(
                       height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: _kBorder),
-                      ),
                       child: TextField(
                         controller: _searchController,
                         onChanged: (val) {
-                          context.read<MomBloc>().add(SearchMomQueryChanged(val));
+                          context
+                              .read<MomBloc>()
+                              .add(SearchMomQueryChanged(val));
                         },
                         style: GoogleFonts.outfit(
                           fontSize: 13,
@@ -468,6 +646,8 @@ class _MomViewState extends State<_MomView> {
                             fontSize: 13,
                             color: _kSlate.withValues(alpha: 0.7),
                           ),
+                          filled: true,
+                          fillColor: Colors.white,
                           prefixIcon: const Icon(
                             Icons.search_rounded,
                             color: _kSlate,
@@ -482,17 +662,37 @@ class _MomViewState extends State<_MomView> {
                                   ),
                                   onPressed: () {
                                     _searchController.clear();
-                                    context
-                                        .read<MomBloc>()
-                                        .add(const SearchMomQueryChanged(''));
+                                    context.read<MomBloc>().add(
+                                          const SearchMomQueryChanged(''),
+                                        );
                                   },
                                 )
                               : null,
-                          border: InputBorder.none,
+                          // Single border only — clear every InputBorder variant.
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(color: _kBorder),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(color: _kBorder),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(
+                              color: _kBlue,
+                              width: 1.2,
+                            ),
+                          ),
+                          disabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(color: _kBorder),
+                          ),
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 14,
                             vertical: 11,
                           ),
+                          isDense: true,
                         ),
                       ),
                     ),
@@ -522,7 +722,26 @@ class _MomViewState extends State<_MomView> {
               MomActiveFiltersStrip(
                 state: state,
                 onClearAll: () {
-                  context.read<MomBloc>().add(const ApplyMomFilters());
+                  final def = momDefaultThisMonthFilter();
+                  context.read<MomBloc>().add(
+                        ApplyMomFilters(
+                          datePreset: def.datePreset,
+                          fromDate: def.fromDate,
+                          toDate: def.toDate,
+                        ),
+                      );
+                },
+                onReapply: (selection) {
+                  context.read<MomBloc>().add(
+                        ApplyMomFilters(
+                          zoneId: selection.zoneId,
+                          clusterId: selection.clusterId,
+                          siteId: selection.siteId,
+                          datePreset: selection.datePreset,
+                          fromDate: selection.fromDate,
+                          toDate: selection.toDate,
+                        ),
+                      );
                 },
               ),
               if (state.isFiltering) ...[
@@ -540,17 +759,89 @@ class _MomViewState extends State<_MomView> {
               // ── Activities Table / Mobile Cards / Sites Fallback ───────────
               if (hasActivities)
                 (isWide
-                    ? _buildDesktopTable(context, activities)
-                    : _buildMobileCards(context, activities))
+                    ? _buildDesktopTable(context, activities, state)
+                    : _buildMobileCards(context, activities, state))
               else if (state.filteredItems.isNotEmpty)
                 _buildSitesList(context, state.filteredItems, isWide)
               else
                 _buildEmptyState(state),
 
+              if (state.showPagination) ...[
+                const SizedBox(height: 16),
+                _buildPaginationBar(context, state),
+              ],
+
               const SizedBox(height: 32),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildPaginationBar(BuildContext context, MomLoaded state) {
+    if (state.isLoadingPage && state.allActivities.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final total = state.listTotal;
+    final current = state.currentPage.clamp(1, state.totalPages);
+    final totalPages = state.totalPages;
+    final visible = state.filteredActivities.length;
+    final start = visible == 0 ? 0 : (current - 1) * state.pageSize + 1;
+    final end = visible == 0
+        ? 0
+        : ((current - 1) * state.pageSize + visible).clamp(0, total);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: Text(
+              visible == 0
+                  ? 'Showing 0 of $total'
+                  : 'Showing $start–$end of $total',
+              style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                onPressed: current > 1 && !state.isLoadingPage
+                    ? () => context
+                        .read<MomBloc>()
+                        .add(ChangeMomPage(current - 1))
+                    : null,
+                tooltip: 'Previous page',
+              ),
+              Text(
+                'Page $current of $totalPages',
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: _kDarkText,
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.chevron_right_rounded, size: 20),
+                onPressed: current < totalPages && !state.isLoadingPage
+                    ? () => context
+                        .read<MomBloc>()
+                        .add(ChangeMomPage(current + 1))
+                    : null,
+                tooltip: 'Next page',
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -915,7 +1206,9 @@ class _MomViewState extends State<_MomView> {
   Widget _buildDesktopTable(
     BuildContext context,
     List<MomActivityModel> activities,
+    MomLoaded state,
   ) {
+    final rowOffset = (state.currentPage - 1) * state.pageSize;
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -934,7 +1227,7 @@ class _MomViewState extends State<_MomView> {
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: SizedBox(
-            width: 980,
+            width: 1160,
             child: Column(
               children: [
             // Table Header Row
@@ -1015,6 +1308,28 @@ class _MomViewState extends State<_MomView> {
                     ),
                   ),
                   SizedBox(
+                    width: 90,
+                    child: Text(
+                      'Completed',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _kSlate,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 80,
+                    child: Text(
+                      'Pending',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _kSlate,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
                     width: 125,
                     child: Text(
                       'Status',
@@ -1056,11 +1371,11 @@ class _MomViewState extends State<_MomView> {
                       ),
                       child: Row(
                         children: [
-                          // S.No
+                          // S.No (global across pages)
                           SizedBox(
                             width: 50,
                             child: Text(
-                              '${index + 1}',
+                              '${rowOffset + index + 1}',
                               style: GoogleFonts.outfit(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w500,
@@ -1161,6 +1476,23 @@ class _MomViewState extends State<_MomView> {
                             ),
                           ),
 
+                          SizedBox(
+                            width: 90,
+                            child: _countPill(
+                              act.actionCompleted,
+                              color: _kGreen,
+                              bg: const Color(0xFFDCFCE7),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 80,
+                            child: _countPill(
+                              act.actionPending,
+                              color: _kAmber,
+                              bg: const Color(0xFFFEF3C7),
+                            ),
+                          ),
+
                           // Status Pill
                           SizedBox(
                             width: 125,
@@ -1231,7 +1563,9 @@ class _MomViewState extends State<_MomView> {
   Widget _buildMobileCards(
     BuildContext context,
     List<MomActivityModel> activities,
+    MomLoaded state,
   ) {
+    final rowOffset = (state.currentPage - 1) * state.pageSize;
     return Column(
       children: List.generate(activities.length, (index) {
         final act = activities[index];
@@ -1277,7 +1611,7 @@ class _MomViewState extends State<_MomView> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            '#${index + 1}',
+                            '#${rowOffset + index + 1}',
                             style: GoogleFonts.outfit(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -1363,6 +1697,16 @@ class _MomViewState extends State<_MomView> {
                         if (act.clusterName.isNotEmpty)
                           _metaChip(act.clusterName, Icons.hub_outlined),
                         _metaChip(act.frequencyLabel, Icons.repeat_rounded),
+                        _countChip(
+                          'Completed ${act.actionCompleted}',
+                          color: _kGreen,
+                          bg: const Color(0xFFDCFCE7),
+                        ),
+                        _countChip(
+                          'Pending ${act.actionPending}',
+                          color: _kAmber,
+                          bg: const Color(0xFFFEF3C7),
+                        ),
                       ],
                     ),
                   ],
@@ -1372,6 +1716,47 @@ class _MomViewState extends State<_MomView> {
           ),
         );
       }),
+    );
+  }
+
+  Widget _countPill(int count, {required Color color, required Color bg}) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 28),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(
+          '$count',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.outfit(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _countChip(String label, {required Color color, required Color bg}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: GoogleFonts.outfit(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
     );
   }
 
@@ -1446,7 +1831,14 @@ class _MomViewState extends State<_MomView> {
             const SizedBox(height: 14),
             OutlinedButton.icon(
               onPressed: () {
-                context.read<MomBloc>().add(const ApplyMomFilters());
+                final def = momDefaultThisMonthFilter();
+                context.read<MomBloc>().add(
+                      ApplyMomFilters(
+                        datePreset: def.datePreset,
+                        fromDate: def.fromDate,
+                        toDate: def.toDate,
+                      ),
+                    );
               },
               icon: const Icon(Icons.refresh_rounded, size: 16),
               label: Text(

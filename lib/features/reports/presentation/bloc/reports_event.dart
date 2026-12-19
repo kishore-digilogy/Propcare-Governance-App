@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../../data/models/report_filter_config.dart';
+
 abstract class ReportsEvent extends Equatable {
   const ReportsEvent();
 
@@ -9,58 +11,21 @@ abstract class ReportsEvent extends Equatable {
 
 class LoadReportCatalog extends ReportsEvent {
   final bool isRefresh;
-  const LoadReportCatalog({this.isRefresh = false});
+  /// When set, catalog query uses this report's filter schema + values.
+  final String? forExportKind;
+
+  const LoadReportCatalog({this.isRefresh = false, this.forExportKind});
 
   @override
-  List<Object?> get props => [isRefresh];
+  List<Object?> get props => [isRefresh, forExportKind];
 }
 
-class ChangeDateRange extends ReportsEvent {
-  final String dateRange;
-  const ChangeDateRange(this.dateRange);
+class SetActiveReportKind extends ReportsEvent {
+  final String exportKind;
+  const SetActiveReportKind(this.exportKind);
 
   @override
-  List<Object?> get props => [dateRange];
-}
-
-class ChangeZoneFilter extends ReportsEvent {
-  final String? zoneId;
-  const ChangeZoneFilter(this.zoneId);
-
-  @override
-  List<Object?> get props => [zoneId];
-}
-
-class ChangeClusterFilter extends ReportsEvent {
-  final String? clusterId;
-  const ChangeClusterFilter(this.clusterId);
-
-  @override
-  List<Object?> get props => [clusterId];
-}
-
-class ChangeClientTypeFilter extends ReportsEvent {
-  final String? clientType;
-  const ChangeClientTypeFilter(this.clientType);
-
-  @override
-  List<Object?> get props => [clientType];
-}
-
-class ChangeFunctionFilter extends ReportsEvent {
-  final String? function;
-  const ChangeFunctionFilter(this.function);
-
-  @override
-  List<Object?> get props => [function];
-}
-
-class ChangeStatusFilter extends ReportsEvent {
-  final String? status;
-  const ChangeStatusFilter(this.status);
-
-  @override
-  List<Object?> get props => [status];
+  List<Object?> get props => [exportKind];
 }
 
 class RunReportCsv extends ReportsEvent {
@@ -76,7 +41,25 @@ class DismissCsvPreview extends ReportsEvent {
   const DismissCsvPreview();
 }
 
-class ResetAllReportFilters extends ReportsEvent {
-  const ResetAllReportFilters();
+/// Reset filters for one report only, then reload.
+class ResetReportFilters extends ReportsEvent {
+  final String exportKind;
+  const ResetReportFilters(this.exportKind);
+
+  @override
+  List<Object?> get props => [exportKind];
 }
 
+/// Commit filters for one report only, then reload catalog + CSV.
+class ApplyReportFilters extends ReportsEvent {
+  final String exportKind;
+  final ReportFilterValues filters;
+
+  const ApplyReportFilters({
+    required this.exportKind,
+    required this.filters,
+  });
+
+  @override
+  List<Object?> get props => [exportKind, filters];
+}

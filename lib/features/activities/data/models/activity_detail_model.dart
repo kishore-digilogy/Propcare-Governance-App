@@ -162,6 +162,8 @@ class MomPointModel extends Equatable {
   final String department;
   final String targetDate;
   final String? completedAt;
+  final bool raiseTicket;
+  final String? ticketRaisedAt;
 
   const MomPointModel({
     required this.id,
@@ -171,6 +173,8 @@ class MomPointModel extends Equatable {
     this.department = '',
     required this.targetDate,
     this.completedAt,
+    this.raiseTicket = false,
+    this.ticketRaisedAt,
   });
 
   bool get isDone =>
@@ -185,6 +189,8 @@ class MomPointModel extends Equatable {
       department: json['department']?.toString() ?? '',
       targetDate: json['targetDate']?.toString() ?? '',
       completedAt: json['completedAt']?.toString(),
+      raiseTicket: json['raiseTicket'] == true,
+      ticketRaisedAt: json['ticketRaisedAt']?.toString(),
     );
   }
 
@@ -196,26 +202,42 @@ class MomPointModel extends Equatable {
         'department': department,
         'targetDate': targetDate,
         if (completedAt != null) 'completedAt': completedAt,
+        'raiseTicket': raiseTicket,
+        if (ticketRaisedAt != null) 'ticketRaisedAt': ticketRaisedAt,
       };
 
   MomPointModel copyWith({
     String? status,
     String? completedAt,
+    String? issueId,
+    bool? raiseTicket,
+    String? ticketRaisedAt,
   }) {
     return MomPointModel(
       id: id,
       point: point,
       status: status ?? this.status,
-      issueId: issueId,
+      issueId: issueId ?? this.issueId,
       department: department,
       targetDate: targetDate,
       completedAt: completedAt ?? this.completedAt,
+      raiseTicket: raiseTicket ?? this.raiseTicket,
+      ticketRaisedAt: ticketRaisedAt ?? this.ticketRaisedAt,
     );
   }
 
   @override
-  List<Object?> get props =>
-      [id, point, status, issueId, department, targetDate, completedAt];
+  List<Object?> get props => [
+        id,
+        point,
+        status,
+        issueId,
+        department,
+        targetDate,
+        completedAt,
+        raiseTicket,
+        ticketRaisedAt,
+      ];
 }
 
 class ActivityItemDetailModel extends Equatable {
@@ -281,15 +303,15 @@ class ActivityItemDetailModel extends Equatable {
   bool get isCompleted =>
       status.toUpperCase() == 'COMPLETED' || completedAt != null;
 
-  /// MOM email has been sent (or activity closed). Visit COMPLETED ≠ MOM sent.
+  /// MOM email has been sent. Visit COMPLETED / status alone ≠ MOM sent.
   bool get isMomSent {
     final sentAt = mom['sentAt']?.toString().trim();
     if (sentAt != null && sentAt.isNotEmpty) return true;
-    final s = status.toUpperCase();
-    if (s == 'CLOSED') return true;
+    final messageId = mom['messageId']?.toString().trim();
+    if (messageId != null && messageId.isNotEmpty) return true;
     final label = statusLabel.trim().toLowerCase();
+    // Do not treat visit "Completed" as MOM sent — only explicit MOM sent markers.
     return label == 'sent' ||
-        label == 'closed' ||
         label == 'mom sent' ||
         label.contains('mom sent');
   }
@@ -309,10 +331,11 @@ class ActivityItemDetailModel extends Equatable {
     }
   }
 
-  /// Same label as list/card: Completed | Due | Pending | Sent (email-only).
+  /// Same label as list/card: Completed | Due | Pending | Sent.
   String get displayStatusLabel {
-    if (isEmailOnlyActivity && isMomSent) return 'Sent';
-    if (isMomSent || status.toUpperCase() == 'CLOSED') return 'Completed';
+    // MOM email sent → always show Sent (governance + email-only).
+    if (isMomSent) return 'Sent';
+    if (status.toUpperCase() == 'CLOSED') return 'Completed';
     if (isCompleted) {
       // Visit done, MOM still open — match card "Completed" for visit status,
       // or keep MOM Pending when requirements need MOM.
@@ -545,6 +568,8 @@ class ActivityItemDetailModel extends Equatable {
     String? completionNote,
     String? completedById,
     String? completedAt,
+    String? assignedToId,
+    String? assignedToName,
     Map<String, dynamic>? mom,
     List<ActivityTemplateItemModel>? template,
     List<ActivityAnswerItemModel>? answers,
@@ -556,8 +581,8 @@ class ActivityItemDetailModel extends Equatable {
       role: role,
       kind: kind,
       title: title,
-      assignedToId: assignedToId,
-      assignedToName: assignedToName,
+      assignedToId: assignedToId ?? this.assignedToId,
+      assignedToName: assignedToName ?? this.assignedToName,
       scheduledDate: scheduledDate,
       dueDate: dueDate,
       status: status ?? this.status,
@@ -578,6 +603,17 @@ class ActivityItemDetailModel extends Equatable {
       template: template ?? this.template,
       answers: answers ?? this.answers,
       momPoints: momPoints ?? this.momPoints,
+    );
+  }
+
+  /// Complete/send responses often omit assignee — keep prior ids/names.
+  ActivityItemDetailModel withAssigneeFallback(ActivityItemDetailModel prior) {
+    final id = assignedToId?.trim() ?? '';
+    final name = assignedToName?.trim() ?? '';
+    if (id.isNotEmpty && name.isNotEmpty) return this;
+    return copyWith(
+      assignedToId: id.isNotEmpty ? id : prior.assignedToId,
+      assignedToName: name.isNotEmpty ? name : prior.assignedToName,
     );
   }
 

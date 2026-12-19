@@ -27,11 +27,15 @@ class AppRoutes {
   static const String activityExecution = '/activity-execution/:id';
 }
 
+/// Root navigator — used for global snackbars (e.g. tickets 401).
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
 /// GoRouter instance with redirect logic:
 ///   - First launch  → onboarding → login
 ///   - Token exists  → dashboard
 ///   - No token      → login (only after onboarding has been seen)
 final GoRouter appRouter = GoRouter(
+  navigatorKey: rootNavigatorKey,
   initialLocation: AppRoutes.splash,
   debugLogDiagnostics: true,
   redirect: (BuildContext context, GoRouterState state) {

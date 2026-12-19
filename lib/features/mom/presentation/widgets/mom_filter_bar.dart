@@ -14,6 +14,46 @@ const Color _kDarkText = Color(0xFF0F172A);
 const Color _kSlate = Color(0xFF64748B);
 const Color _kBorder = Color(0xFFCBD5E1);
 
+String _momYmd(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// First / last day of the current calendar month (API `yyyy-MM-dd`).
+(String from, String to) momThisMonthDateRange() {
+  final now = DateTime.now();
+  final from = DateTime(now.year, now.month, 1);
+  final to = DateTime(now.year, now.month + 1, 0);
+  return (_momYmd(from), _momYmd(to));
+}
+
+/// Default MOM filter: This Month (zone / cluster / site cleared).
+MomFilterSelection momDefaultThisMonthFilter() {
+  final range = momThisMonthDateRange();
+  return MomFilterSelection(
+    datePreset: 'this_month',
+    fromDate: range.$1,
+    toDate: range.$2,
+  );
+}
+
+String momDatePresetLabel(String? preset) {
+  switch (preset) {
+    case 'today':
+      return 'Today';
+    case 'this_week':
+      return 'This Week';
+    case 'last_7':
+      return 'Last 7 Days';
+    case 'this_month':
+      return 'This Month';
+    case 'last_30':
+      return 'Last 30 Days';
+    case 'custom':
+      return 'Custom Range';
+    default:
+      return 'Dates';
+  }
+}
+
 class MomFilterSelection {
   final String? zoneId;
   final String? clusterId;
@@ -215,63 +255,65 @@ class MomFilterButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isActive = activeCount > 0;
+    final radius = BorderRadius.circular(12);
     return Material(
-      color: Colors.transparent,
+      color: isActive ? _kOrangeLight : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(
+          color: isActive ? _kOrange : const Color(0xFFCBD5E1),
+          width: isActive ? 1.3 : 1.0,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+        borderRadius: radius,
+        child: SizedBox(
           height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: isActive ? _kOrangeLight : Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isActive ? _kOrange : const Color(0xFFCBD5E1),
-              width: isActive ? 1.3 : 1.0,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.tune_rounded,
-                size: 18,
-                color: isActive ? _kOrange : const Color(0xFF334155),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Filter',
-                style: GoogleFonts.outfit(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.tune_rounded,
+                  size: 18,
                   color: isActive ? _kOrange : const Color(0xFF334155),
                 ),
-              ),
-              if (isActive) ...[
                 const SizedBox(width: 6),
-                Container(
-                  constraints: const BoxConstraints(minWidth: 20),
-                  height: 20,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: _kOrange,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '$activeCount',
-                    style: GoogleFonts.outfit(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      height: 1.0,
-                    ),
+                Text(
+                  'Filter',
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: isActive ? _kOrange : const Color(0xFF334155),
                   ),
                 ),
+                if (isActive) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 20),
+                    height: 20,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _kOrange,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '$activeCount',
+                      style: GoogleFonts.outfit(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        height: 1.0,
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -283,11 +325,13 @@ class MomFilterButton extends StatelessWidget {
 class MomActiveFiltersStrip extends StatelessWidget {
   final MomLoaded state;
   final VoidCallback onClearAll;
+  final ValueChanged<MomFilterSelection> onReapply;
 
   const MomActiveFiltersStrip({
     super.key,
     required this.state,
     required this.onClearAll,
+    required this.onReapply,
   });
 
   String _formatShortDate(String apiDate) {
@@ -310,6 +354,55 @@ class MomActiveFiltersStrip extends StatelessWidget {
     return '${dt.day.toString().padLeft(2, '0')} ${months[dt.month - 1]}';
   }
 
+  MomFilterSelection _currentSelection({
+    bool clearZone = false,
+    bool clearCluster = false,
+    bool clearSite = false,
+    bool clearDates = false,
+  }) {
+    return MomFilterSelection(
+      zoneId: clearZone ? null : state.selectedZoneId,
+      clusterId: clearCluster || clearZone ? null : state.selectedClusterId,
+      siteId: clearSite || clearCluster || clearZone ? null : state.selectedSiteId,
+      datePreset: clearDates ? null : state.selectedDatePreset,
+      fromDate: clearDates ? null : state.fromDate,
+      toDate: clearDates ? null : state.toDate,
+    );
+  }
+
+  Widget _chip({required String label, required VoidCallback onClear}) {
+    return Container(
+      padding: const EdgeInsets.only(left: 10, right: 4, top: 4, bottom: 4),
+      decoration: BoxDecoration(
+        color: _kOrangeLight,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFFDBA74)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: GoogleFonts.outfit(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFFC2410C),
+            ),
+          ),
+          const SizedBox(width: 2),
+          InkWell(
+            onTap: onClear,
+            borderRadius: BorderRadius.circular(12),
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(Icons.close_rounded, size: 14, color: Color(0xFFC2410C)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!state.hasActiveFilters) return const SizedBox.shrink();
@@ -320,30 +413,64 @@ class MomActiveFiltersStrip extends StatelessWidget {
       meta: MetaService.instance.meta,
     );
 
-    final chips = <String>[];
+    final chips = <Widget>[];
     if (state.selectedZoneId != null && state.selectedZoneId!.isNotEmpty) {
       final name = catalog.zoneNamesById[state.selectedZoneId!] ??
           MetaService.instance.meta.getZoneName(state.selectedZoneId);
-      chips.add(name != '—' ? 'Zone: $name' : 'Zone');
+      chips.add(_chip(
+        label: name != '—' ? 'Zone: $name' : 'Zone',
+        onClear: () => onReapply(_currentSelection(clearZone: true)),
+      ));
     }
     if (state.selectedClusterId != null && state.selectedClusterId!.isNotEmpty) {
       final name = catalog.clustersById[state.selectedClusterId!]?.name ??
           MetaService.instance.meta.getClusterName(state.selectedClusterId);
-      chips.add(name != '—' ? 'Cluster: $name' : 'Cluster');
+      chips.add(_chip(
+        label: name != '—' ? 'Cluster: $name' : 'Cluster',
+        onClear: () => onReapply(_currentSelection(clearCluster: true)),
+      ));
     }
     if (state.selectedSiteId != null && state.selectedSiteId!.isNotEmpty) {
       final match = catalog.sites
           .where((s) => s.id == state.selectedSiteId)
           .firstOrNull;
-      final name = match?.name ?? MetaService.instance.meta.getSiteName(state.selectedSiteId!);
-      chips.add('Site: $name');
+      final name = match?.name ??
+          MetaService.instance.meta.getSiteName(state.selectedSiteId!);
+      chips.add(_chip(
+        label: 'Site: $name',
+        onClear: () => onReapply(_currentSelection(clearSite: true)),
+      ));
     }
-    if ((state.fromDate != null && state.fromDate!.isNotEmpty) ||
-        (state.toDate != null && state.toDate!.isNotEmpty)) {
-      final from = state.fromDate != null ? _formatShortDate(state.fromDate!) : '...';
-      final to = state.toDate != null ? _formatShortDate(state.toDate!) : '...';
-      chips.add('$from – $to');
+    final hasDates = (state.fromDate != null && state.fromDate!.isNotEmpty) ||
+        (state.toDate != null && state.toDate!.isNotEmpty) ||
+        (state.selectedDatePreset != null &&
+            state.selectedDatePreset!.isNotEmpty &&
+            state.selectedDatePreset != 'all');
+    if (hasDates) {
+      final preset = state.selectedDatePreset;
+      final String label;
+      if (preset != null &&
+          preset.isNotEmpty &&
+          preset != 'all' &&
+          preset != 'custom') {
+        label = momDatePresetLabel(preset);
+      } else if ((state.fromDate != null && state.fromDate!.isNotEmpty) ||
+          (state.toDate != null && state.toDate!.isNotEmpty)) {
+        final from =
+            state.fromDate != null ? _formatShortDate(state.fromDate!) : '...';
+        final to =
+            state.toDate != null ? _formatShortDate(state.toDate!) : '...';
+        label = '$from – $to';
+      } else {
+        label = momDatePresetLabel(preset);
+      }
+      chips.add(_chip(
+        label: label,
+        onClear: () => onReapply(_currentSelection(clearDates: true)),
+      ));
     }
+
+    if (chips.isEmpty) return const SizedBox.shrink();
 
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -352,23 +479,7 @@ class MomActiveFiltersStrip extends StatelessWidget {
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          for (final label in chips)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: _kOrangeLight,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: const Color(0xFFFDBA74)),
-              ),
-              child: Text(
-                label,
-                style: GoogleFonts.outfit(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFFC2410C),
-                ),
-              ),
-            ),
+          ...chips,
           InkWell(
             onTap: onClearAll,
             borderRadius: BorderRadius.circular(20),
@@ -559,9 +670,15 @@ class _MomFilterSheetContentState extends State<_MomFilterSheetContent> {
 
     final firstDate =
         (!isFrom && fromParsed != null) ? fromParsed : absoluteFirst;
-    final rawInitial = isFrom
+    // To picker: open on From date; keep existing To only if still valid.
+    var rawInitial = isFrom
         ? (fromParsed ?? DateTime.now())
-        : (toParsed ?? fromParsed ?? DateTime.now());
+        : (fromParsed ?? toParsed ?? DateTime.now());
+    if (!isFrom &&
+        toParsed != null &&
+        !toParsed.isBefore(firstDate)) {
+      rawInitial = toParsed;
+    }
     final initialDate = rawInitial.isBefore(firstDate)
         ? firstDate
         : (rawInitial.isAfter(absoluteLast) ? absoluteLast : rawInitial);
@@ -878,7 +995,8 @@ class _MomFilterSheetContentState extends State<_MomFilterSheetContent> {
                   child: OutlinedButton(
                     onPressed: () {
                       Navigator.of(context).pop();
-                      widget.onApply(const MomFilterSelection());
+                      // Reset → default This Month (not All Dates).
+                      widget.onApply(momDefaultThisMonthFilter());
                     },
                     style: OutlinedButton.styleFrom(
                       side: const BorderSide(color: Color(0xFFE2E8F0)),

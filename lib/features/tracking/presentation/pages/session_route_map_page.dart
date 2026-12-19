@@ -19,6 +19,7 @@ import '../../data/models/day_story.dart';
 import '../../data/models/site_attendance.dart';
 import '../../data/models/tracking.dart';
 import '../../services/geo_address_service.dart';
+import '../../services/roads_route_service.dart';
 import '../../services/tracking_controller.dart';
 
 /// Full-screen visual Route Map page for a single duty session.
@@ -69,6 +70,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
   bool _isServerRoute = false;
   int _serverPingCount = 0;
   List<LocationRecord> _sessionLocations = [];
+  List<LatLng>? _snappedRoadPoints;
   List<Map<String, dynamic>> _serverTrailItems = [];
   Map<String, dynamic>? _rawTrailData;
   MapType _mapType = MapType.normal;
@@ -336,8 +338,10 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
         _isServerRoute = true;
         _serverPingCount = _serverTrailItems.length;
         _isLoadingLocations = false;
+        _snappedRoadPoints = null;
       });
       _precacheAddresses();
+      _snapNearestRoads();
       return;
     }
 
@@ -356,8 +360,10 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
             _isServerRoute = true;
             _serverPingCount = _serverTrailItems.length;
             _isLoadingLocations = false;
+            _snappedRoadPoints = null;
           });
           _precacheAddresses();
+          _snapNearestRoads();
           return;
         }
       } catch (e) {
@@ -375,8 +381,10 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
           setState(() {
             _sessionLocations = locs;
             _isLoadingLocations = false;
+            _snappedRoadPoints = null;
           });
           _precacheAddresses();
+          _snapNearestRoads();
         }
       } catch (_) {
         if (mounted) {
@@ -445,9 +453,21 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
     return points;
   }
 
+  Future<void> _snapNearestRoads() async {
+    final raw = _polylinePoints();
+    if (raw.length < 2) return;
+    final result = await RoadsRouteService.instance.snapOnlyToRoads(raw);
+    if (!mounted) return;
+    if (result.isRoadSnapped && result.points.length >= 2) {
+      setState(() => _snappedRoadPoints = result.points);
+    }
+  }
+
   Set<Polyline> _polylines() {
-    // GPS breadcrumbs only — no paid Directions / Roads routing calls.
-    final pts = MapEfficiency.downsampleLatLng(_polylinePoints());
+    // Connect only nearest-road points snapped from recorded lat/lng.
+    final snapped = _snappedRoadPoints;
+    if (snapped == null || snapped.length < 2) return {};
+    final pts = MapEfficiency.downsampleLatLng(snapped);
     if (pts.length < 2) return {};
 
     final summary = _effectiveSummary;

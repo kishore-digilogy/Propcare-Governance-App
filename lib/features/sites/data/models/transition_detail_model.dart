@@ -411,6 +411,19 @@ class TransitionChecklistItemModel extends Equatable {
   final String? targetDate;
   final String? remarks;
   final String? issue;
+  final String? department;
+  final bool raiseTicket;
+  final String? ticketRaisedAt;
+  final String? ticketStatus;
+  final String? ticketApiStatus;
+  final String? ticketNumber;
+  final String? ticketId;
+  final String? ticketReason;
+  final String? momTicketId;
+  final bool internalSaved;
+  final String? savedAt;
+  final String? ticketTargetDate;
+  final String? raisedIssueId;
 
   const TransitionChecklistItemModel({
     required this.id,
@@ -426,6 +439,19 @@ class TransitionChecklistItemModel extends Equatable {
     this.targetDate,
     this.remarks,
     this.issue,
+    this.department,
+    this.raiseTicket = false,
+    this.ticketRaisedAt,
+    this.ticketStatus,
+    this.ticketApiStatus,
+    this.ticketNumber,
+    this.ticketId,
+    this.ticketReason,
+    this.momTicketId,
+    this.internalSaved = false,
+    this.savedAt,
+    this.ticketTargetDate,
+    this.raisedIssueId,
   });
 
   TransitionChecklistItemModel copyWith({
@@ -442,6 +468,19 @@ class TransitionChecklistItemModel extends Equatable {
     String? targetDate,
     String? remarks,
     String? issue,
+    String? department,
+    bool? raiseTicket,
+    String? ticketRaisedAt,
+    String? ticketStatus,
+    String? ticketApiStatus,
+    String? ticketNumber,
+    String? ticketId,
+    String? ticketReason,
+    String? momTicketId,
+    bool? internalSaved,
+    String? savedAt,
+    String? ticketTargetDate,
+    String? raisedIssueId,
   }) {
     return TransitionChecklistItemModel(
       id: id ?? this.id,
@@ -457,6 +496,19 @@ class TransitionChecklistItemModel extends Equatable {
       targetDate: targetDate ?? this.targetDate,
       remarks: remarks ?? this.remarks,
       issue: issue ?? this.issue,
+      department: department ?? this.department,
+      raiseTicket: raiseTicket ?? this.raiseTicket,
+      ticketRaisedAt: ticketRaisedAt ?? this.ticketRaisedAt,
+      ticketStatus: ticketStatus ?? this.ticketStatus,
+      ticketApiStatus: ticketApiStatus ?? this.ticketApiStatus,
+      ticketNumber: ticketNumber ?? this.ticketNumber,
+      ticketId: ticketId ?? this.ticketId,
+      ticketReason: ticketReason ?? this.ticketReason,
+      momTicketId: momTicketId ?? this.momTicketId,
+      internalSaved: internalSaved ?? this.internalSaved,
+      savedAt: savedAt ?? this.savedAt,
+      ticketTargetDate: ticketTargetDate ?? this.ticketTargetDate,
+      raisedIssueId: raisedIssueId ?? this.raisedIssueId,
     );
   }
 
@@ -485,7 +537,32 @@ class TransitionChecklistItemModel extends Equatable {
       targetDate: json['targetDate']?.toString() ?? json['endDate']?.toString(),
       remarks: json['remarks']?.toString() ?? json['remark']?.toString(),
       issue: json['issue']?.toString(),
+      department: json['department']?.toString(),
+      raiseTicket: json['raiseTicket'] == true,
+      ticketRaisedAt: json['ticketRaisedAt']?.toString(),
+      ticketStatus: json['ticketStatus']?.toString(),
+      ticketApiStatus: json['ticketApiStatus']?.toString(),
+      ticketNumber: json['ticketNumber']?.toString(),
+      ticketId: json['ticketId']?.toString(),
+      ticketReason: json['ticketReason']?.toString(),
+      momTicketId: json['momTicketId']?.toString(),
+      internalSaved: json['internalSaved'] == true,
+      savedAt: json['savedAt']?.toString(),
+      ticketTargetDate: json['ticketTargetDate']?.toString(),
+      raisedIssueId: json['raisedIssueId']?.toString(),
     );
+  }
+
+  bool get isLdTransitionPhase =>
+      phase.trim().toUpperCase() == 'LD_TRANSITION';
+
+  bool get hasTransitionTicket {
+    return raiseTicket ||
+        internalSaved ||
+        (momTicketId ?? '').trim().isNotEmpty ||
+        (ticketId ?? '').trim().isNotEmpty ||
+        (ticketRaisedAt ?? '').trim().isNotEmpty ||
+        (savedAt ?? '').trim().isNotEmpty;
   }
 
   String get formattedStartDate => TransitionDateHelper.formatDate(startDate);
@@ -509,7 +586,28 @@ class TransitionChecklistItemModel extends Equatable {
   }
 
   @override
-  List<Object?> get props => [id, phase, key, title, status, done, startDate, endDate];
+  List<Object?> get props => [
+        id,
+        phase,
+        key,
+        title,
+        status,
+        done,
+        startDate,
+        endDate,
+        issue,
+        department,
+        raiseTicket,
+        ticketRaisedAt,
+        ticketStatus,
+        ticketApiStatus,
+        ticketId,
+        ticketReason,
+        momTicketId,
+        internalSaved,
+        savedAt,
+        ticketTargetDate,
+      ];
 }
 
 /// The ldPreview container in response.

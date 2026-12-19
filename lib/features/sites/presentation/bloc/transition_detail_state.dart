@@ -23,6 +23,7 @@ class TransitionDetailLoaded extends TransitionDetailState {
   final bool isSaving;
   final String? actionMessage;
   final String? errorMessage;
+  final int loadVersion;
 
   const TransitionDetailLoaded({
     required this.response,
@@ -30,6 +31,7 @@ class TransitionDetailLoaded extends TransitionDetailState {
     this.isSaving = false,
     this.actionMessage,
     this.errorMessage,
+    this.loadVersion = 0,
   });
 
   TransitionDetailLoaded copyWith({
@@ -38,6 +40,7 @@ class TransitionDetailLoaded extends TransitionDetailState {
     bool? isSaving,
     String? actionMessage,
     String? errorMessage,
+    int? loadVersion,
   }) {
     return TransitionDetailLoaded(
       response: response ?? this.response,
@@ -45,6 +48,7 @@ class TransitionDetailLoaded extends TransitionDetailState {
       isSaving: isSaving ?? this.isSaving,
       actionMessage: actionMessage,
       errorMessage: errorMessage,
+      loadVersion: loadVersion ?? this.loadVersion,
     );
   }
 
@@ -55,6 +59,7 @@ class TransitionDetailLoaded extends TransitionDetailState {
         isSaving,
         actionMessage,
         errorMessage,
+        loadVersion,
       ];
 }
 

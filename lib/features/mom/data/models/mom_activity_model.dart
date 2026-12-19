@@ -24,6 +24,8 @@ class MomPointModel {
   final String department;
   final String targetDate;
   final String? completedAt;
+  final bool raiseTicket;
+  final String? ticketRaisedAt;
 
   const MomPointModel({
     this.id = '',
@@ -33,6 +35,8 @@ class MomPointModel {
     this.department = '',
     required this.targetDate,
     this.completedAt,
+    this.raiseTicket = false,
+    this.ticketRaisedAt,
   });
 
   bool get isDone =>
@@ -47,6 +51,8 @@ class MomPointModel {
       department: json['department']?.toString() ?? '',
       targetDate: json['targetDate']?.toString() ?? '',
       completedAt: json['completedAt']?.toString(),
+      raiseTicket: json['raiseTicket'] == true,
+      ticketRaisedAt: json['ticketRaisedAt']?.toString(),
     );
   }
 
@@ -58,6 +64,8 @@ class MomPointModel {
         if (department.isNotEmpty) 'department': department,
         'targetDate': targetDate,
         if (completedAt != null) 'completedAt': completedAt,
+        'raiseTicket': raiseTicket,
+        if (ticketRaisedAt != null) 'ticketRaisedAt': ticketRaisedAt,
       };
 
   MomPointModel copyWith({
@@ -68,6 +76,8 @@ class MomPointModel {
     String? department,
     String? targetDate,
     String? completedAt,
+    bool? raiseTicket,
+    String? ticketRaisedAt,
   }) {
     return MomPointModel(
       id: id ?? this.id,
@@ -77,6 +87,8 @@ class MomPointModel {
       department: department ?? this.department,
       targetDate: targetDate ?? this.targetDate,
       completedAt: completedAt ?? this.completedAt,
+      raiseTicket: raiseTicket ?? this.raiseTicket,
+      ticketRaisedAt: ticketRaisedAt ?? this.ticketRaisedAt,
     );
   }
 
@@ -165,8 +177,13 @@ class MomDetailInfoModel {
         if (messageId != null) 'messageId': messageId,
       };
 
-  /// Sent only when the server recorded a send timestamp.
-  bool get isSent => sentAt != null && sentAt!.trim().isNotEmpty;
+  /// Sent when server recorded send timestamp or message id.
+  bool get isSent {
+    final at = sentAt?.trim() ?? '';
+    if (at.isNotEmpty) return true;
+    final mid = messageId?.trim() ?? '';
+    return mid.isNotEmpty;
+  }
 
   MomDetailInfoModel copyWith({
     List<String>? to,
@@ -222,6 +239,8 @@ class MomActivityModel {
   final String clientType;
   final MomDetailInfoModel mom;
   final List<dynamic> answers;
+  final int actionCompleted;
+  final int actionPending;
 
   const MomActivityModel({
     required this.id,
@@ -249,6 +268,8 @@ class MomActivityModel {
     this.clientType = 'A',
     required this.mom,
     this.answers = const [],
+    this.actionCompleted = 0,
+    this.actionPending = 0,
   });
 
   factory MomActivityModel.fromJson(Map<String, dynamic> json) {
@@ -286,7 +307,14 @@ class MomActivityModel {
       clientType: json['siteClientType']?.toString() ?? json['clientType']?.toString() ?? 'A',
       mom: momInfo,
       answers: json['answers'] as List<dynamic>? ?? const [],
+      actionCompleted: _asInt(json['actionCompleted']),
+      actionPending: _asInt(json['actionPending']),
     );
+  }
+
+  static int _asInt(dynamic value) {
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
   int get totalPoints => mom.points.length;
@@ -295,11 +323,11 @@ class MomActivityModel {
 
   /// Whether MOM mail was sent (visit COMPLETED ≠ MOM sent).
   bool get isSent {
-    final sentAt = mom.sentAt?.trim() ?? '';
-    if (sentAt.isNotEmpty) return true;
     if (mom.isSent) return true;
     final label = statusLabel.trim().toLowerCase();
-    return label == 'sent' || label == 'closed';
+    return label == 'sent' ||
+        label == 'mom sent' ||
+        label.contains('mom sent');
   }
 
   /// Whether MOM is pending (visit done / listed on MOM page, mail not sent)
@@ -375,6 +403,8 @@ class MomActivityModel {
     String? clientType,
     MomDetailInfoModel? mom,
     List<dynamic>? answers,
+    int? actionCompleted,
+    int? actionPending,
   }) {
     return MomActivityModel(
       id: id ?? this.id,
@@ -400,6 +430,8 @@ class MomActivityModel {
       clientType: clientType ?? this.clientType,
       mom: mom ?? this.mom,
       answers: answers ?? this.answers,
+      actionCompleted: actionCompleted ?? this.actionCompleted,
+      actionPending: actionPending ?? this.actionPending,
     );
   }
 }

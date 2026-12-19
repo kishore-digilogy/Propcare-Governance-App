@@ -421,4 +421,64 @@ void main() {
       expect(find.text('Travel'), findsNWidgets(2));
     },
   );
+
+  testWidgets(
+    'Live session shows only the current point and does not render the full trail',
+    (tester) async {
+      final liveItem = LiveTrackingItemModel(
+        sessionId: 'sess-live-now',
+        activityId: '',
+        title: 'Daily check-in',
+        status: 'LIVE',
+        role: 'CLUSTER_EXECUTIVE',
+        siteId: 'site-1',
+        siteName: 'Apple',
+        siteCode: 'apple1126001',
+        userId: 'u-live',
+        userName: 'Live Officer',
+        userRole: 'CLUSTER_EXECUTIVE',
+        checkInAt: DateTime.utc(2026, 12, 19, 4, 0),
+        trackingActive: true,
+        lastLatitude: 12.9716,
+        lastLongitude: 77.5946,
+        pingCount: 8,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LocationTrackingDetailPage(
+            item: liveItem,
+            loadLiveSessions: () async => {
+              'items': [
+                {
+                  'sessionId': 'sess-live-now',
+                  'userId': 'u-live',
+                  'userName': 'Live Officer',
+                  'status': 'LIVE',
+                  'trackingActive': true,
+                  'lastLatitude': 12.9720,
+                  'lastLongitude': 77.5950,
+                  'checkInAt': '2026-12-19T04:00:00.000Z',
+                },
+              ],
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('Live'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Current location'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Current location'), findsOneWidget);
+      expect(find.textContaining('latest point only'), findsOneWidget);
+      expect(find.text('Punch In'), findsNothing);
+      expect(find.text('Travel'), findsNothing);
+      expect(find.text('Punch Out'), findsNothing);
+    },
+  );
 }

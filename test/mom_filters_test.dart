@@ -98,12 +98,18 @@ class _FakeMomDataSource implements MomRemoteDataSource {
             ];
 
   @override
-  Future<List<MomActivityModel>> getGovernanceActivities({
+  Future<MomActivitiesResult> getGovernanceActivities({
     String? zoneId,
     String? clusterId,
     String? siteId,
     String? fromDate,
     String? toDate,
+    String? dueFrom,
+    String? dueTo,
+    String? tab,
+    bool? ops,
+    String? role,
+    String? kind,
     int limit = 200,
     int offset = 0,
   }) async {
@@ -114,10 +120,18 @@ class _FakeMomDataSource implements MomRemoteDataSource {
       'siteId': siteId,
       'fromDate': fromDate,
       'toDate': toDate,
+      'dueFrom': dueFrom,
+      'dueTo': dueTo,
       'limit': limit,
       'offset': offset,
     };
-    return activitiesToReturn;
+    return MomActivitiesResult(
+      items: activitiesToReturn,
+      pending: activitiesToReturn.where((a) => a.isPending).length,
+      completed: activitiesToReturn.where((a) => a.isSent).length,
+      total: activitiesToReturn.length,
+      filteredTotal: activitiesToReturn.length,
+    );
   }
 
   @override
@@ -189,7 +203,7 @@ void main() {
         offset: 0,
       );
 
-      expect(result.length, 1);
+      expect(result.items.length, 1);
       expect(adapter.lastRequest?.path, '/activities/mom');
       final qp = adapter.lastRequest!.queryParameters;
       expect(qp['zoneId'], '195d3533-42be-450d-860a-4070d7084e82');
@@ -197,6 +211,9 @@ void main() {
       expect(qp['siteId'], 'site-uuid-1');
       expect(qp['fromDate'], '2026-12-07');
       expect(qp['toDate'], '2026-12-13');
+      // Web MOM This Month uses fromDate/toDate only — no due* mirror.
+      expect(qp.containsKey('dueFrom'), isFalse);
+      expect(qp.containsKey('dueTo'), isFalse);
       expect(qp['limit'], 10);
       expect(qp['offset'], 0);
     });

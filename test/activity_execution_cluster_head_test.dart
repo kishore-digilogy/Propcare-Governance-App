@@ -187,18 +187,19 @@ void main() {
     expect(find.text('No points yet'), findsNothing);
     expect(find.text('1'), findsWidgets);
     expect(find.text('Observation / Action'), findsOneWidget);
-    expect(find.text('Operations'), findsOneWidget);
+    expect(find.text('Select Department'), findsOneWidget);
     expect(find.text('Raise Ticket'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Raise Ticket'));
+    await tester.ensureVisible(find.text('Select Department'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Raise Ticket'));
+    await tester.tap(find.text('Select Department'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Operations');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Operations').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('Coming Soon'), findsOneWidget);
-    await tester.tap(find.text('Got it'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Coming Soon'), findsNothing);
+    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('Raise Ticket'), findsNothing);
   });
 }

@@ -242,14 +242,42 @@ class IssueDetailModel {
   }
 }
 
+/// Status totals from GET /issues `counts`.
+class IssueCountsModel {
+  final int open;
+  final int inProgress;
+  final int closed;
+
+  const IssueCountsModel({
+    this.open = 0,
+    this.inProgress = 0,
+    this.closed = 0,
+  });
+
+  factory IssueCountsModel.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const IssueCountsModel();
+    return IssueCountsModel(
+      open: (json['open'] as num?)?.toInt() ?? 0,
+      inProgress: (json['inProgress'] as num?)?.toInt() ??
+          (json['in_progress'] as num?)?.toInt() ??
+          0,
+      closed: (json['closed'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  static const empty = IssueCountsModel();
+}
+
 /// Paginated issues list response
 class IssuesResponseModel {
   final List<IssueModel> items;
   final int total;
+  final IssueCountsModel counts;
 
   const IssuesResponseModel({
     required this.items,
     required this.total,
+    this.counts = IssueCountsModel.empty,
   });
 
   factory IssuesResponseModel.fromJson(Map<String, dynamic> json) {
@@ -261,9 +289,15 @@ class IssuesResponseModel {
       }
     }
 
+    final rawCounts = json['counts'];
+    final counts = rawCounts is Map
+        ? IssueCountsModel.fromJson(Map<String, dynamic>.from(rawCounts))
+        : IssueCountsModel.empty;
+
     return IssuesResponseModel(
       items: list,
       total: (json['total'] as num?)?.toInt() ?? list.length,
+      counts: counts,
     );
   }
 

@@ -18,6 +18,8 @@ void main() {
         'visitDate': '2026-10-30',
         'status': 'COMPLETED',
         'statusLabel': 'Pending',
+        'actionCompleted': 2,
+        'actionPending': 3,
         'mom': {},
       };
 
@@ -27,6 +29,8 @@ void main() {
       expect(activity.code, 'ACT-13614');
       expect(activity.isPending, isTrue);
       expect(activity.isSent, isFalse);
+      expect(activity.actionCompleted, 2);
+      expect(activity.actionPending, 3);
       expect(activity.formattedVisitDate, '30 Oct 2026');
       expect(activity.generateDefaultSubject('Digi-demo2'),
           'Site walkaround MOM — Digi-demo2 — 30 Oct 2026');

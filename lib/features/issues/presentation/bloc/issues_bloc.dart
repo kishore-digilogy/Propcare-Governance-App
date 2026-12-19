@@ -64,7 +64,9 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
         : null;
     final status = currentState is IssuesLoaded
         ? currentState.selectedStatus
-        : null;
+        : (event.initialStatus?.trim().isNotEmpty == true
+            ? event.initialStatus!.trim().toUpperCase()
+            : 'OPEN');
 
     final offset = (page - 1) * limit;
 

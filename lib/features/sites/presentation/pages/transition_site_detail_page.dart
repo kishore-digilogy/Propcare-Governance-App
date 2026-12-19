@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -15,6 +17,9 @@ import '../../data/models/transition_detail_model.dart';
 import '../bloc/transition_detail_bloc.dart';
 import '../bloc/transition_detail_event.dart';
 import '../bloc/transition_detail_state.dart';
+import '../widgets/transition_pending_ticket_panel.dart';
+import '../../../mom/data/datasources/governance_tickets_remote_datasource.dart';
+import '../../../mom/data/mom_departments.dart';
 
 const Color _kBlue = Color(0xFF1A73E8);
 const Color _kDark = Color(0xFF0F172A);
@@ -68,6 +73,12 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
   final Map<String, TextEditingController> _issueControllers = {};
   final Map<String, TextEditingController> _remarksControllers = {};
   final Map<String, String?> _selectedOwnerIds = {};
+  final Map<String, String> _ticketDepartments = {};
+  final Map<String, String> _ticketTargetDates = {};
+  final GovernanceTicketsRemoteDataSource _ticketsDs =
+      GovernanceTicketsRemoteDataSourceImpl();
+  String? _raisingTicketKey;
+  String? _completingMomTicketId;
 
   bool _hasAttemptedContinue = false;
   TextEditingController? _manpowerDeployedController;
@@ -76,6 +87,9 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
   /// L&D checklist list filter: all | open | completed
   String _ldChecklistFilter = 'all';
   final ScrollController _pageScrollController = ScrollController();
+
+  /// Only L&D roles can edit transition fields; everyone else is view-only.
+  bool get _canEditTransition => HiveStorage.isLdRole;
 
   @override
   void initState() {
@@ -182,7 +196,8 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
     final isVerified = state.response.ldPreview.review.status.toUpperCase() ==
             'VERIFIED' ||
         state.response.site.ldTransitionComplete;
-    final showStickyLdActions = isLdStep && !isVerified;
+    final canEdit = _canEditTransition;
+    final showStickyLdActions = isLdStep && !isVerified && canEdit;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -212,6 +227,10 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                   ),
                   children: [
                     _buildSiteHeaderCard(context, site, isDesktop),
+                    if (!canEdit) ...[
+                      const SizedBox(height: 12),
+                      _buildLdViewOnlyBanner(),
+                    ],
                     const SizedBox(height: 16),
                     _buildStepperCard(context, state, isDesktop),
                     const SizedBox(height: 16),
@@ -221,7 +240,13 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                         child: LinearProgressIndicator(color: _kBlue),
                       ),
                     ],
-                    _buildStepContent(context, state, isDesktop),
+                    AbsorbPointer(
+                      absorbing: !canEdit,
+                      child: Opacity(
+                        opacity: canEdit ? 1 : 0.92,
+                        child: _buildStepContent(context, state, isDesktop),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -230,6 +255,40 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildLdViewOnlyBanner() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFFDBA74)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.lock_outline_rounded,
+            size: 18,
+            color: Color(0xFFC2410C),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'View only — transition fields can be edited by L&D roles.',
+              style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF9A3412),
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1508,7 +1567,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
         const SizedBox(height: 20),
 
         // ── Action Button: Continue To L&D Transition Checklist → (Matching Web Image 7) ──
-        if (!isVerified) ...[
+        if (!isVerified && _canEditTransition) ...[
           const SizedBox(height: 20),
           Align(
             alignment: Alignment.centerRight,
@@ -1664,6 +1723,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
               ],
             ),
 
+          if (_canEditTransition) ...[
           const SizedBox(height: 20),
 
           // Update Manpower Button
@@ -1728,6 +1788,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
               ),
             ),
           ),
+          ],
         ],
       ),
     );
@@ -2171,7 +2232,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                 ],
               ),
             ),
-          ] else ...[
+          ] else if (_canEditTransition) ...[
             Align(
               alignment: Alignment.centerRight,
               child: ElevatedButton(
@@ -2298,11 +2359,16 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
             : status == 'in progress'
                 ? const Color(0xFF2563EB)
                 : _kSlate;
+    final cardBusy = _isChecklistCardBusy(item);
 
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+    return Stack(
+      children: [
+        AbsorbPointer(
+          absorbing: cardBusy,
+          child: Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
@@ -2404,7 +2470,10 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
               ),
             ],
           ),
-          if (isPendingFormOpen && item.canRaiseTicket) ...[
+          if (item.isLdTransitionPhase &&
+              (item.displayStatus == 'Pending' || item.hasTransitionTicket)) ...[
+            _buildLdPendingTicketPanel(context, item),
+          ] else if (isPendingFormOpen && item.canRaiseTicket) ...[
             _buildPendingIssueBox(
               context: context,
               item: item,
@@ -2413,6 +2482,31 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
           ],
         ],
       ),
+          ),
+        ),
+        if (cardBusy)
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: ColoredBox(
+                  color: Colors.white.withValues(alpha: 0.72),
+                  child: const Center(
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        color: _kBlue,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -2464,7 +2558,12 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                       done: false,
                     ),
                   );
-              if (item.canRaiseTicket) {
+              if (item.isLdTransitionPhase) {
+                setState(() {
+                  _openPendingForms[item.key] = true;
+                  _seedTransitionTicketDraft(item);
+                });
+              } else if (item.canRaiseTicket) {
                 setState(() {
                   _openPendingForms[item.key] = true;
                 });
@@ -2603,6 +2702,214 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
         ),
       ),
     );
+  }
+
+  bool _isChecklistCardBusy(TransitionChecklistItemModel item) {
+    if (_raisingTicketKey == item.key) return true;
+    final momTicketId = (item.momTicketId ?? '').trim();
+    return _completingMomTicketId != null &&
+        momTicketId.isNotEmpty &&
+        _completingMomTicketId == momTicketId;
+  }
+
+  Future<void> _refreshTransitionDetailAndWait() async {
+    if (!mounted) return;
+    final bloc = context.read<TransitionDetailBloc>();
+    final startedVersion = bloc.state is TransitionDetailLoaded
+        ? (bloc.state as TransitionDetailLoaded).loadVersion
+        : -1;
+    final next = bloc.stream.firstWhere(
+      (s) =>
+          s is TransitionDetailError ||
+          (s is TransitionDetailLoaded && s.loadVersion != startedVersion),
+    );
+    bloc.add(LoadTransitionDetail(siteId: widget.siteId, isRefresh: true));
+    try {
+      await next.timeout(const Duration(seconds: 30));
+    } on TimeoutException {
+      // Card loader is cleared by the caller if the refresh never returns.
+    }
+  }
+
+  String _todayYmd() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  void _seedTransitionTicketDraft(TransitionChecklistItemModel item) {
+    _issueControllers.putIfAbsent(
+      item.key,
+      () => TextEditingController(text: item.issue ?? ''),
+    );
+    _ticketDepartments.putIfAbsent(
+      item.key,
+      () => momDepartmentLabel(item.department),
+    );
+    _ticketTargetDates.putIfAbsent(
+      item.key,
+      () {
+        final existing = (item.ticketTargetDate ?? item.endDate ?? '').trim();
+        return existing.isNotEmpty ? existing : _todayYmd();
+      },
+    );
+  }
+
+  Widget _buildLdPendingTicketPanel(
+    BuildContext context,
+    TransitionChecklistItemModel item,
+  ) {
+    _seedTransitionTicketDraft(item);
+    final issueCtrl = _issueControllers[item.key]!;
+    return TransitionPendingTicketPanel(
+      item: item,
+      canEdit: _canEditTransition,
+      raising: _raisingTicketKey == item.key,
+      completing: _completingMomTicketId != null &&
+          _completingMomTicketId == (item.momTicketId ?? ''),
+      issueController: issueCtrl,
+      department: _ticketDepartments[item.key] ?? '',
+      ticketTargetDate: _ticketTargetDates[item.key] ?? '',
+      onDepartmentChanged: (dept) {
+        setState(() => _ticketDepartments[item.key] = dept);
+      },
+      onDateChanged: (date) {
+        setState(() => _ticketTargetDates[item.key] = date);
+      },
+      onSubmit: () => _submitTransitionTicket(context, item),
+      onCompleteInternal: () => _completeTransitionInternalTicket(context, item),
+    );
+  }
+
+  Future<void> _submitTransitionTicket(
+    BuildContext context,
+    TransitionChecklistItemModel item,
+  ) async {
+    if (_raisingTicketKey != null) return;
+    final issue = (_issueControllers[item.key]?.text ?? '').trim();
+    final department =
+        momDepartmentLabel(_ticketDepartments[item.key] ?? item.department);
+    final targetDate = (_ticketTargetDates[item.key] ?? '').trim();
+    final operations = isOperationsDepartment(department);
+    final actionTitle = operations ? 'Save' : 'Raise Ticket';
+
+    if (issue.length < 2) {
+      AppSnackBar.error(
+        context,
+        title: actionTitle,
+        message: 'Enter the observation / action.',
+      );
+      return;
+    }
+    if (department.isEmpty) {
+      AppSnackBar.error(
+        context,
+        title: actionTitle,
+        message: 'Select a department.',
+      );
+      return;
+    }
+    if (targetDate.isEmpty) {
+      AppSnackBar.error(
+        context,
+        title: actionTitle,
+        message: 'Select a target date.',
+      );
+      return;
+    }
+
+    final loaded = context.read<TransitionDetailBloc>().state;
+    if (loaded is! TransitionDetailLoaded) return;
+    final site = loaded.response.site;
+    final company =
+        site.name.trim().isNotEmpty ? site.name : site.clientName;
+    final zone = site.zoneName.trim().isEmpty ? '-' : site.zoneName;
+    final cluster = site.clusterName.trim().isEmpty ? '-' : site.clusterName;
+
+    setState(() => _raisingTicketKey = item.key);
+    try {
+      final created = operations
+          ? await _ticketsDs.saveTransitionInternalTicket(
+              siteId: widget.siteId,
+              point: issue,
+              department: department,
+              targetDate: targetDate,
+              key: item.key,
+              remarks: item.remarks,
+            )
+          : await _ticketsDs.raiseAndStoreTransitionTicket(
+              siteId: widget.siteId,
+              company: company,
+              zone: zone,
+              cluster: cluster,
+              department: department,
+              issueDescription: issue,
+              targetDate: targetDate,
+              key: item.key,
+              remarks: item.remarks,
+            );
+      if (!mounted) return;
+      if (operations) {
+        AppSnackBar.success(
+          this.context,
+          title: 'Saved',
+          message: 'Internal ticket saved.',
+        );
+      } else if (created.isFailed) {
+        AppSnackBar.error(
+          this.context,
+          title: 'Ticket Failed',
+          message: (created.reason ?? '').trim().isNotEmpty
+              ? created.reason!
+              : (created.ticketStatus.isNotEmpty
+                  ? created.ticketStatus
+                  : 'Ticket could not be created.'),
+        );
+      } else {
+        AppSnackBar.success(
+          this.context,
+          title: 'Ticket Created',
+          message: (created.ticketNumber ?? '').trim().isNotEmpty
+              ? created.ticketNumber!
+              : 'Ticket raised successfully.',
+        );
+      }
+      await _refreshTransitionDetailAndWait();
+    } catch (e) {
+      if (!mounted) return;
+      AppSnackBar.error(
+        this.context,
+        title: operations ? 'Save failed' : 'Raise Ticket failed',
+        message: e.toString().replaceAll('Exception: ', ''),
+      );
+    } finally {
+      if (mounted) setState(() => _raisingTicketKey = null);
+    }
+  }
+
+  Future<void> _completeTransitionInternalTicket(
+    BuildContext context,
+    TransitionChecklistItemModel item,
+  ) async {
+    final momTicketId = (item.momTicketId ?? '').trim();
+    if (momTicketId.isEmpty) return;
+    setState(() => _completingMomTicketId = momTicketId);
+    try {
+      await _ticketsDs.updateInternalTicketStatus(
+        momTicketId: momTicketId,
+        status: 'COMPLETED',
+      );
+      if (!mounted) return;
+      await _refreshTransitionDetailAndWait();
+    } catch (e) {
+      if (!mounted) return;
+      AppSnackBar.error(
+        this.context,
+        title: 'Status update failed',
+        message: e.toString().replaceAll('Exception: ', ''),
+      );
+    } finally {
+      if (mounted) setState(() => _completingMomTicketId = null);
+    }
   }
 
   // ── Pending Issue Box (Matching Image 4) ────────────────────────────────────

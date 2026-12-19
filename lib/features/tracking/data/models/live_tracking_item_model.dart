@@ -74,8 +74,63 @@ class LiveTrackingItemModel {
     this.lastBatteryPercent,
   });
 
-  bool get isLive => trackingActive && checkOutAt == null;
+  bool get isLive {
+    if (checkOutAt != null) return false;
+    final s = status.trim().toUpperCase();
+    if (s == 'LIVE' || s == 'ACTIVE' || s == 'TRACKING') return true;
+    return trackingActive;
+  }
+
   bool get isOpenVisit => checkInAt != null && checkOutAt == null;
+
+  double? get currentLatitude => lastLatitude ?? checkInLatitude;
+  double? get currentLongitude => lastLongitude ?? checkInLongitude;
+
+  LiveTrackingItemModel copyWith({
+    double? lastLatitude,
+    double? lastLongitude,
+    DateTime? lastPingAt,
+    bool? trackingActive,
+    String? status,
+  }) {
+    return LiveTrackingItemModel(
+      sessionId: sessionId,
+      activityId: activityId,
+      title: title,
+      status: status ?? this.status,
+      role: role,
+      scheduledDate: scheduledDate,
+      dueDate: dueDate,
+      visitDate: visitDate,
+      day: day,
+      siteId: siteId,
+      siteName: siteName,
+      siteCode: siteCode,
+      siteLatitude: siteLatitude,
+      siteLongitude: siteLongitude,
+      geoRadiusMeters: geoRadiusMeters,
+      userId: userId,
+      userName: userName,
+      userRole: userRole,
+      checkInAt: checkInAt,
+      checkOutAt: checkOutAt,
+      completedAt: completedAt,
+      trackingActive: trackingActive ?? this.trackingActive,
+      lastPingAt: lastPingAt ?? this.lastPingAt,
+      pingCount: pingCount,
+      lastLatitude: lastLatitude ?? this.lastLatitude,
+      lastLongitude: lastLongitude ?? this.lastLongitude,
+      lastDistanceMeters: lastDistanceMeters,
+      lastInsideGeofence: lastInsideGeofence,
+      checkInLatitude: checkInLatitude,
+      checkInLongitude: checkInLongitude,
+      checkOutLatitude: checkOutLatitude,
+      checkOutLongitude: checkOutLongitude,
+      checkInBatteryPercent: checkInBatteryPercent,
+      checkOutBatteryPercent: checkOutBatteryPercent,
+      lastBatteryPercent: lastBatteryPercent,
+    );
+  }
 
   /// Daily duty (no linked activity) — viewed under Daily attendance.
   bool get isDailyDuty {
@@ -196,8 +251,14 @@ class LiveTrackingItemModel {
       pingCount: (json['pingCount'] as num?)?.toInt() ??
           (tracking?['pingCount'] as num?)?.toInt() ??
           0,
-      lastLatitude: parseD(json['lastLatitude']),
-      lastLongitude: parseD(json['lastLongitude']),
+      lastLatitude: parseD(json['lastLatitude']) ??
+          parseD(tracking?['lastLatitude']) ??
+          parseD(tracking?['latitude']) ??
+          parseD(json['latitude']),
+      lastLongitude: parseD(json['lastLongitude']) ??
+          parseD(tracking?['lastLongitude']) ??
+          parseD(tracking?['longitude']) ??
+          parseD(json['longitude']),
       lastDistanceMeters: parseD(json['lastDistanceMeters']),
       lastInsideGeofence: json['lastInsideGeofence'] is bool
           ? json['lastInsideGeofence'] as bool

@@ -28,6 +28,30 @@ class NestedBackController {
   bool Function()? handleBack;
 }
 
+/// Aggregates hide-bottom-nav requests from IndexedStack tabs.
+///
+/// Each owner (activities, mom, rr, …) sets its own flag. The shell hides the
+/// bar when **any** owner requests hide — so one tab clearing its request
+/// cannot wipe another tab's in-detail state.
+class ShellHideBottomNav {
+  final Map<String, bool> _owners = <String, bool>{};
+  final ValueNotifier<bool> notifier = ValueNotifier<bool>(false);
+
+  void set(String owner, bool hide) {
+    if (hide) {
+      _owners[owner] = true;
+    } else {
+      _owners.remove(owner);
+    }
+    final next = _owners.isNotEmpty;
+    if (notifier.value != next) notifier.value = next;
+  }
+
+  void clear(String owner) => set(owner, false);
+
+  void dispose() => notifier.dispose();
+}
+
 /// Provides [NestedBackController] instances from AppShell to embedded tabs.
 ///
 /// [hideBottomNav] is set by nested detail screens (activity card, site
@@ -36,7 +60,7 @@ class ShellBackScope extends InheritedWidget {
   final NestedBackController myGovBack;
   final NestedBackController teamGovBack;
   final NestedBackController overallGovBack;
-  final ValueNotifier<bool> hideBottomNav;
+  final ShellHideBottomNav hideBottomNav;
 
   const ShellBackScope({
     super.key,
@@ -51,14 +75,15 @@ class ShellBackScope extends InheritedWidget {
     return context.dependOnInheritedWidgetOfExactType<ShellBackScope>();
   }
 
-  /// Updates shell bottom-nav visibility without rebuilding the tree.
-  static void setHideBottomNav(BuildContext context, bool hide) {
-    final scope = context
-        .getInheritedWidgetOfExactType<ShellBackScope>();
+  /// Updates shell bottom-nav visibility for [owner] without rebuilding the tree.
+  static void setHideBottomNav(
+    BuildContext context,
+    bool hide, {
+    String owner = 'default',
+  }) {
+    final scope = context.getInheritedWidgetOfExactType<ShellBackScope>();
     if (scope == null) return;
-    if (scope.hideBottomNav.value != hide) {
-      scope.hideBottomNav.value = hide;
-    }
+    scope.hideBottomNav.set(owner, hide);
   }
 
   NestedBackController controllerFor({

@@ -102,15 +102,13 @@ class LocationService {
       );
     }
 
-    // 2. Check and request location permission
-    LocationPermission permission = await Geolocator.checkPermission();
+    // 2. Check location permission. Do not request here — callers must show
+    // the in-app disclosure and then trigger the OS prompt.
+    final permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        throw Exception(
-          'Location permission was denied. Please allow location access to record attendance.',
-        );
-      }
+      throw Exception(
+        'Location permission was denied. Please allow location access to record attendance.',
+      );
     }
 
     if (permission == LocationPermission.deniedForever) {

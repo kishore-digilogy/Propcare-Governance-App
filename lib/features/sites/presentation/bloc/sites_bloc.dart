@@ -40,6 +40,35 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
       }
     });
     on<ApplySitesFilters>(_onApplySitesFilters);
+    on<ApplySiteStatsPatch>(_onApplySiteStatsPatch);
+  }
+
+  void _onApplySiteStatsPatch(
+    ApplySiteStatsPatch event,
+    Emitter<SitesState> emit,
+  ) {
+    final current = state;
+    if (current is! SitesLoaded) return;
+
+    final items = current.response.items.map((s) {
+      if (s.id != event.siteId) return s;
+      final required = event.manpowerRequired ?? s.manpowerRequired;
+      final deployed = event.manpowerDeployed ?? s.manpowerDeployed;
+      final shortage = (required - deployed).clamp(0, 1 << 30);
+      final special = event.specialAttention;
+      return s.copyWith(
+        manpowerRequired: required,
+        manpowerDeployed: deployed,
+        shortage: shortage,
+        specialAttention: special,
+        special: special,
+        specialAttentionActive: special,
+      );
+    }).toList();
+
+    emit(current.copyWith(
+      response: current.response.copyWith(items: items),
+    ));
   }
 
   Future<void> _fetchAndEmit({
@@ -73,6 +102,9 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
           apiStatus = 'LIVE';
         } else if (statusUpper == 'TRANSITION') {
           apiStatus = 'TRANSITION';
+        } else if (statusUpper == 'SPECIAL') {
+          // Web: GET /sites?status=SPECIAL
+          apiStatus = 'SPECIAL';
         } else {
           apiStatus = statusUpper;
         }
@@ -87,8 +119,9 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
             apiStatus = 'LIVE';
             break;
           case 'Special':
-            apiTab = 'Special';
-            apiStatus = null;
+            // Match web Special Attention: status=SPECIAL (not tab=Special).
+            apiTab = null;
+            apiStatus = 'SPECIAL';
             break;
           case 'All':
           default:
@@ -151,11 +184,14 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
     if (statusUpper == 'TRANSITION') {
       return ('All', 'TRANSITION');
     }
+    if (statusUpper == 'SPECIAL') {
+      return ('Special', 'SPECIAL');
+    }
     if (rawTab != null && rawTab.isNotEmpty) {
       final tabUpper = rawTab.toUpperCase();
       if (tabUpper == 'LOST') return ('Lost', 'INACTIVE');
       if (tabUpper == 'LIVE') return ('LIVE', 'LIVE');
-      if (tabUpper == 'SPECIAL') return ('Special', null);
+      if (tabUpper == 'SPECIAL') return ('Special', 'SPECIAL');
       return (rawTab, rawStatus);
     }
     return ('All', rawStatus);
@@ -165,7 +201,8 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
     MetaService.instance.fetchMetadata().catchError((_) => MetaService.instance.meta);
     IndustryTypeService.instance.fetch().catchError((_) => IndustryTypeService.instance.items);
     final current = state;
-    if (current is SitesLoaded && !event.isRefresh) {
+    if (current is SitesLoaded) {
+      // Soft refresh: keep current tab/filters (Special count + flag icons).
       emit(current.copyWith(isLoadingPage: true));
       final resolved = _resolveTabAndStatus(
         tab: event.initialTab ?? current.selectedTab,
@@ -173,7 +210,7 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
       );
       await _fetchAndEmit(
         emit: emit,
-        page: current.currentPage,
+        page: event.isRefresh ? 1 : current.currentPage,
         tab: resolved.$1,
         zoneId: event.initialZoneId ?? current.selectedZoneId,
         clusterId: event.initialClusterId ?? current.selectedClusterId,
@@ -197,9 +234,6 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
         zoneId: event.initialZoneId,
         clusterId: event.initialClusterId,
         status: resolved.$2,
-        transition: current is SitesLoaded ? current.selectedTransition : null,
-        industryTypeId:
-            current is SitesLoaded ? current.selectedIndustryTypeId : null,
       );
     }
   }
@@ -216,8 +250,10 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
         case 'Lost':
           status = 'INACTIVE';
           break;
-        case 'All':
         case 'Special':
+          status = 'SPECIAL';
+          break;
+        case 'All':
         default:
           status = null;
           break;
@@ -303,6 +339,8 @@ class SitesBloc extends Bloc<SitesEvent, SitesState> {
         tab = 'LIVE';
       } else if (statusUpper == 'INACTIVE' || statusUpper == 'LOST') {
         tab = 'Lost';
+      } else if (statusUpper == 'SPECIAL') {
+        tab = 'Special';
       } else if (statusUpper == 'TRANSITION') {
         tab = 'All';
       } else if (event.status == null) {

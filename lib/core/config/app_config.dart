@@ -51,7 +51,7 @@ class AppConfig {
   /// Backend API path prefix
   static const String apiPrefix = '/api';
 
-  /// PropCare tickets API host (MOM / governance raise-ticket).
+  /// PropCare tickets API host (MOM raise-ticket POST only — follows app env).
   static const String stageTicketsUrl = 'https://stage.casagrandepropcare.com';
   static const String liveTicketsUrl = 'https://casagrandepropcare.com';
 
@@ -65,8 +65,16 @@ class AppConfig {
     }
   }
 
-  /// Shared secret for PropCare tickets APIs only
-  /// (`POST /tickets/governance`, `GET /tickets/governance/activity`).
+  /// True for PropCare tickets hosts (stage / live casagrandepropcare).
+  /// 401 here is a governance-token issue — not Digilogy session expiry.
+  static bool isTicketsHost(String? hostOrUrl) {
+    final raw = (hostOrUrl ?? '').toLowerCase();
+    if (raw.isEmpty) return false;
+    return raw.contains('casagrandepropcare.com') ||
+        raw.contains('/tickets/governance');
+  }
+
+  /// Shared secret for PropCare tickets APIs only (`POST /tickets/governance`).
   /// Sent as `x-governance-token`. Override via `.env` / dart-define if needed.
   static String get governanceTicketsToken => _env(
     'GOVERNANCE_TICKETS_TOKEN',
@@ -142,7 +150,10 @@ class AppConfig {
       return AppEnvironment.live;
     }
     return AppEnvironment.stage;
-  }
+  } 
 }
+
+
+
 
 

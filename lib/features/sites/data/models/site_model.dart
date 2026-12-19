@@ -133,6 +133,66 @@ class SiteItemModel extends Equatable {
     this.daysRemaining,
   });
 
+  SiteItemModel copyWith({
+    int? manpowerRequired,
+    int? manpowerDeployed,
+    int? shortage,
+    bool? specialAttention,
+    bool? specialAttentionActive,
+    bool? special,
+  }) {
+    return SiteItemModel(
+      id: id,
+      name: name,
+      code: code,
+      clientName: clientName,
+      clientGroupId: clientGroupId,
+      clientEmail: clientEmail,
+      contactPersonName: contactPersonName,
+      contactPhone: contactPhone,
+      location: location,
+      city: city,
+      state: state,
+      zoneId: zoneId,
+      groupId: groupId,
+      clusterId: clusterId,
+      billingPm: billingPm,
+      clientType: clientType,
+      contractStartDate: contractStartDate,
+      contractEndDate: contractEndDate,
+      mode: mode,
+      plannedStartDate: plannedStartDate,
+      actualStartDate: actualStartDate,
+      activationDate: activationDate,
+      status: status,
+      primaryServiceId: primaryServiceId,
+      manpowerRequired: manpowerRequired ?? this.manpowerRequired,
+      manpowerDeployed: manpowerDeployed ?? this.manpowerDeployed,
+      shortage: shortage ?? this.shortage,
+      specialAttention: specialAttention ?? this.specialAttention,
+      specialAttentionActive:
+          specialAttentionActive ?? this.specialAttentionActive,
+      special: special ?? this.special,
+      zone: zone,
+      zoneName: zoneName,
+      cluster: cluster,
+      clusterName: clusterName,
+      group: group,
+      groupName: groupName,
+      service: service,
+      serviceName: serviceName,
+      lead: lead,
+      leadName: leadName,
+      head: head,
+      headName: headName,
+      ldStatus: ldStatus,
+      ldTransitionComplete: ldTransitionComplete,
+      transitionClosed: transitionClosed,
+      machinery: machinery,
+      daysRemaining: daysRemaining,
+    );
+  }
+
   factory SiteItemModel.fromJson(Map<String, dynamic> json) {
     final machineryList = <MachineryItemModel>[];
     if (json['machinery'] is List) {
@@ -251,6 +311,29 @@ class SiteItemModel extends Equatable {
   bool get isTransitionComplete =>
       transitionClosed || ldTransitionComplete || ldStatus == 'VERIFIED';
 
+  /// Card badge key: LIVE sites with transition done show Transition Completed.
+  String get cardStatusKey {
+    final s = status.toUpperCase();
+    if (s == 'LIVE' && (ldTransitionComplete || transitionClosed)) {
+      return 'TRANSITION_COMPLETED';
+    }
+    return status;
+  }
+
+  /// Human-readable label for All Sites / list cards.
+  String get cardStatusLabel {
+    switch (cardStatusKey.toUpperCase()) {
+      case 'TRANSITION_COMPLETED':
+        return 'Transition Complete';
+      case 'LIVE':
+        return 'Live';
+      case 'INACTIVE':
+        return 'Inactive';
+      default:
+        return status;
+    }
+  }
+
   /// Site is in draft / creation phase
   bool get isSiteCreation => status == 'DRAFT';
 
@@ -261,7 +344,7 @@ class SiteItemModel extends Equatable {
   String get transitionStageLabel {
     if (isSiteCreation) return 'Site Creation';
     if (isSiteLive) return 'Site Live';
-    return 'Transition Closed';
+    return 'Transition Complete';
   }
 
   /// Action required description text
@@ -356,6 +439,18 @@ class SitesResponseModel extends Equatable {
     required this.total,
     required this.tabCounts,
   });
+
+  SitesResponseModel copyWith({
+    List<SiteItemModel>? items,
+    int? total,
+    SiteTabCountsModel? tabCounts,
+  }) {
+    return SitesResponseModel(
+      items: items ?? this.items,
+      total: total ?? this.total,
+      tabCounts: tabCounts ?? this.tabCounts,
+    );
+  }
 
   factory SitesResponseModel.fromJson(Map<String, dynamic> json) {
     final list = <SiteItemModel>[];

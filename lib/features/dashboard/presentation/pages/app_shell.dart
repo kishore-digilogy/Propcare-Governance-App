@@ -19,6 +19,7 @@ import '../../../sites/presentation/pages/all_sites_page.dart';
 import '../../../sites/presentation/pages/renewal_sites_page.dart';
 import '../../../sites/presentation/pages/transition_sites_page.dart';
 import '../../../role_access/presentation/pages/role_access_page.dart';
+import '../../../training/presentation/pages/ld_training_moms_page.dart';
 import '../../../training/presentation/pages/training_module_mom_page.dart';
 import '../../../training/presentation/pages/training_observation_page.dart';
 import '../../../training/presentation/pages/training_reports_page.dart';
@@ -68,7 +69,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
   final NestedBackController _myGovBack = NestedBackController();
   final NestedBackController _teamGovBack = NestedBackController();
   final NestedBackController _overallGovBack = NestedBackController();
-  final ValueNotifier<bool> _hideBottomNav = ValueNotifier<bool>(false);
+  final ShellHideBottomNav _hideBottomNav = ShellHideBottomNav();
 
   @override
   void initState() {
@@ -93,6 +94,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
     final isLd = HiveStorage.isLdRole && !HiveStorage.isSuperAdminOrCoo;
     final canTransition = !isLd || HiveStorage.ldTransitionAccess;
     final canTraining = !isLd || HiveStorage.ldTrainingAccess;
+    final isMachineTech = HiveStorage.isMachineTechnician;
     setState(() {
       if ((!isLd || !canTraining) && _menuState == NavMenuState.training) {
         _menuState = NavMenuState.main;
@@ -108,7 +110,25 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
       if (isLd && !canTransition && _activePageIndex == 4) {
         _activePageIndex = 0;
       }
+      if (isLd && _activePageIndex == 12) {
+        _activePageIndex = 0;
+      }
+      // Machine Technician: Overall / Team Governance are not available.
+      if (isMachineTech &&
+          (_activePageIndex == 5 ||
+              _activePageIndex == 7 ||
+              _menuState == NavMenuState.governance)) {
+        _activePageIndex = 6;
+        _menuState = NavMenuState.main;
+      }
     });
+  }
+
+  /// Governance page indexes available for the current role.
+  /// Machine Technician: My Governance only.
+  List<int> get _governancePageIndexes {
+    if (HiveStorage.isMachineTechnician) return const [6];
+    return const [5, 6, 7];
   }
 
   // Pages index mapping:
@@ -178,10 +198,17 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
     } else if (itemIndex == 2) {
       if (isLd) {
         setState(() => _activePageIndex = 4); // Transition
+      } else if (_governancePageIndexes.length == 1) {
+        // Only one governance tab (e.g. Machine Technician → My) — open it
+        // directly; skip Back / Overall / Team submenu.
+        setState(() {
+          _menuState = NavMenuState.main;
+          _activePageIndex = _governancePageIndexes.first;
+        });
       } else {
         setState(() {
           _menuState = NavMenuState.governance;
-          _activePageIndex = 6;
+          _activePageIndex = 6; // My Governance default
         });
       }
     } else if (itemIndex == 3) {
@@ -349,6 +376,21 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
         ];
 
       case NavMenuState.governance:
+        // If only one governance page is allowed, never show this submenu —
+        // jump straight to that page on the main nav.
+        final pages = _governancePageIndexes;
+        if (pages.length == 1) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            if (_menuState == NavMenuState.governance &&
+                _governancePageIndexes.length == 1) {
+              setState(() {
+                _menuState = NavMenuState.main;
+                _activePageIndex = _governancePageIndexes.first;
+              });
+            }
+          });
+        }
         return [
           NavItemData(
             label: 'Back',
@@ -357,24 +399,27 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
             isSelected: false,
             onTap: _onBackToMain,
           ),
-          NavItemData(
-            label: 'Overall Governance',
-            icon: Icons.account_tree_outlined,
-            isSelected: _activePageIndex == 5,
-            onTap: () => setState(() => _activePageIndex = 5),
-          ),
-          NavItemData(
-            label: 'My Governance',
-            icon: Icons.person_outline_rounded,
-            isSelected: _activePageIndex == 6,
-            onTap: () => setState(() => _activePageIndex = 6),
-          ),
-          NavItemData(
-            label: 'Team Governance',
-            icon: Icons.groups_rounded,
-            isSelected: _activePageIndex == 7,
-            onTap: () => setState(() => _activePageIndex = 7),
-          ),
+          if (pages.contains(5))
+            NavItemData(
+              label: 'Overall Governance',
+              icon: Icons.account_tree_outlined,
+              isSelected: _activePageIndex == 5,
+              onTap: () => setState(() => _activePageIndex = 5),
+            ),
+          if (pages.contains(6))
+            NavItemData(
+              label: 'My Governance',
+              icon: Icons.person_outline_rounded,
+              isSelected: _activePageIndex == 6,
+              onTap: () => setState(() => _activePageIndex = 6),
+            ),
+          if (pages.contains(7))
+            NavItemData(
+              label: 'Team Governance',
+              icon: Icons.groups_rounded,
+              isSelected: _activePageIndex == 7,
+              onTap: () => setState(() => _activePageIndex = 7),
+            ),
         ];
 
       case NavMenuState.training:
@@ -405,6 +450,12 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
             isSelected: _activePageIndex == 17,
             onTap: () => setState(() => _activePageIndex = 17),
           ),
+          NavItemData(
+            label: 'MOM',
+            icon: Icons.mail_outline_rounded,
+            isSelected: _activePageIndex == 28,
+            onTap: () => setState(() => _activePageIndex = 28),
+          ),
         ];
     }
   }
@@ -421,14 +472,30 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
           const RenewalSitesPage(), // 2
           const AllSitesPage(initialTab: 'Lost'), // 3
           const TransitionSitesPage(), // 4
-          const ActivitiesPage(isTeam: false, isOverall: true), // 5 Overall Governance
-          const ActivitiesPage(isTeam: false), // 6
-          const ActivitiesPage(isTeam: true), // 7
+          ActivitiesPage(
+            isTeam: false,
+            isOverall: true,
+            isActive: _activePageIndex == 5,
+          ), // 5 Overall Governance
+          ActivitiesPage(
+            isTeam: false,
+            isActive: _activePageIndex == 6,
+          ), // 6
+          ActivitiesPage(
+            isTeam: true,
+            isActive: _activePageIndex == 7,
+          ), // 7
           LocationTrackingPage(
             isActive: _activePageIndex == 8,
           ), // 8 Attendance / Location Tracking
           const ReportsPage(), // 9
-          const MomPage(), // 10
+          (HiveStorage.isLdRole && !HiveStorage.isSuperAdminOrCoo)
+              ? LdTrainingMomsPage(
+                  isActive: _activePageIndex == 10,
+                )
+              : MomPage(
+                  isActive: _activePageIndex == 10,
+                ), // 10
           const ActivitiesPage( // 11 Training Activities
             isTeam: false,
             omitView: true,
@@ -539,7 +606,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
       final navItems = _buildCurrentNavItems();
 
       shellScaffold = ValueListenableBuilder<bool>(
-        valueListenable: _hideBottomNav,
+        valueListenable: _hideBottomNav.notifier,
         builder: (context, hideRequested, _) {
           // Only hide on tabs that embed card/detail; other tabs keep the bar.
           final hideNav = hideRequested && _tabCanHideBottomNav(safeIndex);
@@ -815,6 +882,12 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
                             label: 'Role & Access',
                             pageIndex: 18,
                           ),
+                          const SizedBox(height: 4),
+                          _buildSidebarTile(
+                            icon: Icons.warning_amber_rounded,
+                            label: 'Issues',
+                            pageIndex: 15,
+                          ),
                           if (canTransition) ...[
                             const SizedBox(height: 4),
                             _buildSidebarGroup(
@@ -871,10 +944,11 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
                     isExpanded: _governanceExpanded,
                     onToggle: () => setState(() => _governanceExpanded = !_governanceExpanded),
                     children: [
-                      _buildSidebarChildTile(
-                        label: 'Overall Governance',
-                        pageIndex: 5,
-                      ),
+                      if (!HiveStorage.isMachineTechnician)
+                        _buildSidebarChildTile(
+                          label: 'Overall Governance',
+                          pageIndex: 5,
+                        ),
                       _buildSidebarChildTile(
                         label: 'My Governance',
                         pageIndex: 6,
@@ -882,7 +956,11 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
                         badgeColor: const Color(0xFFDBEAFE),
                         badgeTextColor: const Color(0xFF2563EB),
                       ),
-                      _buildSidebarChildTile(label: 'Team Governance', pageIndex: 7),
+                      if (!HiveStorage.isMachineTechnician)
+                        _buildSidebarChildTile(
+                          label: 'Team Governance',
+                          pageIndex: 7,
+                        ),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -1280,7 +1358,10 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
             pageIndex == 28) {
           _menuState = NavMenuState.training;
         } else if (pageIndex == 5 || pageIndex == 6 || pageIndex == 7) {
-          _menuState = NavMenuState.governance;
+          // Single governance option → stay on main nav (no Back submenu).
+          _menuState = _governancePageIndexes.length == 1
+              ? NavMenuState.main
+              : NavMenuState.governance;
         } else if (pageIndex == 1 ||
             pageIndex == 2 ||
             pageIndex == 3 ||

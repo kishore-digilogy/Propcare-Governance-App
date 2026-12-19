@@ -100,7 +100,7 @@ class _BackgroundLocationDisclosureDialog extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Background Location Access',
+                        'Location Access Disclosure',
                         style: GoogleFonts.outfit(
                           color: _title,
                           fontSize: 18,
@@ -113,7 +113,7 @@ class _BackgroundLocationDisclosureDialog extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'We use location so PropCare can track site visits and attendance reliably.',
+                  'PropCare Governance collects location data to verify attendance and track field duty. Please review this before the system permission prompt.',
                   style: GoogleFonts.outfit(
                     color: _body,
                     fontSize: 13.5,
@@ -127,7 +127,7 @@ class _BackgroundLocationDisclosureDialog extends StatelessWidget {
                   icon: Icons.route_rounded,
                   color: const Color(0xFF0EA5E9),
                   text:
-                      'Collects location for site visit tracking, attendance verification and halt detection — even when the app is closed or not in use.',
+                      'Collects precise location for check-in/out, site visits, and duty route tracking — including when the app is closed or not in use, but only while you are checked in.',
                 ),
                 const SizedBox(height: 10),
                 _DisclosurePoint(
@@ -141,7 +141,7 @@ class _BackgroundLocationDisclosureDialog extends StatelessWidget {
                   icon: Icons.notifications_active_outlined,
                   color: const Color(0xFFF59E0B),
                   text:
-                      'You’ll get notifications while background location tracking is active.',
+                      'You’ll get a tracking notification while on duty. Location tracking stops completely after you check out.',
                 ),
 
                 const SizedBox(height: 20),
@@ -158,7 +158,7 @@ class _BackgroundLocationDisclosureDialog extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      'Continue',
+                      'I Understand, Continue',
                       style: GoogleFonts.outfit(
                         fontWeight: FontWeight.w700,
                         fontSize: 15,
@@ -364,6 +364,16 @@ class DutyPermissionStatus {
 
   bool get isReady =>
       gpsOn && locationGranted && alwaysAllow && notifications;
+
+  bool isReadyFor({
+    bool requireAlways = true,
+    bool requireNotifications = true,
+  }) {
+    return gpsOn &&
+        locationGranted &&
+        (!requireAlways || alwaysAllow) &&
+        (!requireNotifications || notifications);
+  }
 
   List<String> get pending {
     final items = <String>[];
@@ -605,17 +615,21 @@ Future<bool> ensureDutyPermissionsForApi(
   required String actionLabel,
   bool requireMobile = true,
   bool showDisclosure = true,
+  bool requireAlways = true,
+  bool requireNotifications = true,
 }) async {
   if (!requireMobile) return true;
 
   var status = await _readDutyPermissionStatus();
-  if (status.isReady) return true;
+  if (status.isReadyFor(
+    requireAlways: requireAlways,
+    requireNotifications: requireNotifications,
+  )) {
+    return true;
+  }
 
-  final needsOsPrompt = !status.locationGranted ||
-      !status.alwaysAllow ||
-      !status.notifications;
-
-  if (showDisclosure && needsOsPrompt) {
+  // Prominent disclosure must appear immediately before the OS permission prompt.
+  if (showDisclosure && !status.locationGranted) {
     if (!context.mounted) return false;
     final accepted = await showBackgroundLocationDisclosureDialog(context);
     if (!accepted || !context.mounted) return false;
@@ -650,21 +664,33 @@ Future<bool> ensureDutyPermissionsForApi(
     return false;
   }
 
-  if (geo != LocationPermission.always) {
+  if (requireAlways && geo != LocationPermission.always) {
+    if (showDisclosure) {
+      if (!context.mounted) return false;
+      final acceptedAlways = await showAlwaysLocationDisclosureDialog(context);
+      if (!acceptedAlways || !context.mounted) return false;
+    }
     try {
       await Permission.locationAlways.request();
     } catch (_) {}
   }
 
-  final notif = await Permission.notification.status;
-  if (!notif.isGranted) {
-    try {
-      await Permission.notification.request();
-    } catch (_) {}
+  if (requireNotifications) {
+    final notif = await Permission.notification.status;
+    if (!notif.isGranted) {
+      try {
+        await Permission.notification.request();
+      } catch (_) {}
+    }
   }
 
   status = await _readDutyPermissionStatus();
-  if (status.isReady) return true;
+  if (status.isReadyFor(
+    requireAlways: requireAlways,
+    requireNotifications: requireNotifications,
+  )) {
+    return true;
+  }
 
   if (context.mounted) {
     await showDutyPermissionsPendingDialog(
@@ -674,6 +700,139 @@ Future<bool> ensureDutyPermissionsForApi(
     );
   }
   return false;
+}
+
+/// True when the OS already granted while-in-use or always location.
+Future<bool> hasGrantedLocationPermission() async {
+  final geo = await Geolocator.checkPermission();
+  return geo == LocationPermission.whileInUse ||
+      geo == LocationPermission.always;
+}
+
+/// In-app disclosure shown immediately before the camera permission prompt.
+Future<bool> showCameraDisclosureDialog(BuildContext context) async {
+  if (!context.mounted) return false;
+  final result = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Text(
+        'Camera Access Disclosure',
+        style: GoogleFonts.outfit(fontWeight: FontWeight.w800, fontSize: 17),
+      ),
+      content: Text(
+        'PropCare Governance uses the camera to capture odometer photos at check-in/out and to attach site, issue, and training evidence. Photos are uploaded to your authorized PropCare workspace. Continue to allow camera access.',
+        style: GoogleFonts.outfit(
+          fontSize: 13.5,
+          color: const Color(0xFF475569),
+          height: 1.45,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Not Now'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('I Understand, Continue'),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
+}
+
+/// In-app disclosure shown immediately before the microphone permission prompt.
+Future<bool> showMicrophoneDisclosureDialog(BuildContext context) async {
+  if (!context.mounted) return false;
+  final result = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Text(
+        'Microphone Access Disclosure',
+        style: GoogleFonts.outfit(fontWeight: FontWeight.w800, fontSize: 17),
+      ),
+      content: Text(
+        'PropCare Governance uses the microphone only when you tap voice input, to convert speech into site observation or training notes. Audio is not recorded in the background. Continue to allow microphone access.',
+        style: GoogleFonts.outfit(
+          fontSize: 13.5,
+          color: const Color(0xFF475569),
+          height: 1.45,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Not Now'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('I Understand, Continue'),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
+}
+
+Future<bool> showAlwaysLocationDisclosureDialog(BuildContext context) async {
+  if (!context.mounted) return false;
+  final result = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Text(
+        'Allow Location All The Time',
+        style: GoogleFonts.outfit(fontWeight: FontWeight.w800, fontSize: 17),
+      ),
+      content: Text(
+        'The next screen asks for “Allow all the time” / Always location. PropCare needs this so duty tracking can continue when the screen is locked or the app is in the background. Tracking starts only after check-in and stops when you check out.',
+        style: GoogleFonts.outfit(
+          fontSize: 13.5,
+          color: const Color(0xFF475569),
+          height: 1.45,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Not Now'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('I Understand, Continue'),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
+}
+
+Future<bool> ensureCameraPermissionWithDisclosure(BuildContext context) async {
+  var status = await Permission.camera.status;
+  if (status.isGranted) return true;
+  if (!context.mounted) return false;
+  final accepted = await showCameraDisclosureDialog(context);
+  if (!accepted) return false;
+  status = await Permission.camera.request();
+  return status.isGranted;
+}
+
+Future<bool> ensureMicrophonePermissionWithDisclosure(
+  BuildContext context,
+) async {
+  var status = await Permission.microphone.status;
+  if (status.isGranted) return true;
+  if (!context.mounted) return false;
+  final accepted = await showMicrophoneDisclosureDialog(context);
+  if (!accepted) return false;
+  status = await Permission.microphone.request();
+  return status.isGranted;
 }
 
 /// Shows an informative alert dialog whenever check-in or check-out fails.

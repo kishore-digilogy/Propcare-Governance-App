@@ -10,6 +10,7 @@ import '../../../../core/widgets/custom_dropdown_button2.dart';
 import '../../data/datasources/site_observation_remote_datasource.dart';
 import '../../data/models/site_observation_model.dart';
 import '../../data/services/voice_input_service.dart';
+import '../../../tracking/presentation/widgets/gps_guard_dialog.dart';
 import '../widgets/observation_photo_widgets.dart';
 
 class TrainingObservationFormPage extends StatefulWidget {
@@ -242,6 +243,13 @@ class _TrainingObservationFormPageState
       await _voiceService.stopListening();
     }
 
+    if (!mounted) return;
+    // Injected fakes in tests skip the OS microphone prompt.
+    if (widget.voiceInputService == null) {
+      final allowed = await ensureMicrophonePermissionWithDisclosure(context);
+      if (!allowed || !mounted) return;
+    }
+
     final draft = _items[index];
     _voiceBaseText = draft.observationCtrl.text.trim();
 
@@ -284,6 +292,10 @@ class _TrainingObservationFormPageState
     required ImageSource source,
   }) async {
     try {
+      if (source == ImageSource.camera) {
+        final allowed = await ensureCameraPermissionWithDisclosure(context);
+        if (!allowed || !mounted) return;
+      }
       final picked = await _imagePicker.pickImage(
         source: source,
         imageQuality: 80,

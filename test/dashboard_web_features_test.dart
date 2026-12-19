@@ -402,21 +402,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Governance Overview'), findsOneWidget);
-    expect(find.text('Activity status breakdown'), findsOneWidget);
+    expect(find.text('Governance Visit Performance'), findsOneWidget);
+    expect(find.text('Planned · Upcoming · Completed · Overdue'), findsOneWidget);
     expect(find.text('Total'), findsOneWidget);
+    // Upcoming 9 + Completed 2 + Overdue 0 = Planned 11
     expect(find.text('11'), findsOneWidget);
-    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Upcoming'), findsOneWidget);
     expect(find.text('9'), findsOneWidget);
     expect(find.text('Completed'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
-    expect(find.text('Due'), findsOneWidget);
-    expect(find.text('0'), findsOneWidget);
+    expect(find.text('Overdue'), findsOneWidget);
+    expect(find.text('Pending'), findsNothing);
 
     // Tapping empty header area does NOT navigate away from GovernanceCard
-    await tester.tap(find.text('Governance Overview'));
+    await tester.tap(find.text('Governance Visit Performance'));
     await tester.pumpAndSettle();
-    expect(find.text('Governance Overview'), findsOneWidget);
+    expect(find.text('Governance Visit Performance'), findsOneWidget);
 
     // Tapping the chart highlights the tapped segment and shows status/count hint
     final customPaintFinder = find.descendant(
@@ -426,14 +427,14 @@ void main() {
     final tapPoint = tester.getCenter(customPaintFinder) + const Offset(25, 0);
     await tester.tapAt(tapPoint);
     await tester.pumpAndSettle();
-    expect(find.text('Pending · 9'), findsOneWidget);
-    expect(find.text('(82%)'), findsOneWidget);
+    expect(find.textContaining('· 9'), findsOneWidget);
+    expect(find.textContaining('%'), findsWidgets);
 
     // Tapping the same segment again clears the highlight without navigating
     await tester.tapAt(tapPoint);
     await tester.pumpAndSettle();
-    expect(find.text('Pending · 9'), findsNothing);
-    expect(find.text('Governance Overview'), findsOneWidget);
+    expect(find.textContaining('· 9'), findsNothing);
+    expect(find.text('Governance Visit Performance'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

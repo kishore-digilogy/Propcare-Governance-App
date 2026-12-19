@@ -513,5 +513,146 @@ void main() {
       expect(btn.onPressed, isNull);
       expect(find.text('Admin does not have access to Stability Check.'), findsOneWidget);
     });
+
+    testWidgets('L&D Pending opens Save / Raise Ticket flow on Transition checklist',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      HiveStorage.mockUserRole = 'LD_HEAD';
+      addTearDown(() => HiveStorage.mockUserRole = null);
+
+      final json = Map<String, dynamic>.from(sampleJson);
+      json['ldPreview'] = {
+        ...Map<String, dynamic>.from(sampleJson['ldPreview'] as Map),
+        'ldTransition': [
+          {
+            'phase': 'LD_TRANSITION',
+            'key': 'bgv_pcc_completed_where_applicable',
+            'title': 'BGV / PCC completed where applicable',
+            'sortOrder': 28,
+            'canRaiseTicket': true,
+            'id': 'LD_TRANSITION:bgv_pcc_completed_where_applicable',
+            'status': '',
+            'done': false,
+            'remark': '',
+            'startDate': null,
+            'endDate': null,
+          },
+        ],
+      };
+
+      final model = TransitionSiteDetailResponseModel.fromJson(json);
+      final ds = MockTransitionDetailRemoteDataSource(model);
+      final bloc = TransitionDetailBloc(dataSource: ds);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TransitionSiteDetailPage(
+            siteId: '67882495-a606-4840-a784-a4d618f3b3f8',
+            bloc: bloc,
+          ),
+        ),
+      );
+      bloc.add(const LoadTransitionDetail(
+        siteId: '67882495-a606-4840-a784-a4d618f3b3f8',
+      ));
+      await tester.pumpAndSettle();
+
+      bloc.add(const SelectTransitionStep(3));
+      await tester.pumpAndSettle();
+
+      expect(find.text('BGV / PCC completed where applicable'), findsOneWidget);
+      expect(find.text('Observation / Action'), findsNothing);
+
+      await tester.tap(find.text('Pending'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Observation / Action'), findsOneWidget);
+      expect(find.text('Raise Ticket'), findsOneWidget);
+      expect(find.text('Pending issue *'), findsNothing);
+
+      await tester.tap(find.text('Select Department'));
+      await tester.pumpAndSettle();
+      expect(find.text('Select Department'), findsWidgets);
+
+      final searchField = find.widgetWithText(TextField, 'Search name or role...');
+      await tester.enterText(searchField, 'Operations');
+      await tester.pumpAndSettle();
+      expect(find.text('No departments match'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Operations'), findsNothing);
+
+      await tester.enterText(searchField, 'Payroll');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Payroll'), findsOneWidget);
+    });
+
+    testWidgets('raised Transition ticket from GET shows PropCare ticket card',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      HiveStorage.mockUserRole = 'LD_HEAD';
+      addTearDown(() => HiveStorage.mockUserRole = null);
+
+      final json = Map<String, dynamic>.from(sampleJson);
+      json['ldPreview'] = {
+        ...Map<String, dynamic>.from(sampleJson['ldPreview'] as Map),
+        'ldTransition': [
+          {
+            'phase': 'LD_TRANSITION',
+            'key': 'bgv_pcc_completed_where_applicable',
+            'title': 'BGV / PCC completed where applicable',
+            'sortOrder': 28,
+            'canRaiseTicket': true,
+            'id': 'LD_TRANSITION:bgv_pcc_completed_where_applicable',
+            'status': 'PENDING',
+            'done': false,
+            'issue': '123456',
+            'department': 'CRRM & Commercials',
+            'raiseTicket': true,
+            'ticketRaisedAt': '2026-12-19T06:29:40.987Z',
+            'ticketStatus': 'COMPANY NOT FOUND',
+            'ticketApiStatus': 'OPEN',
+            'ticketId': 'fc5a85a8-3969-44fd-96c6-82ac7c9d0942',
+            'ticketReason': 'Company not found',
+            'momTicketId': '137141e6-3d91-44ce-bea0-68d24b82ec0a',
+            'internalSaved': false,
+            'ticketTargetDate': '2026-12-19',
+          },
+        ],
+      };
+
+      final model = TransitionSiteDetailResponseModel.fromJson(json);
+      expect(model.ldPreview.ldTransition.first.hasTransitionTicket, isTrue);
+      expect(model.ldPreview.ldTransition.first.ticketStatus, 'COMPANY NOT FOUND');
+
+      final ds = MockTransitionDetailRemoteDataSource(model);
+      final bloc = TransitionDetailBloc(dataSource: ds);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TransitionSiteDetailPage(
+            siteId: '67882495-a606-4840-a784-a4d618f3b3f8',
+            bloc: bloc,
+          ),
+        ),
+      );
+      bloc.add(const LoadTransitionDetail(
+        siteId: '67882495-a606-4840-a784-a4d618f3b3f8',
+      ));
+      await tester.pumpAndSettle();
+      bloc.add(const SelectTransitionStep(3));
+      await tester.pumpAndSettle();
+
+      expect(find.text('123456'), findsOneWidget);
+      expect(find.text('CRRM & Commercials'), findsOneWidget);
+      expect(find.text('COMPANY NOT FOUND'), findsOneWidget);
+      expect(find.text('Company not found'), findsOneWidget);
+      expect(find.text('Open'), findsWidgets);
+      expect(find.text('Raise Ticket'), findsNothing);
+    });
   });
 }

@@ -99,16 +99,28 @@ class MockMomRemoteDataSource implements MomRemoteDataSource {
   }
 
   @override
-  Future<List<MomActivityModel>> getGovernanceActivities({
+  Future<MomActivitiesResult> getGovernanceActivities({
     String? zoneId,
     String? clusterId,
     String? siteId,
     String? fromDate,
     String? toDate,
+    String? dueFrom,
+    String? dueTo,
+    String? tab,
+    bool? ops,
+    String? role,
+    String? kind,
     int limit = 200,
     int offset = 0,
   }) async {
-    return dummyActivities;
+    return MomActivitiesResult(
+      items: dummyActivities,
+      pending: dummyActivities.where((a) => a.isPending).length,
+      completed: dummyActivities.where((a) => a.isSent).length,
+      total: dummyActivities.length,
+      filteredTotal: dummyActivities.length,
+    );
   }
 
   @override

@@ -769,9 +769,11 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
     _snapping = true;
     try {
       final raw = widget.route.map(_latLng).toList(growable: false);
-      final snapped = await RoadsRouteService.instance.snapRoute(raw);
+      final result = await RoadsRouteService.instance.snapOnlyToRoads(raw);
       if (!mounted) return;
-      setState(() => _snappedRoute = snapped);
+      if (result.isRoadSnapped && result.points.length >= 2) {
+        setState(() => _snappedRoute = result.points);
+      }
     } finally {
       _snapping = false;
     }
@@ -780,13 +782,10 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
   Set<Polyline> _polylines() {
     if (widget.siteOnly || widget.officeOnly) return {};
     final snapped = _snappedRoute;
-    final points = (snapped != null && snapped.length >= 2)
-        ? (snapped.length > 400
-            ? MapEfficiency.downsampleLatLng(snapped, maxPoints: 400)
-            : snapped)
-        : MapEfficiency.downsampleLatLng(
-            widget.route.map(_latLng).toList(growable: false),
-          );
+    if (snapped == null || snapped.length < 2) return {};
+    final points = snapped.length > 400
+        ? MapEfficiency.downsampleLatLng(snapped, maxPoints: 400)
+        : snapped;
     if (points.length < 2) return {};
     return {
       Polyline(

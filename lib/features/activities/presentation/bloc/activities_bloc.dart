@@ -720,7 +720,8 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         // Match web complete: do NOT attach geo. Sending GPS makes the API
         // validate site geofence and fails with
         // "The site geofence has not been configured" when the site has none.
-        final updatedActivity = await remoteDataSource.completeActivity(
+        final prior = currentState.selectedActivityDetail!.activity;
+        final updatedActivity = (await remoteDataSource.completeActivity(
           activityId: event.activityId,
           visitDate: event.visitDate,
           clientMet: event.clientMet,
@@ -728,7 +729,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           answers: event.answers,
           findings: event.findings,
           geo: event.geo,
-        );
+        )).withAssigneeFallback(prior);
 
         final updatedDetail = currentState.selectedActivityDetail!.copyWith(
           activity: updatedActivity,
@@ -777,10 +778,20 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         // backend does not block with "Complete the walk around checklist...".
         await _ensureChecklistDoesNotBlockMom(event.activityId);
 
-        final updatedActivity = await remoteDataSource.sendMomEmail(
+        final prior = currentState.selectedActivityDetail!.activity;
+        var updatedActivity = (await remoteDataSource.sendMomEmail(
           activityId: event.activityId,
           payload: event.payload,
-        );
+        )).withAssigneeFallback(prior);
+        // Ensure green "Sent" even if API omits mom.sentAt.
+        if (!updatedActivity.isMomSent) {
+          final momMap = Map<String, dynamic>.from(updatedActivity.mom);
+          momMap['sentAt'] = DateTime.now().toUtc().toIso8601String();
+          updatedActivity = updatedActivity.copyWith(
+            statusLabel: 'Sent',
+            mom: momMap,
+          );
+        }
 
         final updatedDetail = currentState.selectedActivityDetail!.copyWith(
           activity: updatedActivity,

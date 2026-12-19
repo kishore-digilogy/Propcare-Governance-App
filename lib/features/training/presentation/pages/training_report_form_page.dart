@@ -17,6 +17,7 @@ import '../../data/datasources/training_report_remote_datasource.dart';
 import '../../data/models/training_report_model.dart';
 import '../../data/services/pdf_download_service.dart';
 import '../../data/services/voice_input_service.dart';
+import '../../../tracking/presentation/widgets/gps_guard_dialog.dart';
 import '../widgets/observation_photo_widgets.dart';
 import '../widgets/training_report_preview_widgets.dart';
 
@@ -386,6 +387,10 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
     required ImageSource source,
   }) async {
     try {
+      if (source == ImageSource.camera) {
+        final allowed = await ensureCameraPermissionWithDisclosure(context);
+        if (!allowed || !mounted) return;
+      }
       final XFile? picked = await _imagePicker.pickImage(
         source: source,
         imageQuality: 85,
@@ -564,6 +569,12 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
     }
 
     await _voiceService.stopListening();
+    if (!mounted) return;
+    // Injected fakes in tests skip the OS microphone prompt.
+    if (widget.voiceInputService == null) {
+      final allowed = await ensureMicrophonePermissionWithDisclosure(context);
+      if (!allowed || !mounted) return;
+    }
     final ctrl = _sessions[sessionIdx].topicCtrls[topicIdx];
     _voiceBaseText = ctrl.text.trim();
 

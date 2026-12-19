@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/errors/error_handler.dart';
 import '../../data/datasources/reports_remote_datasource.dart';
+import '../../data/models/report_filter_config.dart';
 import 'reports_event.dart';
 import 'reports_state.dart';
 
@@ -14,15 +15,11 @@ class ReportsBloc extends Bloc<ReportsEvent, ReportsState> {
 
   ReportsBloc({required this.dataSource}) : super(const ReportsInitial()) {
     on<LoadReportCatalog>(_onLoadReportCatalog);
-    on<ChangeDateRange>(_onChangeDateRange);
-    on<ChangeZoneFilter>(_onChangeZoneFilter);
-    on<ChangeClusterFilter>(_onChangeClusterFilter);
-    on<ChangeClientTypeFilter>(_onChangeClientTypeFilter);
-    on<ChangeFunctionFilter>(_onChangeFunctionFilter);
-    on<ChangeStatusFilter>(_onChangeStatusFilter);
+    on<SetActiveReportKind>(_onSetActiveReportKind);
+    on<ApplyReportFilters>(_onApplyReportFilters);
+    on<ResetReportFilters>(_onResetReportFilters);
     on<RunReportCsv>(_onRunReportCsv);
     on<DismissCsvPreview>(_onDismissCsvPreview);
-    on<ResetAllReportFilters>(_onResetAllReportFilters);
   }
 
   Future<void> _onLoadReportCatalog(
@@ -36,26 +33,23 @@ class ReportsBloc extends Bloc<ReportsEvent, ReportsState> {
       emit(const ReportsLoading());
     }
 
-    // Ensure metadata is loaded so zones, clusters, and filter options are available
-    if (!MetaService.instance.isLoaded || MetaService.instance.meta.zones.isEmpty) {
-      await MetaService.instance.fetchMetadata().catchError((_) => MetaService.instance.meta);
+    if (!MetaService.instance.isLoaded ||
+        MetaService.instance.meta.zones.isEmpty) {
+      await MetaService.instance
+          .fetchMetadata()
+          .catchError((_) => MetaService.instance.meta);
     }
 
-    final dateRange = current is ReportsLoaded ? current.selectedDateRange : 'last_30';
-    final zoneId = current is ReportsLoaded ? current.selectedZoneId : null;
-    final clusterId = current is ReportsLoaded ? current.selectedClusterId : null;
-    final clientType = current is ReportsLoaded ? current.selectedClientType : null;
-    final function = current is ReportsLoaded ? current.selectedFunction : null;
-    final status = current is ReportsLoaded ? current.selectedStatus : null;
+    final loaded = state is ReportsLoaded ? state as ReportsLoaded : null;
+    final kind = event.forExportKind ??
+        loaded?.activeExportKind ??
+        'governance';
+    final filters = loaded?.filtersFor(kind) ?? ReportFilterValues.defaults;
 
     try {
       final res = await dataSource.getReportCatalog(
-        dateRange: dateRange,
-        zoneId: zoneId,
-        clusterId: clusterId,
-        clientType: clientType,
-        function: function,
-        status: status,
+        filters: filters,
+        forExportKind: kind,
       );
 
       if (state is ReportsLoaded) {
@@ -65,25 +59,27 @@ class ReportsBloc extends Bloc<ReportsEvent, ReportsState> {
         emit(
           ReportsLoaded(
             catalog: res,
-            selectedDateRange: dateRange,
-            selectedZoneId: zoneId,
-            selectedClusterId: clusterId,
-            selectedClientType: clientType,
-            selectedFunction: function,
-            selectedStatus: status,
+            filtersByKind: const {},
+            activeExportKind: kind,
             isFiltering: false,
           ),
         );
       }
     } on DioException catch (e) {
-      developer.log('Failed to load reports catalog: ${e.message}', name: 'Reports');
+      developer.log(
+        'Failed to load reports catalog: ${e.message}',
+        name: 'Reports',
+      );
       final msg = e.response?.data is Map
-          ? (e.response?.data['message'] ?? e.response?.data['error'] ?? e.message)
+          ? (e.response?.data['message'] ??
+              e.response?.data['error'] ??
+              e.message)
           : e.message;
       if (state is ReportsLoaded) {
         emit((state as ReportsLoaded).copyWith(isFiltering: false));
       } else {
-        emit(ReportsError(msg?.toString() ?? 'Failed to load reports catalog.'));
+        emit(ReportsError(
+            msg?.toString() ?? 'Failed to load reports catalog.'));
       }
     } catch (e) {
       developer.log('Failed to load reports catalog: $e', name: 'Reports');
@@ -95,59 +91,65 @@ class ReportsBloc extends Bloc<ReportsEvent, ReportsState> {
     }
   }
 
-  void _onChangeDateRange(ChangeDateRange event, Emitter<ReportsState> emit) {
+  void _onSetActiveReportKind(
+    SetActiveReportKind event,
+    Emitter<ReportsState> emit,
+  ) {
     if (state is! ReportsLoaded) return;
     final current = state as ReportsLoaded;
-    emit(current.copyWith(selectedDateRange: event.dateRange, isFiltering: true));
-    add(const LoadReportCatalog(isRefresh: true));
+    if (current.activeExportKind == event.exportKind) return;
+    emit(current.copyWith(activeExportKind: () => event.exportKind));
   }
 
-  void _onChangeZoneFilter(ChangeZoneFilter event, Emitter<ReportsState> emit) {
+  void _onApplyReportFilters(
+    ApplyReportFilters event,
+    Emitter<ReportsState> emit,
+  ) {
     if (state is! ReportsLoaded) return;
     final current = state as ReportsLoaded;
+    final nextMap = Map<String, ReportFilterValues>.from(current.filtersByKind)
+      ..[event.exportKind] = event.filters;
+
     emit(current.copyWith(
-      selectedZoneId: () => event.zoneId,
-      selectedClusterId: () => null, // reset dependent cluster
+      filtersByKind: nextMap,
+      activeExportKind: () => event.exportKind,
       isFiltering: true,
     ));
-    add(const LoadReportCatalog(isRefresh: true));
+
+    // Catalog refresh; page sync reloads CSV with this report's filters.
+    add(LoadReportCatalog(isRefresh: true, forExportKind: event.exportKind));
   }
 
-  void _onChangeClusterFilter(ChangeClusterFilter event, Emitter<ReportsState> emit) {
+  void _onResetReportFilters(
+    ResetReportFilters event,
+    Emitter<ReportsState> emit,
+  ) {
     if (state is! ReportsLoaded) return;
     final current = state as ReportsLoaded;
-    emit(current.copyWith(selectedClusterId: () => event.clusterId, isFiltering: true));
-    add(const LoadReportCatalog(isRefresh: true));
+    final nextMap = Map<String, ReportFilterValues>.from(current.filtersByKind)
+      ..[event.exportKind] = ReportFilterValues.defaults;
+
+    emit(current.copyWith(
+      filtersByKind: nextMap,
+      activeExportKind: () => event.exportKind,
+      isFiltering: true,
+    ));
+
+    add(LoadReportCatalog(isRefresh: true, forExportKind: event.exportKind));
   }
 
-  void _onChangeClientTypeFilter(ChangeClientTypeFilter event, Emitter<ReportsState> emit) {
+  Future<void> _onRunReportCsv(
+    RunReportCsv event,
+    Emitter<ReportsState> emit,
+  ) async {
     if (state is! ReportsLoaded) return;
     final current = state as ReportsLoaded;
-    emit(current.copyWith(selectedClientType: () => event.clientType, isFiltering: true));
-    add(const LoadReportCatalog(isRefresh: true));
-  }
-
-  void _onChangeFunctionFilter(ChangeFunctionFilter event, Emitter<ReportsState> emit) {
-    if (state is! ReportsLoaded) return;
-    final current = state as ReportsLoaded;
-    emit(current.copyWith(selectedFunction: () => event.function, isFiltering: true));
-    add(const LoadReportCatalog(isRefresh: true));
-  }
-
-  void _onChangeStatusFilter(ChangeStatusFilter event, Emitter<ReportsState> emit) {
-    if (state is! ReportsLoaded) return;
-    final current = state as ReportsLoaded;
-    emit(current.copyWith(selectedStatus: () => event.status, isFiltering: true));
-    add(const LoadReportCatalog(isRefresh: true));
-  }
-
-  Future<void> _onRunReportCsv(RunReportCsv event, Emitter<ReportsState> emit) async {
-    if (state is! ReportsLoaded) return;
-    final current = state as ReportsLoaded;
+    final filters = current.filtersFor(event.exportKind);
 
     emit(current.copyWith(
       isRunningReport: true,
       runningExportKind: () => event.exportKind,
+      activeExportKind: () => event.exportKind,
       downloadedCsvContent: () => null,
       downloadedReportTitle: () => null,
       downloadError: () => null,
@@ -156,12 +158,7 @@ class ReportsBloc extends Bloc<ReportsEvent, ReportsState> {
     try {
       final csv = await dataSource.downloadReportCsv(
         exportKind: event.exportKind,
-        dateRange: current.selectedDateRange,
-        zoneId: current.selectedZoneId,
-        clusterId: current.selectedClusterId,
-        clientType: current.selectedClientType,
-        function: current.selectedFunction,
-        status: current.selectedStatus,
+        filters: filters,
       );
 
       if (state is ReportsLoaded) {
@@ -186,7 +183,10 @@ class ReportsBloc extends Bloc<ReportsEvent, ReportsState> {
     }
   }
 
-  void _onDismissCsvPreview(DismissCsvPreview event, Emitter<ReportsState> emit) {
+  void _onDismissCsvPreview(
+    DismissCsvPreview event,
+    Emitter<ReportsState> emit,
+  ) {
     if (state is ReportsLoaded) {
       final current = state as ReportsLoaded;
       emit(current.copyWith(
@@ -196,20 +196,4 @@ class ReportsBloc extends Bloc<ReportsEvent, ReportsState> {
       ));
     }
   }
-
-  void _onResetAllReportFilters(ResetAllReportFilters event, Emitter<ReportsState> emit) {
-    if (state is! ReportsLoaded) return;
-    final current = state as ReportsLoaded;
-    emit(current.copyWith(
-      selectedDateRange: 'last_30',
-      selectedZoneId: () => null,
-      selectedClusterId: () => null,
-      selectedClientType: () => null,
-      selectedFunction: () => null,
-      selectedStatus: () => null,
-      isFiltering: true,
-    ));
-    add(const LoadReportCatalog(isRefresh: true));
-  }
 }
-

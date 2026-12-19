@@ -177,7 +177,7 @@ void main() {
       expect(find.text('Attendance'), findsNothing);
       expect(find.text('Checklist Report'), findsNothing);
       expect(find.text('MMR / MIS'), findsNothing);
-      expect(find.text('Issues'), findsNothing);
+      expect(find.text('Issues'), findsOneWidget);
     });
 
     testWidgets('iPad / Tablet screen renders Image 1 sidebar for Machine Technician (Others)', (tester) async {

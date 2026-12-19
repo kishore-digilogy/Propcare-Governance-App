@@ -9,12 +9,19 @@ import '../models/mom_by_site_model.dart';
 
 abstract class MomRemoteDataSource {
   Future<MomBySiteModel> getMomBySite();
-  Future<List<MomActivityModel>> getGovernanceActivities({
+  Future<MomActivitiesResult> getGovernanceActivities({
     String? zoneId,
     String? clusterId,
     String? siteId,
     String? fromDate,
     String? toDate,
+    String? dueFrom,
+    String? dueTo,
+    /// `pending` | `completed` — matches web `/activities/mom?tab=`
+    String? tab,
+    bool? ops,
+    String? role,
+    String? kind,
     int limit = 200,
     int offset = 0,
   });
@@ -56,20 +63,41 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
   }
 
   @override
-  Future<List<MomActivityModel>> getGovernanceActivities({
+  Future<MomActivitiesResult> getGovernanceActivities({
     String? zoneId,
     String? clusterId,
     String? siteId,
     String? fromDate,
     String? toDate,
+    String? dueFrom,
+    String? dueTo,
+    String? tab,
+    bool? ops,
+    String? role,
+    String? kind,
     int limit = 200,
     int offset = 0,
   }) async {
     // MOM & Email list must use /activities/mom — same as web.
-    // /activities?kind=GOVERNANCE also returns open visits that are not
-    // MOM-eligible, which inflated All/Pending counts (e.g. 4 vs API total 3).
+    // Web This Month: ?fromDate=&toDate=&limit=&offset=  (no dueFrom/dueTo).
     const path = '/activities/mom';
+    // Only send due* when callers pass them explicitly — never copy fromDate.
+    final dueFromVal =
+        (dueFrom != null && dueFrom.trim().isNotEmpty) ? dueFrom.trim() : null;
+    final dueToVal =
+        (dueTo != null && dueTo.trim().isNotEmpty) ? dueTo.trim() : null;
+    // Match web: ops + role can both be sent (Operations MOM).
+    // L&D uses kind=TRAINING without role.
+    final kindVal =
+        (kind != null && kind.trim().isNotEmpty) ? kind.trim() : null;
+    final isTrainingKind =
+        kindVal != null && kindVal.toUpperCase().contains('TRAINING');
+    final roleVal = isTrainingKind
+        ? null
+        : ((role != null && role.trim().isNotEmpty) ? role.trim() : null);
+
     final queryParams = <String, dynamic>{
+      if (tab != null && tab.trim().isNotEmpty) 'tab': tab.trim(),
       if (zoneId != null && zoneId.trim().isNotEmpty) 'zoneId': zoneId.trim(),
       if (clusterId != null && clusterId.trim().isNotEmpty)
         'clusterId': clusterId.trim(),
@@ -77,6 +105,11 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
       if (fromDate != null && fromDate.trim().isNotEmpty)
         'fromDate': fromDate.trim(),
       if (toDate != null && toDate.trim().isNotEmpty) 'toDate': toDate.trim(),
+      if (dueFromVal != null) 'dueFrom': dueFromVal,
+      if (dueToVal != null) 'dueTo': dueToVal,
+      if (ops == true) 'ops': 1,
+      if (roleVal != null) 'role': roleVal,
+      if (kindVal != null) 'kind': kindVal,
       'limit': limit,
       'offset': offset,
       '_t': DateTime.now().millisecondsSinceEpoch,
@@ -88,7 +121,10 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
       },
     );
 
-    developer.log('🌐 Fetching MOM activities → $path', name: 'MOM');
+    developer.log(
+      '🌐 Fetching MOM activities → $path params=$queryParams',
+      name: 'MOM',
+    );
 
     try {
       final response = await _dio.get(
@@ -97,9 +133,8 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
         options: options,
       );
 
-      final rawItems = _extractRawItems(response.data);
-      if (rawItems.isEmpty) return [];
-
+      final data = response.data;
+      final rawItems = _extractRawItems(data);
       final list = <MomActivityModel>[];
       for (final item in rawItems) {
         if (item is Map) {
@@ -117,13 +152,31 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
           }
         }
       }
-      return list;
+
+      int pending = 0;
+      int completed = 0;
+      int total = 0;
+      int filteredTotal = 0;
+      if (data is Map) {
+        pending = (data['pending'] as num?)?.toInt() ?? 0;
+        completed = (data['completed'] as num?)?.toInt() ?? 0;
+        total = (data['total'] as num?)?.toInt() ?? 0;
+        filteredTotal = (data['filteredTotal'] as num?)?.toInt() ?? 0;
+      }
+
+      return MomActivitiesResult(
+        items: list,
+        pending: pending,
+        completed: completed,
+        total: total,
+        filteredTotal: filteredTotal,
+      );
     } on DioException catch (e) {
       developer.log('❌ getGovernanceActivities error: ${e.message}', name: 'MOM');
-      return [];
+      return const MomActivitiesResult(items: []);
     } catch (e) {
       developer.log('❌ getGovernanceActivities error: $e', name: 'MOM');
-      return [];
+      return const MomActivitiesResult(items: []);
     }
   }
 
@@ -172,7 +225,8 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
 
   Future<MomBySiteModel> _aggregateFromGovernanceActivities() async {
     try {
-      final activities = await getGovernanceActivities();
+      final page = await getGovernanceActivities();
+      final activities = page.items;
       if (activities.isEmpty) return MomBySiteModel.empty;
 
       // Group activities by siteId

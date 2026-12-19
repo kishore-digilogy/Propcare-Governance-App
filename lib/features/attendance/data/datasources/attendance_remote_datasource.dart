@@ -148,7 +148,7 @@ abstract class AttendanceRemoteDataSource {
     int? batteryPercent,
   });
 
-  /// POST /attendance/checkin — `{ geo, device, gpsEnabled, activityId?, odometer* }`.
+  /// POST /attendance/checkin — `{ geo, device, gpsEnabled, activityId?, odometer*, remarks? }`.
   Future<AttendanceDutyResult> dutyCheckIn({
     String? siteId,
     String? activityId,
@@ -162,6 +162,7 @@ abstract class AttendanceRemoteDataSource {
     Map<String, dynamic>? device,
     String? odometerUploadId,
     double? odometerReading,
+    String? remarks,
     bool? mockLocation,
     String? locationPermission,
     double? altitude,
@@ -169,7 +170,7 @@ abstract class AttendanceRemoteDataSource {
     double? heading,
   });
 
-  /// POST /attendance/checkout — `{ geo, device?, gpsEnabled?, odometer* }`.
+  /// POST /attendance/checkout — `{ geo, device?, gpsEnabled?, odometer* }` (no remarks).
   Future<AttendanceDutyResult> dutyCheckOut({
     String? siteId,
     String? sessionId,
@@ -535,6 +536,22 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     debugPrint('════════════════════════════════════════');
   }
 
+  /// Full request dump for check-in / check-out (URL + payload).
+  void _printDutyApiRequest({
+    required String label,
+    required String url,
+    required Map<String, dynamic> payload,
+  }) {
+    debugPrint('════════════════════════════════════════');
+    debugPrint('📤 $label REQUEST');
+    debugPrint('URL    : $url');
+    debugPrint('odometerUploadId : ${payload['odometerUploadId'] ?? '(none)'}');
+    debugPrint('odometerReading  : ${payload['odometerReading'] ?? '(none)'}');
+    debugPrint('Payload:');
+    debugPrint(_prettyJson(payload));
+    debugPrint('════════════════════════════════════════');
+  }
+
   /// Full response dump for check-in / check-out (status + body).
   void _printDutyApiResponse({
     required String label,
@@ -716,6 +733,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     Map<String, dynamic>? device,
     String? odometerUploadId,
     double? odometerReading,
+    String? remarks,
     bool? mockLocation,
     String? locationPermission,
     double? altitude,
@@ -724,6 +742,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
   }) async {
     const path = '/attendance/checkin';
     final safeUploadId = _sanitizeOdometerUploadId(odometerUploadId);
+    final remarksText = remarks?.trim() ?? '';
     final payload = <String, dynamic>{
       'geo': _geoPayload(
         latitude: latitude,
@@ -738,15 +757,22 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       'gpsEnabled': gpsEnabled,
       if (odometerReading != null) 'odometerReading': odometerReading,
       if (safeUploadId != null) 'odometerUploadId': safeUploadId,
+      'remarks': remarksText,
       // Site is resolved by activityId / nearest LIVE site — do not invent siteId.
       if (activityId != null && activityId.isNotEmpty) 'activityId': activityId,
       if (device != null && device.isNotEmpty) 'device': device,
     };
 
     final sw = Stopwatch()..start();
+    final checkInUrl = '${_dio.options.baseUrl}$path';
     developer.log(
-      '🌐 Duty Check-In → ${_dio.options.baseUrl}$path',
+      '🌐 Duty Check-In → $checkInUrl',
       name: 'Attendance',
+    );
+    _printDutyApiRequest(
+      label: 'CLOCK-IN',
+      url: checkInUrl,
+      payload: payload,
     );
 
     try {
@@ -853,9 +879,15 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     };
 
     final sw = Stopwatch()..start();
+    final checkOutUrl = '${_dio.options.baseUrl}$path';
     developer.log(
-      '🌐 Duty Check-Out → ${_dio.options.baseUrl}$path',
+      '🌐 Duty Check-Out → $checkOutUrl',
       name: 'Attendance',
+    );
+    _printDutyApiRequest(
+      label: 'CLOCK-OUT',
+      url: checkOutUrl,
+      payload: payload,
     );
 
     try {
@@ -1161,7 +1193,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         ),
       );
       _logRequestId(response.data);
-      return _normalizeAttendancePayload(response.data);
+      return _normalizeTrailPayload(response.data);
     } on DioException catch (e) {
       throw Exception(
         _errorMessage(
@@ -1191,7 +1223,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         ),
       );
       _logRequestId(response.data);
-      return _normalizeAttendancePayload(response.data);
+      return _normalizeTrailPayload(response.data);
     } on DioException catch (e) {
       throw Exception(
         _errorMessage(
@@ -1200,6 +1232,40 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         ),
       );
     }
+  }
+
+  /// Trail responses for completed sessions often include `active: false`.
+  /// Keep ping/route payloads instead of treating that as an empty live session.
+  Map<String, dynamic> _normalizeTrailPayload(dynamic data) {
+    if (data is List) {
+      return {
+        'items': data,
+        'trailItems': data,
+        'total': data.length,
+      };
+    }
+    if (data is! Map) {
+      return {'items': <dynamic>[], 'trailItems': <dynamic>[], 'total': 0};
+    }
+    final map = Map<String, dynamic>.from(data);
+    final session = map['session'] is Map
+        ? Map<String, dynamic>.from(map['session'] as Map)
+        : map;
+    final trailItems = map['trailItems'] ??
+        map['items'] ??
+        session['trailItems'] ??
+        session['items'];
+    return {
+      ...session,
+      ...map,
+      'session': session,
+      if (trailItems is List) 'trailItems': trailItems,
+      if (trailItems is List) 'items': trailItems,
+      if (map['timeline'] != null) 'timeline': map['timeline'],
+      if (map['route'] != null) 'route': map['route'],
+      if (map['roads'] != null) 'roads': map['roads'],
+      if (map['polyline'] != null) 'polyline': map['polyline'],
+    };
   }
 
   bool _isPingRow(Map<dynamic, dynamic> m) {

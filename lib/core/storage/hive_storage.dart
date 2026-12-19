@@ -241,6 +241,10 @@ class HiveStorage {
         upper.contains('ZONAL HEAD');
   }
 
+  /// Manpower update on site detail: CRRM, COO, Cluster Head, Cluster Lead.
+  static bool get canUpdateManpower =>
+      isSuperAdmin || isCoo || isClusterHead || isClusterLead;
+
   /// MMR / MIS Quick Action: CRRM, COO, Cluster Lead.
   static bool get canAccessMmrMis =>
       isSuperAdmin || isCoo || isClusterLead;
@@ -431,6 +435,17 @@ class HiveStorage {
     await delete(StorageKeys.userEmail);
     await delete(StorageKeys.userName);
     await delete(StorageKeys.userRole);
+    // Duty / tracking must not leak to the next account.
+    await put(StorageKeys.isDutyCheckedIn, false);
+    await delete(StorageKeys.activeTrackingActivityId);
+    await delete(StorageKeys.activeTrackingSiteId);
+    await delete(StorageKeys.activeTrackingSessionId);
+    await delete(StorageKeys.activeTrackingSiteName);
+    await delete(StorageKeys.activeTrackingStartTime);
+    await delete(StorageKeys.activeTrackingLastPingTime);
+    await delete(StorageKeys.activeTrackingLastLat);
+    await delete(StorageKeys.activeTrackingLastLng);
+    await delete(StorageKeys.activeTrackingPingCount);
     await clearLdAccess();
     roleNotifier.value = null;
   }

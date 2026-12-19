@@ -12,10 +12,35 @@ abstract class MomEvent extends Equatable {
 
 class LoadMomBySite extends MomEvent {
   final bool isRefresh;
-  const LoadMomBySite({this.isRefresh = false});
+  /// Optional bootstrap filters (e.g. from dashboard period).
+  final String? initialFromDate;
+  final String? initialToDate;
+  /// 0 = All, 1 = Pending, 2 = Completed
+  final int? initialTabIndex;
+  /// Department filters from dashboard cards (web: ops=1, role=…).
+  final bool? initialOps;
+  final String? initialRole;
+  final String? initialKind;
+  const LoadMomBySite({
+    this.isRefresh = false,
+    this.initialFromDate,
+    this.initialToDate,
+    this.initialTabIndex,
+    this.initialOps,
+    this.initialRole,
+    this.initialKind,
+  });
 
   @override
-  List<Object?> get props => [isRefresh];
+  List<Object?> get props => [
+        isRefresh,
+        initialFromDate,
+        initialToDate,
+        initialTabIndex,
+        initialOps,
+        initialRole,
+        initialKind,
+      ];
 }
 
 class ChangeMomTab extends MomEvent {
@@ -24,6 +49,15 @@ class ChangeMomTab extends MomEvent {
 
   @override
   List<Object?> get props => [tabIndex];
+}
+
+/// 1-based page change for `/activities/mom?limit=&offset=`.
+class ChangeMomPage extends MomEvent {
+  final int page;
+  const ChangeMomPage(this.page);
+
+  @override
+  List<Object?> get props => [page];
 }
 
 class SearchMomQueryChanged extends MomEvent {
@@ -41,6 +75,9 @@ class ApplyMomFilters extends MomEvent {
   final String? datePreset;
   final String? fromDate;
   final String? toDate;
+  final bool? ops;
+  final String? role;
+  final String? kind;
 
   const ApplyMomFilters({
     this.zoneId,
@@ -49,11 +86,14 @@ class ApplyMomFilters extends MomEvent {
     this.datePreset,
     this.fromDate,
     this.toDate,
+    this.ops,
+    this.role,
+    this.kind,
   });
 
   @override
   List<Object?> get props =>
-      [zoneId, clusterId, siteId, datePreset, fromDate, toDate];
+      [zoneId, clusterId, siteId, datePreset, fromDate, toDate, ops, role, kind];
 }
 
 class SelectMomSite extends MomEvent {

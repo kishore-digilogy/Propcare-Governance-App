@@ -80,7 +80,7 @@
 		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 		<string>PropCare Governance uses your location to verify your presence at the property during attendance check-in, site audits, and governance visits.</string>
 		<key>NSLocationAlwaysUsageDescription</key>
-		<string>PropCare Governance records your field route in the background during active duty hours.</string>
+		<string>PropCare Governance records your field route in the background only while you are checked in on duty. Tracking stops after check-out.</string>
 		<key>UIBackgroundModes</key>
 		<array>
 			<string>location</string>

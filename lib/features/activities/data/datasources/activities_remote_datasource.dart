@@ -242,9 +242,9 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
           queryParams['status'] = status;
         }
       }
-    } else if ((view == 'overall' || view == 'mine' || view == 'below') &&
-        !includeTraining) {
-      // Total (no status chip) → same buckets as Overall web.
+    } else if (view == 'overall' && !includeTraining) {
+      // Overall Total (no status chip) → pending,completed,due (match web Overall).
+      // My / Team Governance (view=mine|below): web omits statusBucket — do not add it.
       // Compliance Planned (includeTraining=1 / status=planned) omits statusBucket.
       queryParams['statusBucket'] = 'pending,completed,due';
     }

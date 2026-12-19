@@ -19,6 +19,8 @@ class MomLoading extends MomState {
 }
 
 class MomLoaded extends MomState {
+  static const int defaultPageSize = 10;
+
   final MomBySiteModel data;
   final List<MomActivityModel> allActivities;
   final List<MomActivityModel> baseActivities;
@@ -30,7 +32,18 @@ class MomLoaded extends MomState {
   final String? selectedDatePreset;
   final String? fromDate;
   final String? toDate;
+  /// Dashboard department filters (web: ops / role / kind on /activities/mom).
+  final bool? filterOps;
+  final String? filterRole;
+  final String? filterKind;
   final bool isFiltering;
+
+  /// Server pagination for `/activities/mom` (matches web limit=10).
+  final int currentPage; // 1-based
+  final int pageSize;
+  /// `filteredTotal` / list scope total for the current query.
+  final int listTotal;
+  final bool isLoadingPage;
 
   // Selected site and activities
   final MomSiteItemModel? selectedSite;
@@ -58,7 +71,14 @@ class MomLoaded extends MomState {
     this.selectedDatePreset,
     this.fromDate,
     this.toDate,
+    this.filterOps,
+    this.filterRole,
+    this.filterKind,
     this.isFiltering = false,
+    this.currentPage = 1,
+    this.pageSize = defaultPageSize,
+    this.listTotal = 0,
+    this.isLoadingPage = false,
     this.selectedSite,
     this.isSiteActivitiesLoading = false,
     this.siteActivities = const [],
@@ -69,6 +89,13 @@ class MomLoaded extends MomState {
     this.actionError,
     this.updatingMomPointId,
   });
+
+  int get totalPages {
+    if (listTotal <= 0) return 1;
+    return ((listTotal + pageSize - 1) ~/ pageSize).clamp(1, 999999);
+  }
+
+  bool get showPagination => listTotal > pageSize;
 
   bool get hasActiveFilters => activeFilterCount > 0;
 
@@ -101,24 +128,34 @@ class MomLoaded extends MomState {
     return source;
   }
 
-  /// Total count across all activities
-  int get allCount => (allActivities.isNotEmpty || hasActiveFilters)
-      ? allActivities.length
-      : data.items.fold(0, (sum, item) => sum + item.total);
+  /// Total count — prefer API `pending+completed` / filtered totals when set.
+  int get allCount {
+    final serverTotal = data.pending + data.completed;
+    if (hasActiveFilters || allActivities.isNotEmpty) {
+      if (serverTotal > 0) return serverTotal;
+      return allActivities.length;
+    }
+    if (serverTotal > 0) return serverTotal;
+    return data.items.fold(0, (sum, item) => sum + item.total);
+  }
 
   /// Pending count (where MOM is pending / not sent)
-  int get pendingCount => (allActivities.isNotEmpty || hasActiveFilters)
-      ? allActivities.where((a) => a.isPending).length
-      : (data.pending > 0
-          ? data.pending
-          : data.items.fold(0, (sum, item) => sum + item.pending));
+  int get pendingCount {
+    if (data.pending > 0) return data.pending;
+    if (allActivities.isNotEmpty || hasActiveFilters) {
+      return allActivities.where((a) => a.isPending).length;
+    }
+    return data.items.fold(0, (sum, item) => sum + item.pending);
+  }
 
   /// Completed count (where MOM is sent)
-  int get completedCount => (allActivities.isNotEmpty || hasActiveFilters)
-      ? allActivities.where((a) => a.isSent).length
-      : (data.completed > 0
-          ? data.completed
-          : data.items.fold(0, (sum, item) => sum + item.completed));
+  int get completedCount {
+    if (data.completed > 0) return data.completed;
+    if (allActivities.isNotEmpty || hasActiveFilters) {
+      return allActivities.where((a) => a.isSent).length;
+    }
+    return data.items.fold(0, (sum, item) => sum + item.completed);
+  }
 
   /// Site roles available for the selected site
   List<String> get siteRoles {
@@ -130,14 +167,25 @@ class MomLoaded extends MomState {
     return roles.toList();
   }
 
+  /// True when list was loaded with server tab/dept filters (dashboard deep-link).
+  bool get hasServerTabScope =>
+      filterOps == true ||
+      (filterRole != null && filterRole!.trim().isNotEmpty) ||
+      (filterKind != null && filterKind!.trim().isNotEmpty) ||
+      hasActiveFilters;
+
   /// Filtered activities list for the main table (Image 9)
   List<MomActivityModel> get filteredActivities {
     final query = searchQuery.trim().toLowerCase();
+    // Server already applied tab=pending|completed — don't drop rows client-side.
+    final trustServerTab = hasServerTabScope && selectedTabIndex != 0;
 
     return allActivities.where((act) {
       // 1. Tab filter: 0 = All, 1 = Pending, 2 = Completed
-      if (selectedTabIndex == 1 && !act.isPending) return false;
-      if (selectedTabIndex == 2 && !act.isSent) return false;
+      if (!trustServerTab) {
+        if (selectedTabIndex == 1 && !act.isPending) return false;
+        if (selectedTabIndex == 2 && !act.isSent) return false;
+      }
 
       // 2. Search query filter
       if (query.isEmpty) return true;
@@ -193,7 +241,14 @@ class MomLoaded extends MomState {
     String? Function()? selectedDatePreset,
     String? Function()? fromDate,
     String? Function()? toDate,
+    bool? Function()? filterOps,
+    String? Function()? filterRole,
+    String? Function()? filterKind,
     bool? isFiltering,
+    int? currentPage,
+    int? pageSize,
+    int? listTotal,
+    bool? isLoadingPage,
     MomSiteItemModel? Function()? selectedSite,
     bool? isSiteActivitiesLoading,
     List<MomActivityModel>? siteActivities,
@@ -222,7 +277,14 @@ class MomLoaded extends MomState {
           : this.selectedDatePreset,
       fromDate: fromDate != null ? fromDate() : this.fromDate,
       toDate: toDate != null ? toDate() : this.toDate,
+      filterOps: filterOps != null ? filterOps() : this.filterOps,
+      filterRole: filterRole != null ? filterRole() : this.filterRole,
+      filterKind: filterKind != null ? filterKind() : this.filterKind,
       isFiltering: isFiltering ?? this.isFiltering,
+      currentPage: currentPage ?? this.currentPage,
+      pageSize: pageSize ?? this.pageSize,
+      listTotal: listTotal ?? this.listTotal,
+      isLoadingPage: isLoadingPage ?? this.isLoadingPage,
       selectedSite:
           selectedSite != null ? selectedSite() : this.selectedSite,
       isSiteActivitiesLoading:
@@ -255,7 +317,14 @@ class MomLoaded extends MomState {
         selectedDatePreset,
         fromDate,
         toDate,
+        filterOps,
+        filterRole,
+        filterKind,
         isFiltering,
+        currentPage,
+        pageSize,
+        listTotal,
+        isLoadingPage,
         selectedSite,
         isSiteActivitiesLoading,
         siteActivities,

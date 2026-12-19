@@ -21,6 +21,7 @@ import '../bloc/activities_event.dart';
 import '../bloc/activities_state.dart';
 import '../widgets/activity_execution_view.dart';
 import '../widgets/site_activities_detail_view.dart';
+import '../../../mom/presentation/mom_list_refresh.dart';
 
 class ActivitiesPage extends StatefulWidget {
   final bool isTeam;
@@ -50,6 +51,8 @@ class ActivitiesPage extends StatefulWidget {
   /// When true (e.g. pushed from dashboard), always show Back even if this
   /// page is also embedded in bottom nav without a back affordance.
   final bool showBackButton;
+  /// Shell IndexedStack: keep MOM list in sync when this Governance tab is shown.
+  final bool isActive;
 
   const ActivitiesPage({
     super.key,
@@ -70,6 +73,7 @@ class ActivitiesPage extends StatefulWidget {
     this.titleOverride,
     this.subtitleOverride,
     this.showBackButton = false,
+    this.isActive = true,
   });
 
   @override
@@ -84,7 +88,8 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   /// True when opened from dashboard with a status — hides the 4 count cards.
   late bool _fromDashboardStatus;
   NestedBackController? _shellBackController;
-  ValueNotifier<bool>? _shellHideBottomNav;
+  ShellHideBottomNav? _shellHideBottomNav;
+  ActivitiesState? _lastActivitiesState;
 
   String? get _view {
     if (widget.omitView) return null;
@@ -94,6 +99,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
   bool get _isTrainingKind =>
       (widget.initialKind ?? '').toUpperCase().contains('TRAINING');
+
+  /// Governance visits feed MOM Completed/Pending counts.
+  bool get _shouldSyncMomList => !_isTrainingKind && !widget.omitView;
 
   /// Same metric / filter UI for Overall, My, and Team Governance.
   bool get _summaryStyle => true;
@@ -237,6 +245,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   @override
   void didUpdateWidget(covariant ActivitiesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_shouldSyncMomList && !oldWidget.isActive && widget.isActive) {
+      MomListRefresh.request();
+    }
     if (oldWidget.isTeam != widget.isTeam || oldWidget.isOverall != widget.isOverall) {
       if (_shellBackController?.handleBack == _handleNestedBack) {
         _shellBackController?.handleBack = null;
@@ -257,13 +268,15 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     }
   }
 
+  String get _shellHideOwner =>
+      'activities-${widget.isOverall ? 'overall' : widget.isTeam ? 'team' : 'my'}';
+
   void _syncShellBottomNav(ActivitiesState state) {
     final hide = state is ActivitiesLoaded &&
         (state.selectedActivityDetail != null ||
             state.isLoadingActivity ||
             state.selectedSite != null);
-    final n = _shellHideBottomNav;
-    if (n != null && n.value != hide) n.value = hide;
+    _shellHideBottomNav?.set(_shellHideOwner, hide);
   }
 
   @override
@@ -272,7 +285,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     if (_shellBackController?.handleBack == _handleNestedBack) {
       _shellBackController?.handleBack = null;
     }
-    if (_shellHideBottomNav != null) _shellHideBottomNav!.value = false;
+    _shellHideBottomNav?.clear(_shellHideOwner);
     _searchController.dispose();
     if (_ownsBloc) {
       _bloc.close();
@@ -292,7 +305,18 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
           child: BlocConsumer<ActivitiesBloc, ActivitiesState>(
             listener: (context, state) {
               _syncShellBottomNav(state);
+              final becameLoaded = state is ActivitiesLoaded &&
+                  _lastActivitiesState is! ActivitiesLoaded;
+              _lastActivitiesState = state;
+              if (_shouldSyncMomList && becameLoaded) {
+                MomListRefresh.request();
+              }
               if (state is ActivitiesLoaded) {
+                final success = state.actionSuccessMessage ?? '';
+                if (_shouldSyncMomList &&
+                    (success.contains('MOM') || success.contains('Email sent'))) {
+                  MomListRefresh.request();
+                }
                 if (state.actionSuccessMessage != null) {
                   AppSnackBar.success(
                     context,
@@ -1415,15 +1439,27 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             if (draftDueTo != null) draftActiveCount++;
 
             Future<void> pickDueDate({required bool isFrom}) async {
-              final initial = DateTime.tryParse(
-                    isFrom ? (draftDueFrom ?? '') : (draftDueTo ?? ''),
-                  ) ??
-                  DateTime.now();
+              final absoluteFirst = DateTime(2020);
+              final absoluteLast = DateTime(2035);
+              final fromDate = DateTime.tryParse(draftDueFrom ?? '');
+              final toDate = DateTime.tryParse(draftDueTo ?? '');
+              // To-date: disable everything before From; open calendar on From.
+              final firstDate =
+                  (!isFrom && fromDate != null) ? fromDate : absoluteFirst;
+              var initial = isFrom
+                  ? (fromDate ?? DateTime.now())
+                  : (fromDate ?? toDate ?? DateTime.now());
+              if (!isFrom && toDate != null && !toDate.isBefore(firstDate)) {
+                initial = toDate;
+              }
+              if (initial.isBefore(firstDate)) initial = firstDate;
+              if (initial.isAfter(absoluteLast)) initial = absoluteLast;
+
               final picked = await showDatePicker(
                 context: ctx,
                 initialDate: initial,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2035),
+                firstDate: firstDate,
+                lastDate: absoluteLast,
                 builder: (context, child) {
                   return Theme(
                     data: Theme.of(context).copyWith(
@@ -1442,6 +1478,10 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
               setSheetState(() {
                 if (isFrom) {
                   draftDueFrom = _toApiDate(picked);
+                  final currentTo = DateTime.tryParse(draftDueTo ?? '');
+                  if (currentTo != null && picked.isAfter(currentTo)) {
+                    draftDueTo = _toApiDate(picked);
+                  }
                 } else {
                   draftDueTo = _toApiDate(picked);
                 }

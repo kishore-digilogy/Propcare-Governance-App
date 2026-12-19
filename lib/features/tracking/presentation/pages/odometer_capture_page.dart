@@ -5,26 +5,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
+import '../widgets/gps_guard_dialog.dart';
 
 class OdometerCaptureResult {
   final String? photoPath;
   final double? readingKm;
   final bool skippedPhoto;
+  final String remarks;
 
   const OdometerCaptureResult({
     this.photoPath,
     this.readingKm,
     this.skippedPhoto = false,
+    this.remarks = '',
   });
 }
 
 /// Unified single-screen pre check-in / check-out odometer flow:
-/// message banner at top, odometer reading TextField, live back camera
-/// preview (or captured photo with Retake), and action button on the same page.
+/// friendly tip, odometer km, remarks (required when photo/km skipped),
+/// live camera / captured photo, and action button.
 class OdometerCapturePage extends StatefulWidget {
   final String actionLabel; // "Check In" | "Check Out"
 
@@ -57,12 +59,15 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
     with WidgetsBindingObserver {
   final _picker = ImagePicker();
   final _readingController = TextEditingController();
+  final _remarksController = TextEditingController();
+  final _remarksFocus = FocusNode();
 
   CameraController? _cameraController;
   bool _initializingCamera = false;
   bool _cameraReady = false;
   bool _capturingPhoto = false;
   bool _flashOn = false;
+  bool _attemptedSubmit = false;
   String? _cameraError;
   String? _photoPath;
 
@@ -70,6 +75,12 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _readingController.addListener(() {
+      if (_attemptedSubmit && mounted) setState(() {});
+    });
+    _remarksController.addListener(() {
+      if (_attemptedSubmit && mounted) setState(() {});
+    });
     if (widget.enableCameraOnInit) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _initBackCamera();
@@ -82,6 +93,8 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
     WidgetsBinding.instance.removeObserver(this);
     _cameraController?.dispose();
     _readingController.dispose();
+    _remarksController.dispose();
+    _remarksFocus.dispose();
     super.dispose();
   }
 
@@ -100,11 +113,25 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
     }
   }
 
+  bool get _hasPhoto =>
+      _photoPath != null && File(_photoPath!).existsSync();
+
+  double? get _parsedReading {
+    final raw = _readingController.text.trim().replaceAll(',', '');
+    if (raw.isEmpty) return null;
+    return double.tryParse(raw);
+  }
+
+  bool get _isCheckOut =>
+      widget.actionLabel.toLowerCase().contains('out');
+
+  /// Check-in: remarks required when photo or km is skipped.
+  /// Check-out: remarks are always optional.
+  bool get _remarksRequired =>
+      !_isCheckOut && (!_hasPhoto || _parsedReading == null);
+
   Future<bool> _ensureCameraPermission() async {
-    var status = await Permission.camera.status;
-    if (status.isGranted) return true;
-    status = await Permission.camera.request();
-    return status.isGranted;
+    return ensureCameraPermissionWithDisclosure(context);
   }
 
   Future<void> _initBackCamera() async {
@@ -161,7 +188,8 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _cameraError = 'Camera preview unavailable. Use System Camera or Retry.';
+          _cameraError =
+              'Camera preview unavailable. Use System Camera or Retry.';
         });
       }
     } finally {
@@ -204,6 +232,8 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
 
   Future<void> _openSystemCameraFallback() async {
     try {
+      final allowed = await ensureCameraPermissionWithDisclosure(context);
+      if (!allowed || !mounted) return;
       final file = await _picker.pickImage(
         source: ImageSource.camera,
         preferredCameraDevice: CameraDevice.rear,
@@ -231,182 +261,135 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
     }
   }
 
-  double? _parseOptionalReading({required bool strict}) {
-    final raw = _readingController.text.trim().replaceAll(',', '');
-    if (raw.isEmpty) return null;
-    final parsed = double.tryParse(raw);
-    if (parsed == null && strict) {
-      AppSnackBar.error(
-        context,
-        title: 'Invalid reading',
-        message: 'Enter a valid odometer number (km).',
-      );
-    }
-    return parsed;
-  }
-
   void _submitAndContinue() {
+    setState(() => _attemptedSubmit = true);
+
     final raw = _readingController.text.trim().replaceAll(',', '');
     double? reading;
     if (raw.isNotEmpty) {
-      reading = _parseOptionalReading(strict: true);
-      if (reading == null) return;
+      reading = double.tryParse(raw);
+      if (reading == null) {
+        AppSnackBar.error(
+          context,
+          title: 'Invalid reading',
+          message: 'Enter a valid odometer number (km).',
+        );
+        return;
+      }
+    }
+
+    // Check-out: no remarks field / key. Check-in: still required when skipped.
+    final remarks = _isCheckOut ? '' : _remarksController.text.trim();
+    if (!_isCheckOut && _remarksRequired && remarks.isEmpty) {
+      AppSnackBar.warning(
+        context,
+        title: 'Remarks required',
+        message: !_hasPhoto && reading == null
+            ? 'Add a short note why odometer km and photo are skipped.'
+            : !_hasPhoto
+                ? 'Add a short note why you are checking in without a photo.'
+                : 'Add a short note why odometer km is not entered.',
+      );
+      _remarksFocus.requestFocus();
+      return;
     }
 
     Navigator.of(context).pop(
       OdometerCaptureResult(
         photoPath: _photoPath,
         readingKm: reading,
-        skippedPhoto: _photoPath == null,
+        skippedPhoto: !_hasPhoto,
+        remarks: remarks,
       ),
     );
   }
 
+  String get _remarksHelper {
+    if (_isCheckOut || !_remarksRequired) {
+      return 'Optional — add a note if needed';
+    }
+    if (!_hasPhoto && _parsedReading == null) {
+      return 'Required — explain why km & photo are skipped';
+    }
+    if (!_hasPhoto) {
+      return 'Required — explain why photo is skipped';
+    }
+    return 'Required — explain why odometer km is skipped';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isCheckOut = widget.actionLabel.toLowerCase().contains('out');
-    final hasPhoto = _photoPath != null && File(_photoPath!).existsSync();
+    final isCheckOut = _isCheckOut;
+    final hasPhoto = _hasPhoto;
+    final remarksMissing =
+        _attemptedSubmit && _remarksRequired && _remarksController.text.trim().isEmpty;
+    final accent = isCheckOut ? const Color(0xFFEF4444) : AppColors.primary;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        backgroundColor: AppColors.cardBg,
+        backgroundColor: Colors.white,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
-          icon: const Icon(Icons.close_rounded, color: AppColors.secondary),
+          icon: const Icon(Icons.close_rounded, color: Color(0xFF334155)),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          '${widget.actionLabel} · Odometer',
+          widget.actionLabel,
           style: GoogleFonts.outfit(
             fontSize: 17,
             fontWeight: FontWeight.w700,
-            color: AppColors.secondary,
+            color: const Color(0xFF0F172A),
           ),
         ),
         centerTitle: true,
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 1. Message banner at top
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF7ED),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFFED7AA)),
+              _buildFriendlyBanner(isCheckOut: isCheckOut),
+              const SizedBox(height: 12),
+              _buildOdometerField(accent: accent),
+              if (!isCheckOut) ...[
+                const SizedBox(height: 10),
+                _buildRemarksField(
+                  accent: accent,
+                  remarksMissing: remarksMissing,
                 ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.speed_rounded,
-                      color: Color(0xFFEA580C),
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Enter odometer km & capture photo for ${widget.actionLabel.toLowerCase()}.',
-                        style: GoogleFonts.outfit(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF9A3412),
-                          height: 1.3,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              // 2. Odometer number TextField right above the camera
-              TextField(
-                controller: _readingController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-                ],
-                style: GoogleFonts.outfit(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF0F172A),
-                ),
-                decoration: InputDecoration(
-                  labelText: 'Odometer reading (km)',
-                  labelStyle: GoogleFonts.outfit(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF64748B),
-                  ),
-                  hintText: 'e.g. 45230.5',
-                  hintStyle: GoogleFonts.outfit(color: const Color(0xFF94A3B8)),
-                  prefixIcon: const Icon(
-                    Icons.pin_outlined,
-                    color: Color(0xFFEA580C),
-                    size: 20,
-                  ),
-                  suffixText: 'km',
-                  suffixStyle: GoogleFonts.outfit(
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF64748B),
-                  ),
-                  filled: true,
-                  fillColor: Colors.white,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide:
-                        const BorderSide(color: Color(0xFFEA580C), width: 1.4),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              // 3. Inline Back Camera Viewfinder or Captured Photo Preview
+              ],
+              const SizedBox(height: 12),
               Expanded(
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(20),
                   child: Container(
                     decoration: BoxDecoration(
                       color: const Color(0xFF0F172A),
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF0F172A).withValues(alpha: 0.12),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
                     ),
                     child: _buildCameraBody(hasPhoto),
                   ),
                 ),
               ),
               const SizedBox(height: 12),
-
-              // 4. Bottom Check In / Check Out action button on the same page
               SizedBox(
-                height: 50,
+                height: 52,
                 child: ElevatedButton.icon(
                   onPressed: _capturingPhoto ? null : _submitAndContinue,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isCheckOut
-                        ? const Color(0xFFEF4444)
-                        : AppColors.primary,
+                    backgroundColor: accent,
                     foregroundColor: Colors.white,
+                    disabledBackgroundColor: accent.withValues(alpha: 0.55),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
@@ -431,6 +414,243 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildFriendlyBanner({required bool isCheckOut}) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isCheckOut
+              ? const [Color(0xFFFEF2F2), Color(0xFFFFF7F7)]
+              : const [Color(0xFFEFF6FF), Color(0xFFF8FBFF)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isCheckOut
+              ? const Color(0xFFFECACA)
+              : const Color(0xFFBFDBFE),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Icon(
+              Icons.speed_rounded,
+              color: isCheckOut
+                  ? const Color(0xFFEF4444)
+                  : AppColors.primary,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Quick ${widget.actionLabel.toLowerCase()}',
+                  style: GoogleFonts.outfit(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Enter km + snap odometer photo. Skipping either? Add a short remark.',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF475569),
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOdometerField({required Color accent}) {
+    return TextField(
+      controller: _readingController,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+      ],
+      style: GoogleFonts.outfit(
+        fontSize: 16.5,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF0F172A),
+      ),
+      decoration: InputDecoration(
+        labelText: 'Odometer reading (km)',
+        labelStyle: GoogleFonts.outfit(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: const Color(0xFF64748B),
+        ),
+        hintText: 'e.g. 45230.5',
+        hintStyle: GoogleFonts.outfit(color: const Color(0xFF94A3B8)),
+        prefixIcon: Icon(Icons.pin_outlined, color: accent, size: 20),
+        suffixText: 'km',
+        suffixStyle: GoogleFonts.outfit(
+          fontWeight: FontWeight.w700,
+          color: const Color(0xFF64748B),
+        ),
+        filled: true,
+        fillColor: Colors.white,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: accent, width: 1.5),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRemarksField({
+    required Color accent,
+    required bool remarksMissing,
+  }) {
+    final required = _remarksRequired;
+    final borderColor = remarksMissing
+        ? const Color(0xFFEF4444)
+        : required
+            ? const Color(0xFFF59E0B)
+            : const Color(0xFFE2E8F0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _remarksController,
+          focusNode: _remarksFocus,
+          maxLines: 2,
+          minLines: 2,
+          textInputAction: TextInputAction.done,
+          style: GoogleFonts.outfit(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: const Color(0xFF0F172A),
+            height: 1.35,
+          ),
+          decoration: InputDecoration(
+            labelText: required ? 'Remarks *' : 'Remarks',
+            labelStyle: GoogleFonts.outfit(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: remarksMissing
+                  ? const Color(0xFFDC2626)
+                  : const Color(0xFF64748B),
+            ),
+            hintText: 'e.g. Meter not visible / vehicle unavailable',
+            hintStyle: GoogleFonts.outfit(
+              color: const Color(0xFF94A3B8),
+              fontSize: 13,
+            ),
+            prefixIcon: Padding(
+              padding: const EdgeInsets.only(bottom: 18),
+              child: Icon(
+                Icons.chat_bubble_outline_rounded,
+                color: remarksMissing
+                    ? const Color(0xFFEF4444)
+                    : required
+                        ? const Color(0xFFF59E0B)
+                        : accent,
+                size: 20,
+              ),
+            ),
+            filled: true,
+            fillColor: remarksMissing
+                ? const Color(0xFFFEF2F2)
+                : Colors.white,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: borderColor),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: borderColor),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(
+                color: remarksMissing ? const Color(0xFFEF4444) : accent,
+                width: 1.5,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Icon(
+              required ? Icons.info_outline_rounded : Icons.check_circle_outline,
+              size: 14,
+              color: remarksMissing
+                  ? const Color(0xFFDC2626)
+                  : required
+                      ? const Color(0xFFD97706)
+                      : const Color(0xFF16A34A),
+            ),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(
+                remarksMissing
+                    ? 'Please enter remarks to continue'
+                    : _remarksHelper,
+                style: GoogleFonts.outfit(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: remarksMissing
+                      ? const Color(0xFFDC2626)
+                      : required
+                          ? const Color(0xFFB45309)
+                          : const Color(0xFF64748B),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -497,7 +717,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    'Odometer photo captured',
+                    'Photo ready',
                     style: GoogleFonts.outfit(
                       color: Colors.white,
                       fontSize: 12,
@@ -617,11 +837,11 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
           children: [
             const CircularProgressIndicator(
               strokeWidth: 2.5,
-              color: Color(0xFFEA580C),
+              color: Color(0xFF3B82F6),
             ),
             const SizedBox(height: 12),
             Text(
-              'Starting back camera…',
+              'Starting camera…',
               style: GoogleFonts.outfit(
                 color: Colors.white70,
                 fontSize: 13.5,
@@ -663,7 +883,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
                 ElevatedButton.icon(
                   onPressed: _initBackCamera,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFEA580C),
+                    backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
                   ),
                   icon: const Icon(Icons.refresh_rounded, size: 17),

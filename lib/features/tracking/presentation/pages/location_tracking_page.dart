@@ -639,6 +639,9 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
   }
 
   Future<void> _ensureTrailLoaded() async {
+    // Live sessions show the current point from /activities/tracking/live.
+    // Full trail is loaded only after the session is completed.
+    if (widget.item.isLive) return;
     if (_trail != null || _trailLoading) return;
     setState(() {
       _trailLoading = true;
@@ -834,10 +837,10 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
                       // Trail CHECKIN/CHECKOUT GPS first (same source as map detail).
                       checkInLat: _checkInLat ??
                           item.checkInLatitude ??
-                          item.lastLatitude,
+                          item.currentLatitude,
                       checkInLng: _checkInLng ??
                           item.checkInLongitude ??
-                          item.lastLongitude,
+                          item.currentLongitude,
                       checkOutLat: _checkOutLat ??
                           item.checkOutLatitude ??
                           item.lastLatitude,

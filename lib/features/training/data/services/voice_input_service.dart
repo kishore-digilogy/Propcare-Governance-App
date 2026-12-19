@@ -67,7 +67,8 @@ class NativeVoiceInputService implements VoiceInputService {
     _onError = onError;
     _onDone = onDone;
 
-    final micStatus = await Permission.microphone.request();
+    // Check only. Callers must show the in-app disclosure and request first.
+    final micStatus = await Permission.microphone.status;
     if (!micStatus.isGranted) {
       onError?.call('Microphone permission is required for voice input.');
       return false;

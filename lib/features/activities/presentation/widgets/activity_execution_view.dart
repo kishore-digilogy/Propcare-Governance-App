@@ -14,6 +14,7 @@ import '../../../../core/widgets/app_snack_bar.dart';
 import '../../../mom/data/datasources/governance_tickets_remote_datasource.dart';
 import '../../../mom/data/models/governance_ticket_model.dart';
 import '../../../mom/data/mom_departments.dart';
+import '../../../mom/presentation/mom_list_refresh.dart';
 import '../../../mom/presentation/widgets/mom_ticket_widgets.dart';
 import '../../../mom/presentation/widgets/multi_email_chip_input.dart';
 import '../../../sites/data/models/site_model.dart';
@@ -77,7 +78,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   static const int _checklistPageSize = 10;
 
   int _currentStep = 0; // 0: Walk Around Checklist & Visit details, 1: MOM
-  int _momSubTab = 0; // 0: MOM, 1: Action Points
   bool _hasAttemptedSubmit = false;
   int _visibleChecklistCount = _checklistPageSize;
 
@@ -108,6 +108,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   List<GovernanceTicketModel> _tickets = [];
   bool _ticketsLoading = false;
   bool _raisingTicket = false;
+  String? _updatingInternalTicketId;
   bool _uploadingAttachments = false;
   String? _emailFormError;
 
@@ -118,7 +119,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   int _selectedMachineTab = 0;
   final Set<String> _expandedMachineUnits = {};
 
-  bool get _isClusterHeadChecklistHidden {
+  /// Cluster Head / Group Cluster Head activity (or logged-in CH).
+  bool get _isClusterHeadRole {
     final actRole = widget.activityDetail.activity.role.trim().toUpperCase();
     final isActivityClusterHead = actRole == 'CLUSTER_HEAD' ||
         actRole == 'GROUP_CLUSTER_HEAD' ||
@@ -129,10 +131,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     return isActivityClusterHead || HiveStorage.isClusterHead;
   }
 
-  bool _isMomPointUpdating(String pointId) {
-    final id = widget.updatingMomPointId;
-    return id != null && id.isNotEmpty && id == pointId;
-  }
+  /// Checklist is shown for Cluster Head when template exists, but never required.
+  bool get _enforceChecklistValidation => !_isClusterHeadRole;
 
   void _updateMomPointStatus({
     required String activityId,
@@ -164,7 +164,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
     // Email-only activities (MMR / MIS & R&R) open directly in Send Email mode.
     _currentStep = (act.isEmailOnlyActivity || act.isCompleted) ? 1 : 0;
-    _momSubTab = (!act.isEmailOnlyActivity && act.isMomSent) ? 1 : 0;
     _emailFormError = null;
     _attachments = List.of(act.momAttachments);
     _visibleChecklistCount = _checklistPageSize;
@@ -299,6 +298,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             'point': p['point']?.toString() ?? '',
             'department': momDepartmentLabel(rawDept),
             'targetDate': p['targetDate']?.toString() ?? '',
+            'status': p['status']?.toString().toUpperCase() ?? 'OPEN',
+            'issueId': p['issueId']?.toString() ?? '',
+            'raiseTicket': (p['raiseTicket'] == true).toString(),
+            'ticketRaisedAt': p['ticketRaisedAt']?.toString() ?? '',
           });
         }
       }
@@ -310,6 +313,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           'point': mp.point,
           'department': momDepartmentLabel(mp.department),
           'targetDate': mp.targetDate,
+          'status': mp.status,
+          'issueId': mp.issueId ?? '',
+          'raiseTicket': mp.raiseTicket.toString(),
+          'ticketRaisedAt': mp.ticketRaisedAt ?? '',
         });
       }
     }
@@ -333,20 +340,42 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
     if (oldAct.id != newAct.id) {
       _visibleChecklistCount = _checklistPageSize;
+      // Never carry tickets / points from a previous activity.
+      _tickets = [];
+      _ticketsLoading = false;
+      _loadTickets();
+    }
+
+    // Only open MOM after visit actually completed — never on a failed complete.
+    final justCompleted = !newAct.isEmailOnlyActivity &&
+        newAct.isCompleted &&
+        !oldAct.isCompleted;
+    if (justCompleted && !newAct.isMomSent && _currentStep != 1) {
+      _currentStep = 1;
+    }
+    // After Complete, load ticket statuses for Points Discussed (CREATED/FAILED).
+    if (justCompleted) {
+      _loadTickets();
+      Future<void>.delayed(const Duration(milliseconds: 600), () {
+        if (mounted) _loadTickets();
+      });
+    }
+
+    // Complete API failed → stay on checklist/visit step (do not leave user on MOM).
+    if (oldWidget.isSubmittingVisit &&
+        !widget.isSubmittingVisit &&
+        !newAct.isCompleted &&
+        !newAct.isEmailOnlyActivity &&
+        _currentStep != 0) {
+      _currentStep = 0;
     }
 
     if (oldAct.status != newAct.status ||
         oldAct.isCompleted != newAct.isCompleted ||
         oldAct.isMomSent != newAct.isMomSent ||
         oldAct.momPoints != newAct.momPoints) {
-      if (newAct.isCompleted && !oldAct.isCompleted) {
-        setState(() {
-          _currentStep = 1;
-        });
-      }
       if (newAct.isMomSent && !oldAct.isMomSent) {
         setState(() {
-          if (!newAct.isEmailOnlyActivity) _momSubTab = 1;
           _attachments = List.of(newAct.momAttachments);
           // Refresh points from server MOM so ticket ids match activity tickets API.
           if (newAct.momPoints.isNotEmpty) {
@@ -359,6 +388,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                     'point': mp.point,
                     'department': momDepartmentLabel(mp.department),
                     'targetDate': mp.targetDate,
+                    'status': mp.status,
+                    'issueId': mp.issueId ?? '',
+                    'raiseTicket': mp.raiseTicket.toString(),
+                    'ticketRaisedAt': mp.ticketRaisedAt ?? '',
                   },
                 ),
               );
@@ -377,109 +410,152 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             'point': mp.point,
             'department': momDepartmentLabel(mp.department),
             'targetDate': mp.targetDate,
+            'status': mp.status,
+            'issueId': mp.issueId ?? '',
+            'raiseTicket': mp.raiseTicket.toString(),
+            'ticketRaisedAt': mp.ticketRaisedAt ?? '',
           });
         }
         _syncPointControllers();
+        _loadTickets();
+      } else if (oldAct.momPoints != newAct.momPoints) {
+        // Mark done / reopen: patch local point status only — no tickets GET.
+        _syncMomPointStatusesLocally(newAct.momPoints);
       }
     }
+  }
+
+  void _syncMomPointStatusesLocally(List<MomPointModel> momPoints) {
+    var changed = false;
+    for (final mp in momPoints) {
+      for (final p in _points) {
+        final sameId = (p['id'] ?? '').isNotEmpty && p['id'] == mp.id;
+        final sameText = (p['point'] ?? '').trim().toLowerCase() ==
+            mp.point.trim().toLowerCase();
+        if (!sameId && !sameText) continue;
+        if (p['status'] != mp.status) {
+          p['status'] = mp.status;
+          changed = true;
+        }
+        if (isMomPointId(mp.id) && p['id'] != mp.id) {
+          p['id'] = mp.id;
+          changed = true;
+        }
+      }
+    }
+    if (changed && mounted) setState(() {});
   }
 
   Future<void> _loadTickets() async {
     final act = widget.activityDetail.activity;
-    final code = act.code.trim();
-    final uuid = act.id.trim();
-    final activityId = code.isNotEmpty ? code : uuid;
+    final activityId = act.id.trim();
     if (activityId.isEmpty) return;
     setState(() => _ticketsLoading = true);
     try {
-      var list = await _ticketsDs.getActivityTickets(activityId: activityId);
-      // Fallback: some ticket rows are keyed by UUID instead of ACT-code.
-      if (list.isEmpty &&
-          code.isNotEmpty &&
-          uuid.isNotEmpty &&
-          code != uuid) {
-        list = await _ticketsDs.getActivityTickets(activityId: uuid);
-      }
+      final list =
+          await _ticketsDs.getActivityTickets(activityId: activityId);
       if (!mounted) return;
       setState(() {
         _tickets = list;
         _ticketsLoading = false;
-        _hydratePointsFromTicketsIfNeeded();
+        _linkTicketsToExistingPoints();
+        _seedPointsFromTickets();
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _ticketsLoading = false);
+      setState(() {
+        _tickets = [];
+        _ticketsLoading = false;
+      });
     }
   }
 
-  /// Seed Points Discussed from GET /tickets/governance/activity.
-  void _hydratePointsFromTicketsIfNeeded() {
-    if (_tickets.isEmpty) return;
-    final existingIds = <String>{};
-    final existingTexts = <String>{};
+  /// Attach governance tickets onto existing MOM points.
+  void _linkTicketsToExistingPoints() {
+    if (_tickets.isEmpty || _points.isEmpty) return;
+
+    var changed = false;
     for (final p in _points) {
-      final id = normalizeGovernanceTicketKey(p['id']);
-      if (id.isNotEmpty) existingIds.add(id);
-      final text = (p['point'] ?? '').trim().toLowerCase();
-      if (text.isNotEmpty) existingTexts.add(text);
-    }
-    var added = false;
-    for (final t in _tickets) {
-      final tid = normalizeGovernanceTicketKey(t.id);
-      final desc = t.issueDescription.trim();
-      if (tid.isNotEmpty && existingIds.contains(tid)) continue;
-      if (desc.isNotEmpty && existingTexts.contains(desc.toLowerCase())) {
+      final byPoint = findTicketForPoint(_tickets, p['id']);
+      if (byPoint != null) {
+        p['issueId'] = byPoint.resolvedMomTicketId;
+        p['raiseTicket'] = 'true';
+        p['ticketRaisedAt'] = byPoint.createdAt ?? p['ticketRaisedAt'] ?? '';
+        changed = true;
         continue;
       }
-      if (desc.isEmpty && tid.isEmpty) continue;
-      _points.add({
-        'id': t.id,
-        'point': t.issueDescription,
-        'department': momDepartmentLabel(t.department),
-        'targetDate': t.targetDate,
+      final byIssue = findTicketForPoint(
+        _tickets,
+        p['id'],
+        issueId: p['issueId'],
+      );
+      if (byIssue != null) {
+        p['issueId'] = byIssue.resolvedMomTicketId;
+        p['raiseTicket'] = 'true';
+        p['ticketRaisedAt'] = byIssue.createdAt ?? p['ticketRaisedAt'] ?? '';
+        changed = true;
+        continue;
+      }
+      if (!_pointRaiseTicketFlag(p)) continue;
+      final byDesc = findTicketForPoint(
+        _tickets,
+        p['id'],
+        issueDescription: p['point'],
+      );
+      if (byDesc != null) {
+        p['issueId'] = byDesc.resolvedMomTicketId;
+        p['ticketRaisedAt'] = byDesc.createdAt ?? p['ticketRaisedAt'] ?? '';
+        changed = true;
+      }
+    }
+    if (changed) _syncPointControllers();
+  }
+
+  /// Show tickets from GET `/activities/{id}/mom/tickets` even when MOM
+  /// points were not saved yet.
+  void _seedPointsFromTickets() {
+    if (_tickets.isEmpty) return;
+    var added = false;
+    for (final ticket in _tickets) {
+      final alreadyShown = _points.any((p) {
+        if ((ticket.pointId ?? '').isNotEmpty && p['id'] == ticket.pointId) {
+          return true;
+        }
+        if ((p['issueId'] ?? '').isNotEmpty &&
+            p['issueId'] == ticket.resolvedMomTicketId) {
+          return true;
+        }
+        return false;
       });
-      if (tid.isNotEmpty) existingIds.add(tid);
-      if (desc.isNotEmpty) existingTexts.add(desc.toLowerCase());
+      if (alreadyShown) continue;
+      final description = ticket.issueDescription.trim();
+      if (description.isEmpty) continue;
+      _points.add({
+        'id': (ticket.pointId ?? '').trim().isNotEmpty
+            ? ticket.pointId!.trim()
+            : ticket.resolvedMomTicketId,
+        'point': description,
+        'department': momDepartmentLabel(ticket.department),
+        'targetDate': ticket.targetDate,
+        'status': ticket.isCompleted ? 'DONE' : 'OPEN',
+        'issueId': ticket.resolvedMomTicketId,
+        'raiseTicket': 'true',
+        'ticketRaisedAt': ticket.createdAt ?? '',
+      });
       added = true;
     }
     if (added) _syncPointControllers();
   }
 
-  List<MomPointModel> _actionPointsForDisplay(ActivityItemDetailModel act) {
-    // Prefer tickets API so Status / Reason appear right after Send MOM.
-    if (_tickets.isNotEmpty) {
-      return _tickets
-          .map(
-            (t) => MomPointModel(
-              id: t.id,
-              point: t.issueDescription,
-              department: t.department,
-              targetDate: t.targetDate,
-              status: (t.status ?? '').toUpperCase(),
-            ),
-          )
-          .toList();
-    }
-    if (act.momPoints.isNotEmpty) return act.momPoints;
-    if (_points.isNotEmpty) {
-      return _points
-          .map(
-            (p) => MomPointModel(
-              id: p['id'] ?? '',
-              point: (p['point'] ?? '').trim(),
-              department: p['department'] ?? '',
-              targetDate: p['targetDate'] ?? '',
-            ),
-          )
-          .where((p) => p.point.isNotEmpty)
-          .toList();
-    }
-    return const [];
-  }
-
   GovernanceTicketModel? _ticketForEditablePoint(int index) {
     if (index < 0 || index >= _points.length) return null;
     final p = _points[index];
+    final byPoint = findTicketForPoint(_tickets, p['id']);
+    if (byPoint != null) return byPoint;
+    if ((p['issueId'] ?? '').trim().isNotEmpty) {
+      return findTicketForPoint(_tickets, p['id'], issueId: p['issueId']);
+    }
+    if (!_pointRaiseTicketFlag(p)) return null;
     return findTicketForPoint(
       _tickets,
       p['id'],
@@ -487,12 +563,26 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     );
   }
 
-  GovernanceTicketModel? _ticketForMomPoint(MomPointModel p) =>
-      findTicketForPoint(
-        _tickets,
-        p.id,
-        issueDescription: p.point,
-      );
+  bool _pointRaiseTicketFlag(Map<String, String> p) =>
+      (p['raiseTicket'] ?? '').toLowerCase() == 'true' ||
+      (p['ticketRaisedAt'] ?? '').trim().isNotEmpty ||
+      (p['issueId'] ?? '').trim().isNotEmpty;
+
+  String _resolveMomPointIdForMarkDone(Map<String, String> p) {
+    final id = (p['id'] ?? '').trim();
+    if (isMomPointId(id)) return id;
+    final text = (p['point'] ?? '').trim().toLowerCase();
+    for (final mp in widget.activityDetail.activity.momPoints) {
+      if (mp.id == id && mp.id.trim().isNotEmpty) return mp.id.trim();
+      if (text.isNotEmpty &&
+          mp.point.trim().toLowerCase() == text &&
+          mp.id.trim().isNotEmpty) {
+        return mp.id.trim();
+      }
+    }
+    // Never send a governance ticket UUID to mark-done.
+    return '';
+  }
 
   String _resolveZoneName(ActivitySiteDetailModel site) {
     final id = site.zoneId?.trim();
@@ -657,13 +747,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                                         const SizedBox(height: 18),
                                       ],
 
-                                      // Site Visit Completed Banner
-                                      if (!act.isEmailOnlyActivity &&
-                                          act.isCompleted) ...[
-                                        _buildVisitCompletedCard(act),
-                                        const SizedBox(height: 16),
-                                      ],
-
                                       // Main Form Area
                                       if (isDesktop) ...[
                                         Row(
@@ -719,10 +802,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                             _buildStepper(act, isTablet),
                             const SizedBox(height: 18),
                           ],
-                          if (!act.isEmailOnlyActivity && act.isCompleted) ...[
-                            _buildVisitCompletedCard(act),
-                            const SizedBox(height: 16),
-                          ],
                           _buildActiveStepForm(act, site, isTablet),
                           const SizedBox(height: 24),
                         ],
@@ -745,28 +824,24 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   bool get _isLdHeadOverride => HiveStorage.isLdHead;
 
   /// True when the logged-in user is the activity SPOC / assignee.
+  /// If the API omits assignee fields, do not lock the user out.
   bool get _isAssignedToMe {
     if (_isLdHeadOverride) return true;
 
     final act = widget.activityDetail.activity;
-    final assignedId = act.assignedToId?.trim();
-    final myId = HiveStorage.userId?.trim();
-    if (assignedId != null &&
-        assignedId.isNotEmpty &&
-        myId != null &&
-        myId.isNotEmpty) {
+    final assignedId = act.assignedToId?.trim() ?? '';
+    final myId = HiveStorage.userId?.trim() ?? '';
+    if (assignedId.isNotEmpty && myId.isNotEmpty) {
       return assignedId.toLowerCase() == myId.toLowerCase();
     }
 
-    final assignedName = act.assignedToName?.trim().toLowerCase();
-    final myName = HiveStorage.userName?.trim().toLowerCase();
-    if (assignedName != null &&
-        assignedName.isNotEmpty &&
-        myName != null &&
-        myName.isNotEmpty) {
+    final assignedName = act.assignedToName?.trim().toLowerCase() ?? '';
+    final myName = HiveStorage.userName?.trim().toLowerCase() ?? '';
+    if (assignedName.isNotEmpty && myName.isNotEmpty) {
       return assignedName == myName;
     }
-    return false;
+    // No assignee identity from API — allow edit (common after complete).
+    return true;
   }
 
   /// Locks walk-around / visit submit. Visit COMPLETED still allows MOM edits.
@@ -791,25 +866,33 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
   bool _hasBottomBar(ActivityItemDetailModel act) {
     if (widget.viewOnly || !_isAssignedToMe) return false;
-    if (act.isEmailOnlyActivity) return !act.isMomSent;
-    return (_currentStep == 0 && !act.isCompleted) ||
-        (_currentStep == 1 && !act.isMomSent);
+    // MOM already sent → no sticky CTA.
+    if (act.isMomSent) return false;
+    if (act.isEmailOnlyActivity) return true;
+    // Visit done: show Send MOM only on MOM step — hide when reviewing Visit Details.
+    if (act.isCompleted) return _currentStep == 1;
+    // Visit still open → Complete.
+    return true;
+  }
+
+  /// Sticky CTA is Send MOM only after visit is completed and user is on MOM step.
+  bool _isSendMomCta(ActivityItemDetailModel act) {
+    if (act.isEmailOnlyActivity) return true;
+    return act.isCompleted && _currentStep == 1;
   }
 
   Widget _buildStickyBottomBar(ActivityItemDetailModel act, bool isTablet) {
     final isEmailOnly = act.isEmailOnlyActivity;
-    final isStep0 = _currentStep == 0;
-    final isBusy = isEmailOnly || !isStep0
-        ? widget.isSendingMom
-        : widget.isSubmittingVisit;
+    final sendMom = _isSendMomCta(act);
+    final isBusy = sendMom ? widget.isSendingMom : widget.isSubmittingVisit;
     final primaryLabel = isEmailOnly
         ? 'Send email'
-        : (isStep0 ? 'Complete' : 'Send MOM');
+        : (sendMom ? 'Send MOM' : 'Complete');
     final primaryAction = isEmailOnly
         ? (_uploadingAttachments || widget.isSendingMom ? null : _sendEmailOnly)
-        : (isStep0
-              ? (widget.isSubmittingVisit ? null : _submitVisit)
-              : (widget.isSendingMom ? null : _sendMom));
+        : (sendMom
+              ? (widget.isSendingMom ? null : _sendMom)
+              : (widget.isSubmittingVisit ? null : _submitVisit));
 
     return Container(
       decoration: BoxDecoration(
@@ -1201,86 +1284,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     );
   }
 
-  // ── Site Visit Completed Status Banner (shows completion from Map / API) ───
-  Widget _buildVisitCompletedCard(ActivityItemDetailModel act) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF0FDF4),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFBBF7D0)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: const BoxDecoration(
-              color: Color(0xFFDCFCE7),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.check_circle_rounded,
-              color: Color(0xFF16A34A),
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    Text(
-                      'Site Visit Completed via GPS',
-                      style: GoogleFonts.outfit(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF15803D),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDCFCE7),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        'Verified via Map API',
-                        style: GoogleFonts.outfit(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF166534),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  'This activity was marked complete with valid GPS site coordinates.${act.visitDate != null && act.visitDate!.isNotEmpty ? ' Visit Date: ${act.visitDate}.' : ''}${act.completionNote != null && act.completionNote!.isNotEmpty ? ' Note: "${act.completionNote}".' : ''}',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12.5,
-                    color: const Color(0xFF166534),
-                    height: 1.35,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   // ── Stepper matching Image 1 & 2 ──────────────────────────────────────────
   Widget _buildStepper(ActivityItemDetailModel act, bool isTablet) {
     final step1Done = act.isCompleted;
@@ -1467,11 +1470,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     bool isTablet,
   ) {
     final isCompleted = _isReadOnly;
-    // Walk-around from activity.template (EHS, Cluster Lead, etc.) — hidden
-    // for Cluster Head roles. Machine Tech uses Equipment - PPM instead.
-    final hideChecklist = _isClusterHeadChecklistHidden;
-    final showWalkAroundChecklist = !hideChecklist && act.template.isNotEmpty;
-    final showEquipmentPpmChecklist = !hideChecklist && act.isMachineTechnician;
+    // Walk-around from activity.template when available (incl. Cluster Head —
+    // optional, no validation). Machine Tech also gets Equipment - PPM.
+    final showWalkAroundChecklist = act.template.isNotEmpty;
+    final showEquipmentPpmChecklist = act.isMachineTechnician;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1534,6 +1536,25 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                               ),
                             ),
                           ),
+                          if (_isClusterHeadRole)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEFF6FF),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                'Optional',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: _kPrimary,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -1759,13 +1780,15 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   final clientMetLabel = _clientMet == null
                       ? 'Not selected'
                       : (_clientMet! ? 'Yes' : 'No');
-                  if (!_isClusterHeadChecklistHidden && act.template.isNotEmpty) {
+                  if (act.template.isNotEmpty) {
                     final answeredCount = act.template
                         .where(
                           (t) => _checklistStatus[t.key]?.isNotEmpty == true,
                         )
                         .length;
-                    return '$answeredCount/${act.template.length} Answered · Visit ${_formatDateShort(_visitDate)} · Client Met $clientMetLabel';
+                    final optionalTag =
+                        _isClusterHeadRole ? ' · Optional' : '';
+                    return '$answeredCount/${act.template.length} Answered$optionalTag · Visit ${_formatDateShort(_visitDate)} · Client Met $clientMetLabel';
                   }
                   return 'Visit ${_formatDateShort(_visitDate)} · Client Met $clientMetLabel';
                 }(),
@@ -2248,10 +2271,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       () => TextEditingController(),
     );
     final isNo = status == 'ISSUE';
-    final isUnanswered =
-        _hasAttemptedSubmit && (status == null || status.isEmpty);
-    final isMissingRemarks =
-        _hasAttemptedSubmit && isNo && remarksCtrl.text.trim().isEmpty;
+    final isUnanswered = _enforceChecklistValidation &&
+        _hasAttemptedSubmit &&
+        (status == null || status.isEmpty);
+    final isMissingRemarks = _enforceChecklistValidation &&
+        _hasAttemptedSubmit &&
+        isNo &&
+        remarksCtrl.text.trim().isEmpty;
     final hasRowError = isUnanswered || isMissingRemarks;
     final displayLabel = part.label
         .split(' ')
@@ -2513,10 +2539,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           final status = _checklistStatus[item.key];
           final remarksCtrl = _remarksControllers[item.key]!;
           final isNo = status == 'ISSUE';
-          final isUnanswered =
-              _hasAttemptedSubmit && (status == null || status.isEmpty);
-          final isMissingRemarks =
-              _hasAttemptedSubmit && isNo && remarksCtrl.text.trim().isEmpty;
+          final isUnanswered = _enforceChecklistValidation &&
+              _hasAttemptedSubmit &&
+              (status == null || status.isEmpty);
+          final isMissingRemarks = _enforceChecklistValidation &&
+              _hasAttemptedSubmit &&
+              isNo &&
+              remarksCtrl.text.trim().isEmpty;
           final hasRowError = isUnanswered || isMissingRemarks;
 
           return Container(
@@ -2822,10 +2851,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             final status = _checklistStatus[item.key];
             final remarksCtrl = _remarksControllers[item.key]!;
             final isNo = status == 'ISSUE';
-            final isUnanswered =
-                _hasAttemptedSubmit && (status == null || status.isEmpty);
-            final isMissingRemarks =
-                _hasAttemptedSubmit && isNo && remarksCtrl.text.trim().isEmpty;
+            final isUnanswered = _enforceChecklistValidation &&
+                _hasAttemptedSubmit &&
+                (status == null || status.isEmpty);
+            final isMissingRemarks = _enforceChecklistValidation &&
+                _hasAttemptedSubmit &&
+                isNo &&
+                remarksCtrl.text.trim().isEmpty;
             final hasRowError = isUnanswered || isMissingRemarks;
 
             return Container(
@@ -3198,105 +3230,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           ),
           const SizedBox(height: 16),
 
-          // Sub-tabs: [ MOM ] and [ Action Points 1/2 ]
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkWell(
-                    onTap: () => setState(() => _momSubTab = 0),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _momSubTab == 0
-                            ? Colors.white
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(6),
-                        boxShadow: _momSubTab == 0
-                            ? [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.05),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 1),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Text(
-                        isTablet ? 'MOM & Email' : 'MOM',
-                        style: GoogleFonts.outfit(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: _momSubTab == 0 ? _kPrimary : _kTextSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  InkWell(
-                    onTap: () {
-                      setState(() => _momSubTab = 1);
-                      _loadTickets();
-                    },
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _momSubTab == 1
-                            ? Colors.white
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(6),
-                        boxShadow: _momSubTab == 1
-                            ? [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.05),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 1),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Text(
-                        () {
-                          final pts = _actionPointsForDisplay(act);
-                          if (!isTablet) return 'MOM Action Point Tickets';
-                          if (pts.isEmpty) return 'MOM Action Point Tickets';
-                          final done = pts.where((p) => p.isDone).length;
-                          return 'MOM Action Point Tickets $done/${pts.length}';
-                        }(),
-                        style: GoogleFonts.outfit(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: _momSubTab == 1 ? _kPrimary : _kTextSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // Content based on sub-tab
-          if (_momSubTab == 0)
-            _buildMomTabContent(act, site, isTablet)
-          else
-            _buildActionPointsTabContent(act, isTablet),
+          // MOM form (points + optional raise ticket; no separate tickets tab)
+          _buildMomTabContent(act, site, isTablet),
         ],
       ),
     );
@@ -3913,7 +3848,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 _unfocusObservation();
                 setState(() {
                   _points.add({
-                    'id': '',
+                    'id': 'p-${DateTime.now().millisecondsSinceEpoch}',
                     'point': '',
                     'department': '',
                     'targetDate': DateTime.now()
@@ -3921,6 +3856,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         .toIso8601String()
                         .split('T')
                         .first,
+                    'status': 'OPEN',
+                    'issueId': '',
+                    'raiseTicket': 'false',
+                    'ticketRaisedAt': '',
                   });
                   _pointControllers.add(TextEditingController());
                 });
@@ -4013,333 +3952,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           ),
         ],
       ],
-    );
-  }
-
-  // ── Action Points Sub-tab (Image 3: Metric Cards + Status Toggle Table) ────
-  Widget _buildActionPointsTabContent(
-    ActivityItemDetailModel act,
-    bool isTablet,
-  ) {
-    final points = _actionPointsForDisplay(act);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Action Points Table
-        if (points.isEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _kBorderColor),
-            ),
-            child: Text(
-              'No Action Points recorded yet.',
-              style: GoogleFonts.outfit(fontSize: 13, color: _kTextSecondary),
-            ),
-          )
-        else if (!isTablet)
-          _buildActionPointsMobileCards(act, points)
-        else
-          _buildActionPointsTicketsTable(points),
-      ],
-    );
-  }
-
-  Widget _buildActionPointsTicketsTable(List<MomPointModel> points) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SizedBox(
-            width: 980,
-            child: Column(
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF8FAFC),
-                    border:
-                        Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
-                  ),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 50,
-                        child: Text(
-                          'S.No',
-                          style: GoogleFonts.outfit(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: _kTextSecondary,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 220,
-                        child: Text(
-                          'Action Point',
-                          style: GoogleFonts.outfit(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: _kTextSecondary,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 150,
-                        child: Text(
-                          'Department',
-                          style: GoogleFonts.outfit(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: _kTextSecondary,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 110,
-                        child: Text(
-                          'Target',
-                          style: GoogleFonts.outfit(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: _kTextSecondary,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 220,
-                        child: Text(
-                          'Ticket',
-                          style: GoogleFonts.outfit(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: _kTextSecondary,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 120,
-                        child: Text(
-                          'Status',
-                          style: GoogleFonts.outfit(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: _kTextSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_ticketsLoading)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: LinearProgressIndicator(minHeight: 2),
-                  ),
-                for (final entry in points.asMap().entries) ...[
-                  if (entry.key > 0)
-                    const Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: Color(0xFFF1F5F9),
-                    ),
-                  Builder(
-                    builder: (context) {
-                      final idx = entry.key;
-                      final p = entry.value;
-                      final ticket = _ticketForMomPoint(p);
-                      final deptLabel = momDepartmentLabel(p.department);
-
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              width: 50,
-                              child: Text(
-                                '${idx + 1}',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 13,
-                                  color: _kTextSecondary,
-                                ),
-                              ),
-                            ),
-                            SizedBox(
-                              width: 220,
-                              child: Text(
-                                p.point.isNotEmpty ? p.point : '—',
-                                softWrap: true,
-                                style: GoogleFonts.outfit(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: _kTextPrimary,
-                                ),
-                              ),
-                            ),
-                            SizedBox(
-                              width: 150,
-                              child: Text(
-                                deptLabel.isNotEmpty ? deptLabel : '—',
-                                softWrap: true,
-                                style: GoogleFonts.outfit(
-                                  fontSize: 12.5,
-                                  color: _kTextPrimary,
-                                ),
-                              ),
-                            ),
-                            SizedBox(
-                              width: 110,
-                              child: Text(
-                                p.targetDate.isNotEmpty
-                                    ? formatMomTicketDate(p.targetDate)
-                                    : '—',
-                                softWrap: true,
-                                style: GoogleFonts.outfit(
-                                  fontSize: 12.5,
-                                  color: _kTextSecondary,
-                                ),
-                              ),
-                            ),
-                            SizedBox(
-                              width: 220,
-                              child: MomTicketDetailCell(ticket: ticket),
-                            ),
-                            SizedBox(
-                              width: 120,
-                              child: MomTicketWorkflowStatusChip(ticket: ticket),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActionPointsMobileCards(
-    ActivityItemDetailModel act,
-    List<MomPointModel> points,
-  ) {
-    return Column(
-      children: List.generate(points.length, (idx) {
-        final p = points[idx];
-        final ticket = _ticketForMomPoint(p);
-        final deptLabel = momDepartmentLabel(p.department);
-
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x06000000),
-                blurRadius: 6,
-                offset: Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '#${idx + 1}',
-                      style: GoogleFonts.outfit(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: _kTextSecondary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (deptLabel.isNotEmpty)
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEEF2FF),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          deptLabel,
-                          softWrap: true,
-                          style: GoogleFonts.outfit(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF4F46E5),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                p.point.isNotEmpty ? p.point : 'Action point observation',
-                softWrap: true,
-                style: GoogleFonts.outfit(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: _kTextPrimary,
-                  height: 1.35,
-                ),
-              ),
-              if (p.targetDate.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Target: ${formatMomTicketDate(p.targetDate)}',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12,
-                    color: _kTextSecondary,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
-              const SizedBox(height: 10),
-              MomTicketDetailCell(ticket: ticket),
-            ],
-          ),
-        );
-      }),
     );
   }
 
@@ -4461,12 +4073,15 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             .trim();
     final department = momDepartmentLabel(point['department']);
     final targetDate = (point['targetDate'] ?? '').trim();
+    final activityUuid = widget.activityDetail.activity.id.trim();
     final activityCode = widget.activityDetail.activity.code.trim();
+    final operations = isOperationsDepartment(department);
+    final actionTitle = operations ? 'Save' : 'Raise Ticket';
 
     if (description.isEmpty) {
       AppSnackBar.error(
         context,
-        title: 'Raise Ticket',
+        title: actionTitle,
         message: 'Enter the action point text first.',
       );
       return;
@@ -4474,7 +4089,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     if (department.isEmpty) {
       AppSnackBar.error(
         context,
-        title: 'Raise Ticket',
+        title: actionTitle,
         message: 'Select a department.',
       );
       return;
@@ -4482,18 +4097,34 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     if (targetDate.isEmpty) {
       AppSnackBar.error(
         context,
-        title: 'Raise Ticket',
+        title: actionTitle,
         message: 'Select a target date.',
       );
       return;
     }
-    if (activityCode.isEmpty) {
+    if (activityUuid.isEmpty) {
       AppSnackBar.error(
         context,
-        title: 'Raise Ticket',
+        title: actionTitle,
+        message: 'Activity id is missing.',
+      );
+      return;
+    }
+    if (!operations && activityCode.isEmpty) {
+      AppSnackBar.error(
+        context,
+        title: actionTitle,
         message: 'Activity code is missing.',
       );
       return;
+    }
+
+    var pointId = (point['id'] ?? '').trim();
+    if (pointId.isEmpty) {
+      pointId = operations
+          ? 'p-${DateTime.now().millisecondsSinceEpoch}'
+          : 'draft-${DateTime.now().millisecondsSinceEpoch}';
+      point['id'] = pointId;
     }
 
     final site = widget.activityDetail.site;
@@ -4504,37 +4135,58 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
     setState(() => _raisingTicket = true);
     try {
-      final created = await _ticketsDs.raiseTicket(
-        activityId: activityCode,
-        company: company,
-        zone: zone,
-        cluster: cluster,
-        department: department,
-        issueDescription: description,
-        targetDate: targetDate,
-      );
+      final created = operations
+          ? await _ticketsDs.saveInternalTicket(
+              activityUuid: activityUuid,
+              point: description,
+              department: department,
+              targetDate: targetDate,
+              pointId: pointId,
+            )
+          : await _ticketsDs.raiseAndStoreTicket(
+              activityUuid: activityUuid,
+              activityCode: activityCode,
+              company: company,
+              zone: zone,
+              cluster: cluster,
+              department: department,
+              issueDescription: description,
+              targetDate: targetDate,
+              pointId: pointId,
+            );
       if (!mounted) return;
       setState(() {
-        if (created.id.trim().isNotEmpty) {
-          _points[index]['id'] = created.id.trim();
+        if (created.resolvedMomTicketId.isNotEmpty) {
+          _points[index]['issueId'] = created.resolvedMomTicketId;
         }
+        _points[index]['id'] = pointId;
+        _points[index]['raiseTicket'] = 'true';
+        _points[index]['ticketRaisedAt'] = created.createdAt ?? '';
         _tickets = [
           created,
           ..._tickets.where(
             (t) =>
-                normalizeGovernanceTicketKey(t.id) !=
-                normalizeGovernanceTicketKey(created.id),
+                normalizeGovernanceTicketKey(t.resolvedMomTicketId) !=
+                normalizeGovernanceTicketKey(created.resolvedMomTicketId),
           ),
         ];
         _raisingTicket = false;
       });
-      if (created.isFailed) {
+      if (operations) {
+        AppSnackBar.success(
+          context,
+          title: 'Saved',
+          message: 'Internal ticket saved.',
+        );
+      } else if (created.isFailed) {
         AppSnackBar.error(
           context,
           title: 'Ticket Failed',
           message: created.reason?.trim().isNotEmpty == true
               ? created.reason!
-              : 'Ticket could not be created.',
+              : (created.ticketStatus.isNotEmpty
+                  ? created.ticketStatus
+                  : 'Ticket could not be created.'),
         );
       } else {
         AppSnackBar.success(
@@ -4546,12 +4198,47 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         );
       }
       await _loadTickets();
+      MomListRefresh.request();
     } catch (e) {
       if (!mounted) return;
       setState(() => _raisingTicket = false);
       AppSnackBar.error(
         context,
-        title: 'Raise Ticket failed',
+        title: operations ? 'Save failed' : 'Raise Ticket failed',
+        message: e.toString().replaceAll('Exception: ', ''),
+      );
+    }
+  }
+
+  Future<void> _completeInternalTicket(GovernanceTicketModel ticket) async {
+    final momTicketId = ticket.resolvedMomTicketId;
+    if (momTicketId.isEmpty || ticket.isCompleted) return;
+    setState(() => _updatingInternalTicketId = momTicketId);
+    try {
+      await _ticketsDs.updateInternalTicketStatus(
+        momTicketId: momTicketId,
+        status: 'COMPLETED',
+      );
+      if (!mounted) return;
+      setState(() {
+        _tickets = [
+          ticket.copyWith(status: 'COMPLETED'),
+          ..._tickets.where(
+            (t) =>
+                normalizeGovernanceTicketKey(t.resolvedMomTicketId) !=
+                normalizeGovernanceTicketKey(momTicketId),
+          ),
+        ];
+        _updatingInternalTicketId = null;
+      });
+      await _loadTickets();
+      MomListRefresh.request();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _updatingInternalTicketId = null);
+      AppSnackBar.error(
+        context,
+        title: 'Status update failed',
         message: e.toString().replaceAll('Exception: ', ''),
       );
     }
@@ -4559,7 +4246,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
   bool _isExistingTicketPoint(int index) {
     if (index < 0 || index >= _points.length) return false;
-    return _ticketForEditablePoint(index) != null;
+    final p = _points[index];
+    return _pointRaiseTicketFlag(p) || _ticketForEditablePoint(index) != null;
   }
 
   Widget _buildReadonlyPointMetaCard({
@@ -4636,10 +4324,20 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     required int index,
     required bool isReadonly,
   }) {
+    final p = _points[index];
     final ticket = _ticketForEditablePoint(index);
-    if (ticket != null || isReadonly) {
-      return MomTicketRaiseCell(ticket: ticket);
+    final raised = ticket != null || _pointRaiseTicketFlag(p);
+    if (raised) {
+      return MomTicketRaiseCell(
+        ticket: ticket,
+        raised: true,
+        raisedAt: p['ticketRaisedAt'],
+      );
     }
+    if (isReadonly) {
+      return const MomTicketRaiseCell();
+    }
+    final operations = isOperationsDepartment(p['department']);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -4649,31 +4347,156 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            color: const Color(0xFFEFF6FF),
+            color: operations
+                ? const Color(0xFFFFF7ED)
+                : const Color(0xFFEFF6FF),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFDBEAFE)),
+            border: Border.all(
+              color: operations
+                  ? const Color(0xFFFDBA74)
+                  : const Color(0xFFDBEAFE),
+            ),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(
-                Icons.confirmation_number_outlined,
+              Icon(
+                operations
+                    ? Icons.save_outlined
+                    : Icons.confirmation_number_outlined,
                 size: 16,
-                color: _kPrimary,
+                color: operations ? const Color(0xFFEA580C) : _kPrimary,
               ),
               const SizedBox(width: 8),
               Text(
-                _raisingTicket ? 'Raising…' : 'Raise Ticket',
+                _raisingTicket
+                    ? (operations ? 'Saving…' : 'Raising…')
+                    : (operations ? 'Save' : 'Raise Ticket'),
                 style: GoogleFonts.outfit(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: _kPrimary,
+                  color: operations ? const Color(0xFFEA580C) : _kPrimary,
                 ),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildPointStatusCell({required int index}) {
+    if (index < 0 || index >= _points.length) {
+      return Text(
+        '—',
+        style: GoogleFonts.outfit(fontSize: 12.5, color: _kTextSecondary),
+      );
+    }
+    final p = _points[index];
+    final ticket = _ticketForEditablePoint(index);
+
+    // Prefer live MOM point status after mark-done PATCH response.
+    for (final mp in widget.activityDetail.activity.momPoints) {
+      if (mp.id == p['id'] ||
+          (mp.point.trim().toLowerCase() ==
+              (p['point'] ?? '').trim().toLowerCase())) {
+        p['status'] = mp.status;
+        if (isMomPointId(mp.id)) p['id'] = mp.id;
+        if ((mp.issueId ?? '').isNotEmpty) p['issueId'] = mp.issueId!;
+        if (mp.raiseTicket) p['raiseTicket'] = 'true';
+        if ((mp.ticketRaisedAt ?? '').isNotEmpty) {
+          p['ticketRaisedAt'] = mp.ticketRaisedAt!;
+        }
+        break;
+      }
+    }
+
+    final localStatus = (p['status'] ?? 'OPEN').toUpperCase();
+    final pointDone =
+        localStatus == 'DONE' || localStatus == 'COMPLETED';
+    final momPointId = _resolveMomPointIdForMarkDone(p);
+    MomPointModel? matchedMom;
+    final pointText = (p['point'] ?? '').trim().toLowerCase();
+    for (final mp in widget.activityDetail.activity.momPoints) {
+      if (mp.id == p['id'] ||
+          (pointText.isNotEmpty &&
+              mp.point.trim().toLowerCase() == pointText)) {
+        matchedMom = mp;
+        break;
+      }
+    }
+    final updatingId = widget.updatingMomPointId;
+    final busy =
+        updatingId != null && momPointId.isNotEmpty && updatingId == momPointId;
+
+    if (ticket?.isInternal == true) {
+      final momTicketId = ticket!.resolvedMomTicketId;
+      return MomInternalStatusToggle(
+        status: ticket.status ?? 'OPEN',
+        busy: _updatingInternalTicketId == momTicketId,
+        onComplete: ticket.isCompleted
+            ? null
+            : () => _completeInternalTicket(ticket),
+      );
+    }
+
+    // Creation flow: no OPEN / Mark done until MOM is sent.
+    if (!widget.activityDetail.activity.isMomSent) {
+      return const SizedBox.shrink();
+    }
+
+    final ticketStatus = (ticket?.status ?? '').trim().toUpperCase();
+    final raised = _pointRaiseTicketFlag(p);
+    final ticketFailed = ticket != null &&
+        (ticket.isFailed ||
+            (ticketStatus.isEmpty && (ticket.reason ?? '').trim().isNotEmpty));
+
+    // Ticket-only rows not on this MOM → no Mark done / Reopen.
+    final isForeignTicketOnly = matchedMom == null &&
+        !isMomPointId(p['id']) &&
+        (ticket != null || raised);
+
+    VoidCallback? onMarkDone;
+    VoidCallback? onReopen;
+
+    void patchStatus(String status) {
+      final id = _resolveMomPointIdForMarkDone(p);
+      if (id.isEmpty) {
+        AppSnackBar.error(
+          context,
+          title: status == 'DONE' ? 'Mark done' : 'Reopen',
+          message: 'Send the MOM first so this point can be updated.',
+        );
+        return;
+      }
+      // Optimistic local flip — no tickets/activity GET after PATCH.
+      setState(() {
+        p['id'] = id;
+        p['status'] = status;
+      });
+      _updateMomPointStatus(
+        activityId: widget.activityDetail.activity.id,
+        pointId: id,
+        status: status,
+      );
+    }
+
+    // Always show Mark done while OPEN (Ticket Raised + OPEN included).
+    if (!isForeignTicketOnly) {
+      if (pointDone) {
+        onReopen = () => patchStatus('OPEN');
+      } else if (!ticketFailed) {
+        onMarkDone = () => patchStatus('DONE');
+      }
+    }
+
+    return MomPointTicketStatusCell(
+      ticket: ticket,
+      momStatus: localStatus,
+      pointDone: pointDone,
+      onMarkDone: onMarkDone,
+      onReopen: onReopen,
+      actionBusy: busy,
     );
   }
 
@@ -4792,6 +4615,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
   // ── Points Discussed Section (Matching MOM Card/Table UI) ──
   Widget _buildPointsTable({required bool isReadonly, bool isTablet = true}) {
+    if (_points.isEmpty && _ticketsLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     if (_points.isEmpty) {
       return Container(
         width: double.infinity,
@@ -4824,7 +4654,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             ),
             const SizedBox(height: 12),
             Text(
-              isReadonly ? 'No points discussed were recorded.' : 'No points yet',
+              isReadonly && widget.activityDetail.activity.isMomSent
+                  ? 'No points discussed were recorded.'
+                  : 'No points yet',
               style: GoogleFonts.outfit(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
@@ -4833,7 +4665,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             ),
             const SizedBox(height: 4),
             Text(
-              isReadonly
+              isReadonly && widget.activityDetail.activity.isMomSent
                   ? 'This MOM was sent without discussion points.'
                   : 'Tap Add Point to capture observations and actions.',
               textAlign: TextAlign.center,
@@ -5069,6 +4901,14 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   index: idx,
                   isReadonly: isReadonly,
                 ),
+                if (widget.activityDetail.activity.isMomSent ||
+                    _ticketForEditablePoint(idx)?.isInternal == true) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _buildPointStatusCell(index: idx),
+                  ),
+                ],
               ],
             ),
           );
@@ -5118,7 +4958,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  flex: 3,
+                  flex: 2,
                   child: Text(
                     'Target',
                     style: GoogleFonts.outfit(
@@ -5133,6 +4973,18 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   flex: 3,
                   child: Text(
                     'Ticket Raise',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _kTextSecondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    'Status',
                     style: GoogleFonts.outfit(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -5199,7 +5051,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    flex: 3,
+                    flex: 2,
                     child: _buildPointTargetDateControl(idx, locked),
                   ),
                   const SizedBox(width: 10),
@@ -5209,6 +5061,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                       index: idx,
                       isReadonly: isReadonly,
                     ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 3,
+                    child: _buildPointStatusCell(index: idx),
                   ),
                   if (!locked)
                     IconButton(
@@ -5397,9 +5254,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               _buildMasterRow(
                 'Current Step',
                 _currentStep == 0
-                    ? (_isClusterHeadChecklistHidden
-                        ? 'Visit Details'
-                        : (isTablet ? 'Walk Around Checklist' : 'Checklist'))
+                    ? (act.template.isNotEmpty || act.isMachineTechnician
+                        ? (isTablet ? 'Walk Around Checklist' : 'Checklist')
+                        : 'Visit Details')
                     : (isTablet ? 'MOM & Email' : 'MOM'),
               ),
               _buildMasterRow('Status', act.displayStatusLabel, isStatus: true),
@@ -5585,12 +5442,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     });
 
     // Checklist is optional — unanswered items are auto-marked NA on complete.
-    // Only require remarks when user explicitly marked an item as "No".
+    // Cluster Head: no checklist validation at all (fill or skip).
+    // Other roles: only require remarks when user explicitly marked an item as "No".
     final act = widget.activityDetail.activity;
     final site = widget.activityDetail.site;
     final missingRemarks = <String>[];
 
-    if (!_isClusterHeadChecklistHidden && act.template.isNotEmpty) {
+    if (_enforceChecklistValidation && act.template.isNotEmpty) {
       for (final item in act.template) {
         final status = _checklistStatus[item.key];
         final remarks = _remarksControllers[item.key]?.text.trim() ?? '';
@@ -5600,7 +5458,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       }
     }
 
-    if (!_isClusterHeadChecklistHidden && act.isMachineTechnician) {
+    if (_enforceChecklistValidation && act.isMachineTechnician) {
       for (final row in MachineryPpmCatalog.expandAll(site.ppmMachinery)) {
         final status = _checklistStatus[row.key];
         final remarks = _remarksControllers[row.key]?.text.trim() ?? '';
@@ -5927,6 +5785,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       }
     }
 
+    // Stay on checklist until complete succeeds; didUpdateWidget opens MOM then.
     widget.bloc.add(
       SubmitActivityVisit(
         activityId: act.id,

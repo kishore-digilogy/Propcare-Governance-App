@@ -29,6 +29,7 @@ import '../../../sites/presentation/pages/renewal_sites_page.dart';
 import '../../../sites/presentation/pages/site_detail_page.dart';
 import '../../../sites/presentation/pages/transition_sites_page.dart';
 import '../../../sites/presentation/pages/transition_site_detail_page.dart';
+import '../../../sites/services/site_stats_sync.dart';
 import '../../data/datasources/dashboard_remote_datasource.dart';
 import '../../data/models/dashboard_model.dart';
 import '../bloc/dashboard_bloc.dart';
@@ -39,6 +40,7 @@ import 'upcoming_activities_page.dart';
 import '../../../tracking/presentation/widgets/dashboard_tracking_header.dart';
 import '../../../notifications/presentation/pages/notifications_page.dart';
 import '../../../mom/presentation/pages/mom_page.dart';
+import '../../../training/presentation/pages/ld_training_moms_page.dart';
 
 // ─── colour helpers ───────────────────────────────────────────────────────────
 const _kBlue = Color(0xFF1A73E8);
@@ -80,8 +82,62 @@ class DashboardPage extends StatelessWidget {
 // Scaffold (No AppBar - Custom Left-Aligned Header)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _DashboardView extends StatelessWidget {
+class _DashboardView extends StatefulWidget {
   const _DashboardView();
+
+  @override
+  State<_DashboardView> createState() => _DashboardViewState();
+}
+
+class _DashboardViewState extends State<_DashboardView> {
+  int _lastStatsTick = SiteStatsSync.tick.value;
+
+  @override
+  void initState() {
+    super.initState();
+    SiteStatsSync.tick.addListener(_onSiteStatsChanged);
+  }
+
+  @override
+  void dispose() {
+    SiteStatsSync.tick.removeListener(_onSiteStatsChanged);
+    super.dispose();
+  }
+
+  void _onSiteStatsChanged() {
+    if (!mounted) return;
+    if (_lastStatsTick == SiteStatsSync.tick.value) return;
+    _lastStatsTick = SiteStatsSync.tick.value;
+    final state = context.read<DashboardBloc>().state;
+    String? zoneId;
+    String? clusterId;
+    String? role;
+    String? dueFrom;
+    String? dueTo;
+    if (state is DashboardLoaded) {
+      zoneId = state.selectedZoneId;
+      clusterId = state.selectedClusterId;
+      role = state.selectedRole;
+      dueFrom = state.selectedDueFrom;
+      dueTo = state.selectedDueTo;
+    } else if (state is DashboardLoading) {
+      zoneId = state.selectedZoneId;
+      clusterId = state.selectedClusterId;
+      role = state.selectedRole;
+      dueFrom = state.selectedDueFrom;
+      dueTo = state.selectedDueTo;
+    }
+    final overall = (dueFrom == null || dueFrom.isEmpty) &&
+        (dueTo == null || dueTo.isEmpty);
+    context.read<DashboardBloc>().add(LoadDashboard(
+          zoneId: zoneId,
+          clusterId: clusterId,
+          role: role,
+          dueFrom: dueFrom,
+          dueTo: dueTo,
+          noDateFilter: overall,
+        ));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1415,7 +1471,7 @@ class _QuickActionsGridView extends StatelessWidget {
     final showRr = HiveStorage.canAccessRr;
 
     // Role-based Quick Actions:
-    // 1. L&D Team: Training, Role & Access, Approvals, Checklist Report.
+    // 1. L&D Team: Training, Role & Access, Issues.
     // 2. Cluster Lead: MMR / MIS, Issues, Checklist Report.
     // 3. CRRM / Super Admin / COO: MMR / MIS, R&R, Issues, Governance Matrix, Checklist Report.
     // 4. Others (HR, Operations, EHS, Zonal Head, etc.): Issues, R&R (role), Checklist Report.
@@ -1441,11 +1497,11 @@ class _QuickActionsGridView extends StatelessWidget {
           bgColor: const Color(0xFFECFDF5),
         ),
         (
-          title: 'Checklist Report',
-          subtitle: 'Update walkaround pending lines to completed',
-          icon: Icons.assignment_turned_in_outlined,
-          iconColor: const Color(0xFF2563EB),
-          bgColor: const Color(0xFFEFF6FF),
+          title: 'Issues',
+          subtitle: 'Site incidents, complaints & escalations',
+          icon: Icons.warning_amber_rounded,
+          iconColor: const Color(0xFFEF4444),
+          bgColor: const Color(0xFFFEF2F2),
         ),
         if (HiveStorage.ldTrainingAccess)
           (
@@ -1461,13 +1517,6 @@ class _QuickActionsGridView extends StatelessWidget {
           icon: Icons.badge_outlined,
           iconColor: const Color(0xFF7C3AED),
           bgColor: const Color(0xFFF5F3FF),
-        ),
-        (
-          title: 'Approvals',
-          subtitle: 'Site transition review & sign-offs',
-          icon: Icons.assignment_turned_in_outlined,
-          iconColor: const Color(0xFFD97706),
-          bgColor: const Color(0xFFFFFBEB),
         ),
         if (showMmr) _mmrItem,
         if (showRr) _rrItem,
@@ -1609,11 +1658,6 @@ class _QuickActionsGridView extends StatelessWidget {
       DashboardLoading(:final selectedClusterId) => selectedClusterId,
       _ => null,
     };
-    final String? role = switch (dash) {
-      DashboardLoaded(:final selectedRole) => selectedRole,
-      DashboardLoading(:final selectedRole) => selectedRole,
-      _ => null,
-    };
     final String? dueFrom = switch (dash) {
       DashboardLoaded(:final selectedDueFrom) => selectedDueFrom,
       DashboardLoading(:final selectedDueFrom) => selectedDueFrom,
@@ -1626,6 +1670,7 @@ class _QuickActionsGridView extends StatelessWidget {
     };
 
     if (title == 'My Governance') {
+      // My Governance → view=mine (no role). Role only from Site Visit Performance.
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => ActivitiesPage(
@@ -1633,7 +1678,6 @@ class _QuickActionsGridView extends StatelessWidget {
             showBackButton: true,
             initialZoneId: zoneId,
             initialClusterId: clusterId,
-            initialRole: role,
             initialDueFrom: dueFrom,
             initialDueTo: dueTo,
           ),
@@ -1709,19 +1753,6 @@ class _QuickActionsGridView extends StatelessWidget {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => const RoleAccessPage(showBackButton: true),
-        ),
-      );
-      return;
-    }
-
-    if (title == 'Approvals') {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => const PlaceholderPageView(
-            title: 'Approvals',
-            parentTitle: 'Approvals queue & site sign-offs are coming soon',
-            icon: Icons.assignment_turned_in_outlined,
-          ),
         ),
       );
       return;
@@ -4276,6 +4307,32 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
     return '${d.day} ${months[d.month - 1]} ${d.year}';
   }
 
+  /// Defaults → Apply (API) → close sheet.
+  void _resetFiltersAndApply() {
+    _draftZones.clear();
+    _draftClusters.clear();
+    _draftRoles.clear();
+    if (widget.baselineRole != null) {
+      _draftRoles.add(widget.baselineRole!);
+    }
+    final now = DateTime.now();
+    final from = DateTime(now.year, now.month, 1);
+    final to = DateTime(now.year, now.month + 1, 0);
+    _periodKey = 'this_month';
+    _draftDueFrom = _toApiDate(from);
+    _draftDueTo = _toApiDate(to);
+    _zoneSearchCtrl.clear();
+    _clusterSearchCtrl.clear();
+    _roleSearchCtrl.clear();
+    widget.onApply(
+      _draftZones,
+      _draftClusters,
+      _draftRoles,
+      _draftDueFrom,
+      _draftDueTo,
+    );
+  }
+
   void _applyPeriodPreset(String key) {
     if (key == 'overall') {
       setState(() {
@@ -4336,13 +4393,16 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
     final fromDate = DateTime.tryParse(_draftDueFrom ?? '');
     final toDate = DateTime.tryParse(_draftDueTo ?? '');
 
-    // To-date cannot be earlier than From-date
+    // To-date: disable days before From; open calendar on From by default.
     final firstDate = (!isFrom && fromDate != null) ? fromDate : absoluteFirst;
     final lastDate = absoluteLast;
 
     var initial = isFrom
         ? (fromDate ?? DateTime.now())
-        : (toDate ?? fromDate ?? DateTime.now());
+        : (fromDate ?? toDate ?? DateTime.now());
+    if (!isFrom && toDate != null && !toDate.isBefore(firstDate)) {
+      initial = toDate;
+    }
     if (initial.isBefore(firstDate)) initial = firstDate;
     if (initial.isAfter(lastDate)) initial = lastDate;
 
@@ -4806,25 +4866,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                   ),
                 ),
                 TextButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      _draftZones.clear();
-                      _draftClusters.clear();
-                      _draftRoles.clear();
-                      if (widget.baselineRole != null) {
-                        _draftRoles.add(widget.baselineRole!);
-                      }
-                      final now = DateTime.now();
-                      final from = DateTime(now.year, now.month, 1);
-                      final to = DateTime(now.year, now.month + 1, 0);
-                      _periodKey = 'this_month';
-                      _draftDueFrom = _toApiDate(from);
-                      _draftDueTo = _toApiDate(to);
-                      _zoneSearchCtrl.clear();
-                      _clusterSearchCtrl.clear();
-                      _roleSearchCtrl.clear();
-                    });
-                  },
+                  onPressed: _resetFiltersAndApply,
                   icon: const Icon(
                     Icons.refresh_rounded,
                     size: 16,
@@ -5516,7 +5558,8 @@ class _WebTopStatCards extends StatelessWidget {
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => _sitesPage(initialTab: 'Special'),
+                      builder: (_) =>
+                          _sitesPage(initialStatus: 'SPECIAL'),
                     ),
                   );
                 },
@@ -5861,18 +5904,16 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
         final isTablet = constraints.maxWidth >= 600;
         final crossAxisCount = isTablet ? 3 : 2;
 
-        Widget wrapCards(
-          List<GovernanceParamModel> list, {
-          required bool compact,
-        }) {
+        Widget wrapCards(List<GovernanceParamModel> list) {
           return LayoutBuilder(
             builder: (context, gridConstraints) {
               const gap = 10.0;
               final totalWidth = gridConstraints.maxWidth;
+              final cols = crossAxisCount;
               final cardWidth =
-                  (totalWidth - gap * (crossAxisCount - 1)) / crossAxisCount;
+                  (totalWidth - gap * (cols - 1)) / cols;
               // Last incomplete row stretches so no empty gap (e.g. 1 of 2 → full width)
-              final rem = list.length % crossAxisCount;
+              final rem = list.length % cols;
               final lastRowStart =
                   rem == 0 ? list.length : list.length - rem;
 
@@ -5885,23 +5926,14 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
                       width: (rem != 0 && i >= lastRowStart)
                           ? (totalWidth - gap * (rem - 1)) / rem
                           : cardWidth,
-                      child: compact
-                          ? _GovernanceCompactParamCard(
-                              param: list[i],
-                              dueFrom: dueFrom,
-                              dueTo: dueTo,
-                              zoneId: zoneId,
-                              clusterId: clusterId,
-                              role: role,
-                            )
-                          : _GovernanceParamCard(
-                              param: list[i],
-                              dueFrom: dueFrom,
-                              dueTo: dueTo,
-                              zoneId: zoneId,
-                              clusterId: clusterId,
-                              role: role,
-                            ),
+                      child: _GovernanceParamCard(
+                        param: list[i],
+                        dueFrom: dueFrom,
+                        dueTo: dueTo,
+                        zoneId: zoneId,
+                        clusterId: clusterId,
+                        role: role,
+                      ),
                     ),
                 ],
               );
@@ -5923,7 +5955,7 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
             ),
             if (mainParams.isNotEmpty) ...[
               const SizedBox(height: 10),
-              wrapCards(mainParams, compact: false),
+              wrapCards(mainParams),
             ],
             if (bottomParams.isNotEmpty) ...[
               const SizedBox(height: 16),
@@ -5944,7 +5976,7 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              wrapCards(bottomParams, compact: true),
+              wrapCards(bottomParams),
             ],
           ],
         );
@@ -5977,12 +6009,14 @@ String _ymd(DateTime d) =>
   return (_ymd(from), _ymd(to));
 }
 
-/// Maps department performance cards → Overall Governance query filters.
+/// Maps department performance cards → list query filters.
+/// Only L&D uses [kind]=TRAINING; all other departments use [role] or [ops].
 ({bool ops, String? role, String? kind}) _governanceDeptApiFilter(
   GovernanceParamModel param,
 ) {
-  final key = param.key.toLowerCase();
+  final key = param.key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
   final label = param.label.toLowerCase();
+
   if (key == 'sitevisits' ||
       label.contains('site visit') ||
       label.contains('operation')) {
@@ -5998,6 +6032,14 @@ String _ymd(DateTime d) =>
   if (key == 'rr' || label.contains('r&r') || label.contains('r & r')) {
     return (ops: false, role: null, kind: 'RR');
   }
+  // L&D only → kind=TRAINING (web /ld-training-activities).
+  if (key == 'ld' ||
+      key.contains('training') ||
+      label.contains('l&d') ||
+      label.contains('training')) {
+    return (ops: false, role: null, kind: 'TRAINING');
+  }
+  // Everyone else → role codes (never kind=TRAINING).
   if (key == 'ehs' || label.contains('ehs')) {
     return (ops: false, role: 'EHS', kind: null);
   }
@@ -6007,13 +6049,85 @@ String _ymd(DateTime d) =>
   if (key == 'crrm' || label.contains('crrm')) {
     return (ops: false, role: 'CRRM', kind: null);
   }
-  if (key == 'ld' || label.contains('l&d') || label.contains('training')) {
-    return (ops: false, role: 'TRAINING', kind: null);
-  }
-  if (key == 'machine' || label.contains('machine')) {
+  if (key == 'machine' ||
+      key.contains('machinetech') ||
+      label.contains('machine')) {
     return (ops: false, role: 'MACHINE_TECHNICIAN', kind: null);
   }
+  if (key.contains('clusterhead') || label.contains('cluster head')) {
+    return (ops: false, role: 'CLUSTER_HEAD', kind: null);
+  }
+  if (key.contains('clusterlead') || label.contains('cluster lead')) {
+    return (ops: false, role: 'CLUSTER_LEAD', kind: null);
+  }
+  if (key.contains('groupcluster') || label.contains('group cluster')) {
+    return (ops: false, role: 'GROUP_CLUSTER_HEAD', kind: null);
+  }
+  if (key.contains('facility') ||
+      key == 'fgs' ||
+      label.contains('facility')) {
+    return (ops: false, role: 'FACILITY_MANAGER', kind: null);
+  }
   return (ops: false, role: null, kind: null);
+}
+
+/// Dashboard role filter suitable for activities API (skip OVERALL / empty).
+String? _dashboardRoleForActivities(String? raw) {
+  if (raw == null) return null;
+  final parts = raw
+      .split(',')
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .where((e) {
+        final u = e.toUpperCase();
+        return u != 'OVERALL' && u != 'ALL';
+      })
+      .toList();
+  if (parts.isEmpty) return null;
+  return parts.join(',');
+}
+
+/// Opens dedicated MMR/MIS or R&R list with optional status + dashboard dates.
+void _openMmrOrRrDedicatedPage(
+  BuildContext context, {
+  required GovernanceParamModel param,
+  String? status,
+  String? dueFrom,
+  String? dueTo,
+}) {
+  final store = DashboardPeriodStore.instance;
+  final from = (dueFrom != null && dueFrom.trim().isNotEmpty)
+      ? dueFrom.trim()
+      : store.dueFrom;
+  final to = (dueTo != null && dueTo.trim().isNotEmpty)
+      ? dueTo.trim()
+      : store.dueTo;
+  final statusBucket =
+      (status != null && status.trim().isNotEmpty) ? status.trim() : null;
+
+  if (_WebGovernanceParamsGrid._isRrParam(param)) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => RrPage(
+          initialDueFrom: from,
+          initialDueTo: to,
+          initialStatus: statusBucket,
+        ),
+      ),
+    );
+    return;
+  }
+  if (_WebGovernanceParamsGrid._isMmrParam(param)) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MmrMisPage(
+          initialDueFrom: from,
+          initialDueTo: to,
+          initialStatus: statusBucket,
+        ),
+      ),
+    );
+  }
 }
 
 void _openOverallGovernanceFiltered(
@@ -6024,7 +6138,7 @@ void _openOverallGovernanceFiltered(
   String? dueTo,
   String? zoneId,
   String? clusterId,
-  String? role,
+  String? role, // dashboard role — used with Operations (ops=1) only
 }) {
   final dept = _governanceDeptApiFilter(param);
   // Pass dashboard period as-is (Overall = null dates). Do not force This Month.
@@ -6032,20 +6146,40 @@ void _openOverallGovernanceFiltered(
       (dueFrom != null && dueFrom.trim().isNotEmpty) ? dueFrom.trim() : null;
   final to = (dueTo != null && dueTo.trim().isNotEmpty) ? dueTo.trim() : null;
 
+  // Query rules (match web):
+  // - L&D → kind=TRAINING (training activities; no role / no view=overall)
+  // - Operations → ops=1 + dashboard role (e.g. CLUSTER_HEAD)
+  // - Other dept cards → that card's role / kind only
+  final isLdTraining =
+      (dept.kind ?? '').toUpperCase().contains('TRAINING');
+  final String? listRole;
+  if (isLdTraining) {
+    listRole = null;
+  } else if (dept.ops) {
+    listRole = _dashboardRoleForActivities(role);
+  } else {
+    listRole = dept.role;
+  }
+
   Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => ActivitiesPage(
         isTeam: false,
-        isOverall: true,
+        isOverall: !isLdTraining,
+        omitView: isLdTraining,
         showBackButton: true,
         initialStatus: statusBucket,
         initialOps: dept.ops,
-        initialRole: dept.role ?? role,
+        initialRole: listRole,
         initialKind: dept.kind,
         initialZoneId: zoneId,
         initialClusterId: clusterId,
         initialDueFrom: from,
         initialDueTo: to,
+        titleOverride: isLdTraining ? 'Training Activities' : null,
+        subtitleOverride: isLdTraining
+            ? 'Training Governance For Sites In Your Zone And Cluster.'
+            : null,
       ),
     ),
   );
@@ -6075,12 +6209,17 @@ class _GovernanceParamCard extends StatelessWidget {
     const muted = Color(0xFF94A3B8);
     final icon = _governanceParamIcon(param.key);
 
-    // Web mapping: Planned = target, Completed = completed, Pending = due
+    // Planned = target, Completed = completed,
+    // Upcoming = pending (not yet due), Overdue = due (past due).
     final planned = param.target;
     final completed = param.completed;
-    final pending = param.due;
+    final upcoming = param.pending;
+    final overdue = param.due;
     final momDone = param.momCompleted;
     final momPend = param.momPending;
+    // MMR / R&R have no MOM metrics on the dashboard card.
+    final showMomRows = !_WebGovernanceParamsGrid._isMmrParam(param) &&
+        !_WebGovernanceParamsGrid._isRrParam(param);
 
     Widget metricRow({
       required IconData leading,
@@ -6153,16 +6292,73 @@ class _GovernanceParamCard extends StatelessWidget {
       );
     }
 
-    void open({String? status}) => _openOverallGovernanceFiltered(
+    void open({String? status}) {
+      // MMR / R&R → dedicated pages (same as before); others → Overall Governance.
+      if (_WebGovernanceParamsGrid._isMmrParam(param) ||
+          _WebGovernanceParamsGrid._isRrParam(param)) {
+        _openMmrOrRrDedicatedPage(
           context,
           param: param,
-          statusBucket: status,
+          status: status,
           dueFrom: dueFrom,
           dueTo: dueTo,
-          zoneId: zoneId,
-          clusterId: clusterId,
-          role: role,
         );
+        return;
+      }
+      _openOverallGovernanceFiltered(
+        context,
+        param: param,
+        statusBucket: status,
+        dueFrom: dueFrom,
+        dueTo: dueTo,
+        zoneId: zoneId,
+        clusterId: clusterId,
+        role: role,
+      );
+    }
+
+    void openMom({required int tabIndex}) {
+      final from =
+          (dueFrom != null && dueFrom!.trim().isNotEmpty) ? dueFrom!.trim() : null;
+      final to =
+          (dueTo != null && dueTo!.trim().isNotEmpty) ? dueTo!.trim() : null;
+      // Match web MOM query (same as activities for that card):
+      // - Operations → ops=1 + dashboard role
+      // - L&D → kind=TRAINING
+      // - Other depts → that card's role / kind only
+      final dept = _governanceDeptApiFilter(param);
+      final bool isLdTraining =
+          (dept.kind ?? '').toUpperCase().contains('TRAINING');
+      final String? momRole;
+      if (isLdTraining) {
+        momRole = null;
+      } else if (dept.ops) {
+        momRole = _dashboardRoleForActivities(role);
+      } else {
+        momRole = dept.role;
+      }
+      final isLdMom =
+          HiveStorage.isLdRole && !HiveStorage.isSuperAdminOrCoo;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => isLdMom
+              ? LdTrainingMomsPage(
+                  showBackButton: true,
+                  initialTabIndex: tabIndex,
+                )
+              : MomPage(
+                  showBackButton: true,
+                  fromDashboard: true,
+                  initialTabIndex: tabIndex,
+                  initialFromDate: from,
+                  initialToDate: to,
+                  initialOps: dept.ops ? true : null,
+                  initialRole: momRole,
+                  initialKind: dept.kind,
+                ),
+        ),
+      );
+    }
 
     // Flush grey header (no top/left/right padding on card)
     return Container(
@@ -6257,248 +6453,37 @@ class _GovernanceParamCard extends StatelessWidget {
                   onTap: () => open(status: 'completed'),
                 ),
                 metricRow(
-                  leading: Icons.hourglass_empty_rounded,
-                  label: 'Pending',
-                  value: pending,
+                  leading: Icons.schedule_rounded,
+                  label: 'Upcoming',
+                  value: upcoming,
                   color: ink,
+                  onTap: () => open(status: 'pending'),
+                ),
+                metricRow(
+                  leading: Icons.warning_amber_rounded,
+                  label: 'Overdue',
+                  value: overdue,
+                  color: overdue > 0 ? const Color(0xFFDC2626) : ink,
                   onTap: () => open(status: 'due'),
+                  isLast: !showMomRows,
                 ),
-                metricRow(
-                  leading: Icons.mail_outline_rounded,
-                  label: 'MOM Done',
-                  value: momDone,
-                  color: ink,
-                ),
-                metricRow(
-                  leading: Icons.mark_email_unread_outlined,
-                  label: 'MOM Pend',
-                  value: momPend,
-                  color: ink,
-                  isLast: true,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Compact bottom cards for MMR / MIS and R&R — Planned / Completed / Pending only.
-class _GovernanceCompactParamCard extends StatelessWidget {
-  final GovernanceParamModel param;
-  final String? dueFrom;
-  final String? dueTo;
-  final String? zoneId;
-  final String? clusterId;
-  final String? role;
-
-  const _GovernanceCompactParamCard({
-    required this.param,
-    this.dueFrom,
-    this.dueTo,
-    this.zoneId,
-    this.clusterId,
-    this.role,
-  });
-
-  void _openDedicatedPage(BuildContext context, {String? status}) {
-    // Prefer card snapshot; else dashboard period store (This Month / Overall).
-    final store = DashboardPeriodStore.instance;
-    final from = (dueFrom != null && dueFrom!.trim().isNotEmpty)
-        ? dueFrom!.trim()
-        : store.dueFrom;
-    final to = (dueTo != null && dueTo!.trim().isNotEmpty)
-        ? dueTo!.trim()
-        : store.dueTo;
-    final statusBucket =
-        (status != null && status.trim().isNotEmpty) ? status.trim() : null;
-
-    if (_WebGovernanceParamsGrid._isRrParam(param)) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => RrPage(
-            initialDueFrom: from,
-            initialDueTo: to,
-            initialStatus: statusBucket,
-          ),
-        ),
-      );
-      return;
-    }
-    if (_WebGovernanceParamsGrid._isMmrParam(param)) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => MmrMisPage(
-            initialDueFrom: from,
-            initialDueTo: to,
-            initialStatus: statusBucket,
-          ),
-        ),
-      );
-      return;
-    }
-    _openOverallGovernanceFiltered(
-      context,
-      param: param,
-      statusBucket: statusBucket,
-      dueFrom: dueFrom,
-      dueTo: dueTo,
-      zoneId: zoneId,
-      clusterId: clusterId,
-      role: role,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const orange = Color(0xFFEA580C);
-    const ink = Color(0xFF0F172A);
-    const muted = Color(0xFF94A3B8);
-    final icon = _governanceParamIcon(param.key);
-    final isMmr = _WebGovernanceParamsGrid._isMmrParam(param);
-    final isRr = _WebGovernanceParamsGrid._isRrParam(param);
-    // MMR / R&R: Pending = summaryPending + summaryOverdue (API pending + due).
-    final useCombinedPending = isMmr || isRr;
-
-    final planned = param.target;
-    final completed = param.completed;
-    final pending =
-        useCombinedPending ? (param.pending + param.due) : param.due;
-
-    void open({String? status}) {
-      // MMR / R&R → dedicated pages with status + dates (not Overall Governance).
-      if (useCombinedPending) {
-        _openDedicatedPage(context, status: status);
-        return;
-      }
-      _openOverallGovernanceFiltered(
-        context,
-        param: param,
-        statusBucket: status,
-        dueFrom: dueFrom,
-        dueTo: dueTo,
-        zoneId: zoneId,
-        clusterId: clusterId,
-        role: role,
-      );
-    }
-
-    Widget col({
-      required String label,
-      required int value,
-      required Color color,
-      required VoidCallback onTap,
-    }) {
-      return Expanded(
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: GoogleFonts.outfit(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w400,
-                  color: muted,
-                ),
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                '$value',
-                style: GoogleFonts.outfit(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w500,
-                  color: color,
-                  height: 1.1,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      width: double.infinity,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFEEF2F7)),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Material(
-            color: const Color(0xFFF1F5F9),
-            child: InkWell(
-              onTap: () => open(),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                child: Row(
-                  children: [
-                    Icon(icon, size: 22, color: muted),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        param.label,
-                        style: GoogleFonts.outfit(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: ink,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Row(
-              children: [
-                col(
-                  label: 'Planned',
-                  value: planned,
-                  color: orange,
-                  onTap: () => open(),
-                ),
-                col(
-                  label: 'Completed',
-                  value: completed,
-                  color: ink,
-                  onTap: () => open(status: 'completed'),
-                ),
-                const SizedBox(width: 5),
-                col(
-                  label: 'Pending',
-                  value: pending,
-                  color: ink,
-                  // MMR / R&R: open with both pending + due filters selected.
-                  onTap: () =>
-                      open(status: useCombinedPending ? 'pending,due' : 'due'),
-                ),
+                if (showMomRows) ...[
+                  metricRow(
+                    leading: Icons.mail_outline_rounded,
+                    label: 'MOM Done',
+                    value: momDone,
+                    color: ink,
+                    onTap: () => openMom(tabIndex: 2),
+                  ),
+                  metricRow(
+                    leading: Icons.mark_email_unread_outlined,
+                    label: 'MOM Pend',
+                    value: momPend,
+                    color: ink,
+                    onTap: () => openMom(tabIndex: 1),
+                    isLast: true,
+                  ),
+                ],
               ],
             ),
           ),
@@ -6751,6 +6736,24 @@ class _KeyAlertItemCard extends StatelessWidget {
   void _openAlertTarget(BuildContext context) {
     final href = alert.href;
     final store = DashboardPeriodStore.instance;
+    final dueStatus =
+        href.contains('statusBucket=due') ? 'due' : null;
+    final isLd = HiveStorage.isLdRole && !HiveStorage.isSuperAdminOrCoo;
+
+    // L&D overdue alert → kind=TRAINING&statusBucket=due (no view).
+    // Others → view=below&statusBucket=due (Team Governance).
+    ActivitiesPage ldTrainingPage({String? status}) => ActivitiesPage(
+          isTeam: false,
+          omitView: true,
+          showBackButton: true,
+          initialKind: 'TRAINING',
+          initialStatus: status,
+          initialDueFrom: store.dueFrom,
+          initialDueTo: store.dueTo,
+          titleOverride: 'Training Activities',
+          subtitleOverride:
+              'Training Governance For Sites In Your Zone And Cluster.',
+        );
     ActivitiesPage teamPage({String? status}) => ActivitiesPage(
           isTeam: true,
           showBackButton: true,
@@ -6761,9 +6764,9 @@ class _KeyAlertItemCard extends StatelessWidget {
     if (href.contains('statusBucket=due') || href.contains('activities')) {
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => teamPage(
-            status: href.contains('statusBucket=due') ? 'due' : null,
-          ),
+          builder: (_) => isLd
+              ? ldTrainingPage(status: dueStatus)
+              : teamPage(status: dueStatus),
         ),
       );
     } else if (href.contains('renewals')) {
@@ -6771,8 +6774,17 @@ class _KeyAlertItemCard extends StatelessWidget {
         MaterialPageRoute(builder: (_) => const RenewalSitesPage()),
       );
     } else if (href.contains('issues')) {
+      // Open-issues key alert → land on Issues with Open filter applied.
+      final wantsOpen = alert.title.toLowerCase().contains('open') ||
+          href.toLowerCase().contains('status=open') ||
+          href.toLowerCase().contains('status=OPEN') ||
+          href.toLowerCase().contains('open');
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const IssuesPage()),
+        MaterialPageRoute(
+          builder: (_) => IssuesPage(
+            initialStatus: wantsOpen ? 'OPEN' : null,
+          ),
+        ),
       );
     } else {
       Navigator.of(context).push(
@@ -7720,17 +7732,20 @@ typedef _RingCategoryLayout = ({
 });
 
 class _GovernanceCardState extends State<GovernanceCard> {
-  // Glassy light rainbow palette (Planned / Completed / Pending)
+  // Planned / Upcoming / Completed / Overdue (Pending removed)
   static const _plannedColor = Color(0xFFFF8F70);
+  static const _upcomingColor = Color(0xFFF59E0B);
   static const _completedColor = Color(0xFF7BDB8A);
-  static const _pendingColor = Color(0xFF4F7CFF);
+  static const _overdueColor = Color(0xFFEF4444);
 
   String? _highlightedStatus;
 
+  bool get _isLdUser =>
+      HiveStorage.isLdRole && !HiveStorage.isSuperAdminOrCoo;
+
   void _openActivities(BuildContext context, {String? status}) {
-    // Match web Overall Governance Compliance taps:
-    // Planned → no statusBucket; Completed → completed; Pending → pending,due
-    // + includeTraining=1 + dashboard dueFrom/dueTo.
+    // L&D → Training Activities (kind=TRAINING).
+    // Others → overall + includeTraining + same role/dates as /api/dashboard.
     final dash = context.read<DashboardBloc>().state;
     final String? dueFrom = switch (dash) {
       DashboardLoaded(:final selectedDueFrom) => selectedDueFrom,
@@ -7742,6 +7757,22 @@ class _GovernanceCardState extends State<GovernanceCard> {
       DashboardLoading(:final selectedDueTo) => selectedDueTo,
       _ => DashboardPeriodStore.instance.dueTo,
     };
+    // Same filters as /api/dashboard?role=&dueFrom=&dueTo=
+    final String? selectedRole = switch (dash) {
+      DashboardLoaded(:final selectedRole) => selectedRole,
+      DashboardLoading(:final selectedRole) => selectedRole,
+      _ => null,
+    };
+    final String? selectedZoneId = switch (dash) {
+      DashboardLoaded(:final selectedZoneId) => selectedZoneId,
+      DashboardLoading(:final selectedZoneId) => selectedZoneId,
+      _ => null,
+    };
+    final String? selectedClusterId = switch (dash) {
+      DashboardLoaded(:final selectedClusterId) => selectedClusterId,
+      DashboardLoading(:final selectedClusterId) => selectedClusterId,
+      _ => null,
+    };
     final store = DashboardPeriodStore.instance;
     final from = (dueFrom != null && dueFrom.trim().isNotEmpty)
         ? dueFrom.trim()
@@ -7749,7 +7780,31 @@ class _GovernanceCardState extends State<GovernanceCard> {
     final to = (dueTo != null && dueTo.trim().isNotEmpty)
         ? dueTo.trim()
         : store.dueTo;
+    final chartRole = _dashboardRoleForActivities(selectedRole);
 
+    if (_isLdUser) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ActivitiesPage(
+            isTeam: false,
+            omitView: true,
+            showBackButton: true,
+            initialKind: 'TRAINING',
+            initialStatus: status,
+            initialZoneId: selectedZoneId,
+            initialClusterId: selectedClusterId,
+            initialDueFrom: from,
+            initialDueTo: to,
+            titleOverride: 'Training Activities',
+            subtitleOverride:
+                'Training Governance For Sites In Your Zone And Cluster.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    // Chart tap → same role + dates as dashboard overview request.
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ActivitiesPage(
@@ -7758,6 +7813,9 @@ class _GovernanceCardState extends State<GovernanceCard> {
           showBackButton: true,
           initialStatus: status,
           initialIncludeTraining: true,
+          initialRole: chartRole,
+          initialZoneId: selectedZoneId,
+          initialClusterId: selectedClusterId,
           initialDueFrom: from,
           initialDueTo: to,
         ),
@@ -7765,18 +7823,23 @@ class _GovernanceCardState extends State<GovernanceCard> {
     );
   }
 
-  static List<_RingCategoryLayout> _computeCategories(
-    int planned,
-    int completed,
-    int pending,
-    int total,
-  ) {
+  static List<_RingCategoryLayout> _computeCategories({
+    required int planned,
+    required int upcoming,
+    required int completed,
+    required int overdue,
+    required int total,
+  }) {
     if (total <= 0) return const [];
     const ringSpan = math.pi * 2;
     const ringStart = -math.pi / 2;
     const categoryGap = 0.04;
-    final maxCount =
-        math.max(planned, math.max(completed, pending)).clamp(1, 1 << 30);
+    final maxCount = [
+      planned,
+      upcoming,
+      completed,
+      overdue,
+    ].fold<int>(1, (a, b) => math.max(a, b));
 
     final raw = <({
       String status,
@@ -7793,6 +7856,13 @@ class _GovernanceCardState extends State<GovernanceCard> {
         accentColor: const Color(0xFFEA580C),
       ),
       (
+        status: 'pending',
+        label: 'Upcoming',
+        count: upcoming,
+        color: _upcomingColor,
+        accentColor: const Color(0xFFD97706),
+      ),
+      (
         status: 'completed',
         label: 'Completed',
         count: completed,
@@ -7801,10 +7871,10 @@ class _GovernanceCardState extends State<GovernanceCard> {
       ),
       (
         status: 'due',
-        label: 'Pending',
-        count: pending,
-        color: _pendingColor,
-        accentColor: const Color(0xFF2563EB),
+        label: 'Overdue',
+        count: overdue,
+        color: _overdueColor,
+        accentColor: const Color(0xFFDC2626),
       ),
     ].where((c) => c.count > 0).toList();
 
@@ -7886,14 +7956,20 @@ class _GovernanceCardState extends State<GovernanceCard> {
 
   @override
   Widget build(BuildContext context) {
+    final upcoming = widget.overview.governancePending;
     final completed = widget.overview.governanceCompleted;
-    final pendingDue = widget.overview.governanceDue +
-        widget.overview.governancePending;
-    // Planned = Completed + Pending across all roles.
-    final planned = completed + pendingDue;
-    final total = planned + completed + pendingDue;
-    final categories =
-        _computeCategories(planned, completed, pendingDue, total);
+    final overdue = widget.overview.governanceDue;
+    // Planned = Upcoming + Completed + Overdue (Pending removed).
+    final planned = upcoming + completed + overdue;
+    // Ring breakdown excludes Planned (it's the total of the other three).
+    final ringTotal = upcoming + completed + overdue;
+    final categories = _computeCategories(
+      planned: 0,
+      upcoming: upcoming,
+      completed: completed,
+      overdue: overdue,
+      total: ringTotal,
+    );
     final compliancePct = widget.overview.compliancePct;
     final roleLabel = widget.selectedRoleLabel?.trim();
     final zoneLabel = widget.selectedZoneLabel?.trim();
@@ -8004,7 +8080,7 @@ class _GovernanceCardState extends State<GovernanceCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Governance Compliance',
+                        'Governance Visit Performance',
                         style: GoogleFonts.outfit(
                           fontWeight: FontWeight.w700,
                           fontSize: 16.5,
@@ -8014,7 +8090,7 @@ class _GovernanceCardState extends State<GovernanceCard> {
                       ),
                       const SizedBox(height: 1),
                       Text(
-                        'Planned · Completed · Pending',
+                        'Planned · Upcoming · Completed · Overdue',
                         style: GoogleFonts.outfit(
                           fontWeight: FontWeight.w500,
                           fontSize: 11.5,
@@ -8130,7 +8206,7 @@ class _GovernanceCardState extends State<GovernanceCard> {
             const SizedBox(height: 14),
             Container(height: 1, color: const Color(0xFFF1F5F9)),
             const SizedBox(height: 16),
-            if (total == 0)
+            if (planned == 0)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 20),
                 child: Center(
@@ -8164,7 +8240,20 @@ class _GovernanceCardState extends State<GovernanceCard> {
                           onTap: () =>
                               _openActivities(context, status: 'planned'),
                         ),
-                        const SizedBox(height: 9),
+                        const SizedBox(height: 7),
+                        _GovStatusTile(
+                          color: _upcomingColor,
+                          bgColor: const Color(0xFFFFFBEB),
+                          borderColor: const Color(0xFFFDE68A),
+                          accentColor: const Color(0xFFD97706),
+                          icon: Icons.schedule_rounded,
+                          count: upcoming,
+                          label: 'Upcoming',
+                          isHighlighted: _highlightedStatus == 'pending',
+                          onTap: () =>
+                              _openActivities(context, status: 'pending'),
+                        ),
+                        const SizedBox(height: 7),
                         _GovStatusTile(
                           color: _completedColor,
                           bgColor: const Color(0xFFECFDF5),
@@ -8177,20 +8266,18 @@ class _GovernanceCardState extends State<GovernanceCard> {
                           onTap: () =>
                               _openActivities(context, status: 'completed'),
                         ),
-                        const SizedBox(height: 9),
+                        const SizedBox(height: 7),
                         _GovStatusTile(
-                          color: _pendingColor,
-                          bgColor: const Color(0xFFF0F4FF),
-                          borderColor: const Color(0xFFD6E2FF),
-                          accentColor: const Color(0xFF2563EB),
-                          icon: Icons.hourglass_top_rounded,
-                          count: pendingDue,
-                          label: 'Pending',
+                          color: _overdueColor,
+                          bgColor: const Color(0xFFFEF2F2),
+                          borderColor: const Color(0xFFFECACA),
+                          accentColor: const Color(0xFFDC2626),
+                          icon: Icons.warning_amber_rounded,
+                          count: overdue,
+                          label: 'Overdue',
                           isHighlighted: _highlightedStatus == 'due',
-                          onTap: () => _openActivities(
-                                context,
-                                status: 'pending,due',
-                              ),
+                          onTap: () =>
+                              _openActivities(context, status: 'due'),
                         ),
                       ],
                     ),
@@ -8200,11 +8287,13 @@ class _GovernanceCardState extends State<GovernanceCard> {
                     flex: 5,
                     child: LayoutBuilder(
                       builder: (context, chartConstraints) {
-                        const chartHeight = 162.0;
+                        const chartHeight = 196.0;
                         final chartSize = Size(
                           chartConstraints.maxWidth,
                           chartHeight,
                         );
+                        final ringPctBase =
+                            ringTotal > 0 ? ringTotal : planned;
                         return SizedBox(
                           height: chartHeight,
                           child: Stack(
@@ -8223,7 +8312,7 @@ class _GovernanceCardState extends State<GovernanceCard> {
                                   child: CustomPaint(
                                     painter: _Segmented3DRingPainter(
                                       categories: categories,
-                                      total: total,
+                                      total: ringPctBase,
                                       highlightedStatus: _highlightedStatus,
                                     ),
                                   ),
@@ -8272,7 +8361,7 @@ class _GovernanceCardState extends State<GovernanceCard> {
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
-                                            '(${total > 0 ? ((highlightedCat.count / total) * 100).round() : 0}%)',
+                                            '(${ringPctBase > 0 ? ((highlightedCat.count / ringPctBase) * 100).round() : 0}%)',
                                             style: GoogleFonts.outfit(
                                               fontSize: 10.5,
                                               fontWeight: FontWeight.w500,

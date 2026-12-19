@@ -8,6 +8,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_error_view.dart';
+import '../../../activities/data/datasources/activities_remote_datasource.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/map_efficiency.dart';
 import '../../core/widgets/geo_address_text.dart';
@@ -27,12 +28,15 @@ class LocationTrackingDetailPage extends StatefulWidget {
   /// Preloaded trail from Attendance list (avoids re-fetch + keeps addresses in sync).
   final Map<String, dynamic>? initialTrail;
   final List<Map<String, dynamic>>? initialEvents;
+  /// Test hook for GET /activities/tracking/live?active=true.
+  final Future<Map<String, dynamic>> Function()? loadLiveSessions;
 
   const LocationTrackingDetailPage({
     super.key,
     required this.item,
     this.initialTrail,
     this.initialEvents,
+    this.loadLiveSessions,
   });
 
   /// Computes evenly spaced directional arrow positions & clockwise bearings
@@ -307,6 +311,7 @@ class _LocationTrackingDetailPageState
   GoogleMapController? _mapController;
   int? _focusedIndex;
   List<LatLng>? _snappedRoadPoints;
+  List<LatLng>? _selectedTravelRoadPoints;
   bool _isRoadSnapped = false;
   List<LatLng>? _selectedTravelPoints;
   DateTime? _selectedTravelStartAt;
@@ -318,23 +323,91 @@ class _LocationTrackingDetailPageState
   BitmapDescriptor? _iconLive;
   BitmapDescriptor? _iconArrowOrange;
   BitmapDescriptor? _iconArrowBlue;
+  Timer? _liveRefresh;
+  late LiveTrackingItemModel _item;
 
-  LiveTrackingItemModel get item => widget.item;
+  LiveTrackingItemModel get item => _item;
+  bool get _isLiveSession => item.isLive;
 
   @override
   void initState() {
     super.initState();
-    final preTrail = widget.initialTrail;
-    final preEvents = widget.initialEvents;
-    if (preTrail != null && preEvents != null && preEvents.isNotEmpty) {
-      _trail = preTrail;
-      _events = preEvents;
+    _item = widget.item;
+    if (_isLiveSession) {
+      // Live: current point only from /activities/tracking/live?active=true
       _loading = false;
-      unawaited(_snapTrailToRoads());
+      unawaited(_loadLiveCurrentPoint());
+      _liveRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted && _isLiveSession) unawaited(_loadLiveCurrentPoint());
+      });
     } else {
-      _loadTrail();
+      final preTrail = widget.initialTrail;
+      final preEvents = widget.initialEvents;
+      if (preTrail != null && preEvents != null && preEvents.isNotEmpty) {
+        _trail = AttendanceTrailLoader.flattenSessionTrail(preTrail);
+        _events = preEvents;
+        _loading = false;
+        unawaited(_snapTrailToRoads());
+      } else {
+        _loadTrail();
+      }
     }
     _loadMarkerIcons();
+  }
+
+  @override
+  void dispose() {
+    _liveRefresh?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadLiveCurrentPoint() async {
+    try {
+      final loader = widget.loadLiveSessions;
+      final full = loader != null
+          ? await loader()
+          : await ActivitiesRemoteDataSourceImpl().getLiveTrackingFull(
+              activeOnly: true,
+              limit: 100,
+              offset: 0,
+            );
+      final raw = full['items'];
+      if (raw is! List) return;
+      LiveTrackingItemModel? match;
+      for (final row in raw.whereType<Map>()) {
+        final parsed = LiveTrackingItemModel.fromJson(
+          Map<String, dynamic>.from(row),
+        );
+        final sameSession = item.sessionId.isNotEmpty &&
+            parsed.sessionId == item.sessionId;
+        final sameUser = item.userId.isNotEmpty && parsed.userId == item.userId;
+        if (sameSession || (match == null && sameUser)) {
+          match = parsed;
+          if (sameSession) break;
+        }
+      }
+      if (!mounted || match == null) return;
+      setState(() {
+        _item = item.copyWith(
+          lastLatitude: match!.currentLatitude,
+          lastLongitude: match.currentLongitude,
+          lastPingAt: match.lastPingAt,
+          trackingActive: match.trackingActive,
+          status: match.status,
+        );
+        _error = null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      // Keep the last known current point from the list payload.
+      if (item.currentLatitude == null) {
+        setState(() {
+          _loading = false;
+          _error = e.toString().replaceAll('Exception: ', '');
+        });
+      }
+    }
   }
 
   Future<void> _loadMarkerIcons() async {
@@ -362,6 +435,10 @@ class _LocationTrackingDetailPageState
   }
 
   Future<void> _loadTrail() async {
+    if (_isLiveSession) {
+      await _loadLiveCurrentPoint();
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -376,6 +453,7 @@ class _LocationTrackingDetailPageState
         _snappedRoadPoints = null;
         _isRoadSnapped = false;
         _selectedTravelPoints = null;
+        _selectedTravelRoadPoints = null;
         _selectedTravelStartAt = null;
         _selectedTravelEndAt = null;
         _loading = false;
@@ -391,8 +469,11 @@ class _LocationTrackingDetailPageState
   }
 
   Future<void> _snapTrailToRoads() async {
+    if (_isLiveSession) return;
     final raw = _rawRoutePoints;
     if (raw.length < 2) return;
+    // Snap each API lat/lng to the nearest road, then connect those points.
+    // Do not invent a driving route between trail coordinates.
     final result = await RoadsRouteService.instance.snapOnlyToRoads(raw);
     if (!mounted) return;
     if (result.isRoadSnapped && result.points.length >= 2) {
@@ -403,22 +484,10 @@ class _LocationTrackingDetailPageState
     }
   }
 
-  /// Connects the API lat/lng coordinates with good GPS accuracy (preferring
+  /// Trail API lat/lng coordinates with good GPS accuracy (preferring
   /// <= 35m fixes when available so jumpy points do not distort the line).
   List<LatLng> get _rawRoutePoints {
-    final route = _trail?['route'] ?? _trail?['roads'] ?? _trail?['polyline'];
-    if (route is List) {
-      final pts = <LatLng>[];
-      for (final p in route) {
-        if (p is! Map) continue;
-        final lat = (p['latitude'] as num?)?.toDouble() ??
-            (p['lat'] as num?)?.toDouble();
-        final lng = (p['longitude'] as num?)?.toDouble() ??
-            (p['lng'] as num?)?.toDouble();
-        if (_isValidCoord(lat, lng)) pts.add(LatLng(lat!, lng!));
-      }
-      if (pts.length >= 2) return pts;
-    }
+    if (_isLiveSession) return const [];
 
     const maxGoodAccuracyMeters = 35.0;
     final accuratePts = <LatLng>[];
@@ -524,11 +593,11 @@ class _LocationTrackingDetailPageState
       String badge = 'TRAVEL';
       Color color = const Color(0xFF2563EB);
       if (source == 'CHECKIN' || source == 'AUTO_CHECKIN') {
-        title = 'Check In';
+        title = 'Punch In';
         badge = 'CHECKIN';
         color = const Color(0xFF16A34A);
       } else if (source.contains('CHECKOUT')) {
-        title = source == 'AUTO_CHECKOUT' ? 'Auto Check Out' : 'Check Out';
+        title = source == 'AUTO_CHECKOUT' ? 'Auto Check Out' : 'Punch Out';
         badge = 'CHECKOUT';
         color = const Color(0xFFDC2626);
       } else if (_isExplicitApiHalt(rawItem, source)) {
@@ -552,6 +621,24 @@ class _LocationTrackingDetailPageState
         battery = int.tryParse(rawBattery.toString())?.clamp(0, 100);
       }
 
+      // Session-level remarks / odometer for punch in/out cards.
+      String? remarks;
+      double? odometerReading;
+      bool? odometerSkipped;
+      if (badge == 'CHECKIN') {
+        remarks = _trailString('remarks') ??
+            _trailString('checkInRemarks') ??
+            _stringOf(rawItem['remarks']);
+        odometerReading = _trailOdometerReading(checkOut: false);
+        odometerSkipped = odometerReading == null && remarks != null;
+      } else if (badge == 'CHECKOUT') {
+        remarks = _trailString('checkOutRemarks') ??
+            _trailString('remarks') ??
+            _stringOf(rawItem['remarks']);
+        odometerReading = _trailOdometerReading(checkOut: true);
+        odometerSkipped = odometerReading == null && remarks != null;
+      }
+
       out.add(
         _TrailEvent(
           index: i,
@@ -566,10 +653,39 @@ class _LocationTrackingDetailPageState
           interval: interval,
           distanceMoved: dist,
           batteryPercent: battery,
+          remarks: remarks,
+          odometerReading: odometerReading,
+          odometerSkipped: odometerSkipped,
         ),
       );
     }
     return out;
+  }
+
+  String? _stringOf(dynamic value) {
+    final raw = value?.toString().trim();
+    if (raw == null || raw.isEmpty) return null;
+    return raw;
+  }
+
+  String? _trailString(String key) {
+    final fromRoot = _stringOf(_trail?[key]);
+    if (fromRoot != null) return fromRoot;
+    final session = _trail?['session'];
+    if (session is Map) return _stringOf(session[key]);
+    return null;
+  }
+
+  double? _trailOdometerReading({required bool checkOut}) {
+    final key = checkOut ? 'checkOutOdometerReading' : 'odometerReading';
+    dynamic raw = _trail?[key];
+    if (raw == null) {
+      final session = _trail?['session'];
+      if (session is Map) raw = session[key];
+    }
+    if (raw is num) return raw.toDouble();
+    if (raw == null) return null;
+    return double.tryParse(raw.toString().trim());
   }
 
   /// Halts extracted from the backend `timeline.events` object (used for map markers).
@@ -597,6 +713,7 @@ class _LocationTrackingDetailPageState
 
   /// Map markers: Check-in, Halt(s) from `timeline.events` (or explicit trail items), and Check-out.
   List<_TrailEvent> get _markerEvents {
+    if (_isLiveSession) return const [];
     final base = _classifiedEvents
         .where((e) =>
             e.badge == 'CHECKIN' ||
@@ -637,6 +754,7 @@ class _LocationTrackingDetailPageState
 
   /// Timeline entries: Check In → condensed Travel (km & hr/min) → Halt (when present) → Check Out.
   List<_TrailEvent> get _timelineEvents {
+    if (_isLiveSession) return const [];
     final base = _classifiedEvents;
     if (base.isEmpty) return const [];
 
@@ -769,6 +887,7 @@ class _LocationTrackingDetailPageState
         setState(() {
           _focusedIndex = null;
           _selectedTravelPoints = null;
+          _selectedTravelRoadPoints = null;
           _selectedTravelStartAt = null;
           _selectedTravelEndAt = null;
         });
@@ -785,6 +904,7 @@ class _LocationTrackingDetailPageState
       setState(() {
         _focusedIndex = e.index;
         _selectedTravelPoints = segPts;
+        _selectedTravelRoadPoints = null;
         _selectedTravelStartAt = e.capturedAt;
         _selectedTravelEndAt = e.endAt;
       });
@@ -801,7 +921,7 @@ class _LocationTrackingDetailPageState
           RoadsRouteService.instance.snapOnlyToRoads(segPts).then((result) {
             if (!mounted || _focusedIndex != tappedIndex) return;
             if (result.isRoadSnapped && result.points.length >= 2) {
-              setState(() => _selectedTravelPoints = result.points);
+              setState(() => _selectedTravelRoadPoints = result.points);
             }
           }),
         );
@@ -812,6 +932,7 @@ class _LocationTrackingDetailPageState
     setState(() {
       _focusedIndex = e.index;
       _selectedTravelPoints = null;
+      _selectedTravelRoadPoints = null;
       _selectedTravelStartAt = null;
       _selectedTravelEndAt = null;
     });
@@ -885,10 +1006,13 @@ class _LocationTrackingDetailPageState
           ),
         );
         final arrowIcon = _iconArrowBlue;
-        if (arrowIcon != null) {
+        final travelRoad = _selectedTravelRoadPoints;
+        if (arrowIcon != null &&
+            travelRoad != null &&
+            travelRoad.length >= 2) {
           final arrows = LocationTrackingDetailPage.buildDirectionArrows(
-            selectedTravel,
-            avoidPositions: [selectedTravel.first, selectedTravel.last],
+            travelRoad,
+            avoidPositions: [travelRoad.first, travelRoad.last],
           );
           for (var i = 0; i < arrows.length; i++) {
             final a = arrows[i];
@@ -987,8 +1111,8 @@ class _LocationTrackingDetailPageState
     // Live / during travel — avatar + name marker at latest point.
     if (item.isLive) {
       LatLng? livePos;
-      if (item.lastLatitude != null && item.lastLongitude != null) {
-        livePos = LatLng(item.lastLatitude!, item.lastLongitude!);
+      if (_isValidCoord(item.currentLatitude, item.currentLongitude)) {
+        livePos = LatLng(item.currentLatitude!, item.currentLongitude!);
       } else if (_routePoints.isNotEmpty) {
         livePos = _routePoints.last;
       }
@@ -1018,8 +1142,11 @@ class _LocationTrackingDetailPageState
     }
 
     final arrowIcon = _iconArrowOrange;
-    final routePts = _routePoints;
-    if (arrowIcon != null && routePts.length >= 2) {
+    final routePts = _snappedRoadPoints ?? const <LatLng>[];
+    if (!_isLiveSession &&
+        _isRoadSnapped &&
+        arrowIcon != null &&
+        routePts.length >= 2) {
       final avoid = markers.map((m) => m.position).toList(growable: false);
       final arrows = LocationTrackingDetailPage.buildDirectionArrows(
         routePts,
@@ -1045,11 +1172,14 @@ class _LocationTrackingDetailPageState
   }
 
   Set<Polyline> _polylines() {
+    if (_isLiveSession) return {};
     final selectedTravel = _selectedTravelPoints;
-    if (selectedTravel != null && selectedTravel.length >= 2) {
-      final pts = selectedTravel.length > 400
-          ? MapEfficiency.downsampleLatLng(selectedTravel, maxPoints: 400)
-          : selectedTravel;
+    if (selectedTravel != null && selectedTravel.isNotEmpty) {
+      final travelRoad = _selectedTravelRoadPoints;
+      if (travelRoad == null || travelRoad.length < 2) return {};
+      final pts = travelRoad.length > 400
+          ? MapEfficiency.downsampleLatLng(travelRoad, maxPoints: 400)
+          : travelRoad;
       return {
         Polyline(
           polylineId: const PolylineId('selected_travel'),
@@ -1064,12 +1194,12 @@ class _LocationTrackingDetailPageState
       };
     }
 
-    // Prefer Roads-snapped path; downsample only for dense trails.
-    final raw = _routePoints;
-    final pts = raw.length > 400
-        ? MapEfficiency.downsampleLatLng(raw, maxPoints: 400)
-        : raw;
-    if (pts.length < 2) return {};
+    // Draw only nearest-road snapped points from the trail API coordinates.
+    final snapped = _snappedRoadPoints;
+    if (!_isRoadSnapped || snapped == null || snapped.length < 2) return {};
+    final pts = snapped.length > 400
+        ? MapEfficiency.downsampleLatLng(snapped, maxPoints: 400)
+        : snapped;
     return {
       Polyline(
         polylineId: const PolylineId('route'),
@@ -1088,6 +1218,12 @@ class _LocationTrackingDetailPageState
       lat != null && lng != null && (lat.abs() > 1e-6 || lng.abs() > 1e-6);
 
   List<LatLng> get _focusPoints {
+    if (_isLiveSession) {
+      if (_isValidCoord(item.currentLatitude, item.currentLongitude)) {
+        return [LatLng(item.currentLatitude!, item.currentLongitude!)];
+      }
+      return const [];
+    }
     final pts = _routePoints;
     if (pts.isNotEmpty) return pts;
     final raw = _rawRoutePoints
@@ -1244,23 +1380,32 @@ class _LocationTrackingDetailPageState
                         liveLabel: _selectedTravelPoints != null
                             ? 'Travel · ${_selectedTravelStartAt != null ? Fmt.time(_selectedTravelStartAt) : 'Start'} → ${_selectedTravelEndAt != null ? Fmt.time(_selectedTravelEndAt) : 'End'}'
                             : item.isLive
-                                ? 'Live · ${item.userName}'
+                                ? 'Live · current location'
                                 : 'Route',
                         onMapCreated: (c) => _mapController = c,
                         onFullscreen: _openFullscreenMap,
-                        pointCount: _selectedTravelPoints != null
-                            ? _selectedTravelPoints!.length
-                            : _routePoints.length,
-                        rawPointCount: _rawRoutePoints.length,
-                        isRoadSnapped: _isRoadSnapped,
+                        pointCount: item.isLive
+                            ? (_isValidCoord(
+                                    item.currentLatitude, item.currentLongitude)
+                                ? 1
+                                : 0)
+                            : (_selectedTravelPoints != null
+                                ? _selectedTravelPoints!.length
+                                : _routePoints.length),
+                        rawPointCount:
+                            item.isLive ? 1 : _rawRoutePoints.length,
+                        isRoadSnapped: item.isLive ? false : _isRoadSnapped,
                         hasFocusedEvent: _focusedIndex != null,
                       ),
                       const SizedBox(height: 12),
-                      _TimelineCard(
-                        events: _timelineEvents,
-                        focusedIndex: _focusedIndex,
-                        onTap: _focusEvent,
-                      ),
+                      if (item.isLive)
+                        _LiveCurrentPointCard(item: item)
+                      else
+                        _TimelineCard(
+                          events: _timelineEvents,
+                          focusedIndex: _focusedIndex,
+                          onTap: _focusEvent,
+                        ),
                     ],
                   ),
                 ),
@@ -2022,6 +2167,68 @@ class _FullscreenRouteMapPageState extends State<_FullscreenRouteMapPage> {
   }
 }
 
+class _LiveCurrentPointCard extends StatelessWidget {
+  final LiveTrackingItemModel item;
+
+  const _LiveCurrentPointCard({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final lat = item.currentLatitude;
+    final lng = item.currentLongitude;
+    final hasPoint = lat != null && lng != null;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Current location',
+            style: GoogleFonts.outfit(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF0F172A),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            hasPoint
+                ? 'Live session — showing the latest point only. Full path appears after check-out.'
+                : 'Waiting for the current live GPS point…',
+            style: GoogleFonts.outfit(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF94A3B8),
+              height: 1.4,
+            ),
+          ),
+          if (hasPoint) ...[
+            const SizedBox(height: 12),
+            GeoAddressText(latitude: lat, longitude: lng),
+          ],
+          if (item.lastPingAt != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Last update · ${Fmt.time(item.lastPingAt)}',
+              style: GoogleFonts.outfit(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF059669),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _TimelineCard extends StatelessWidget {
   final List<_TrailEvent> events;
   final int? focusedIndex;
@@ -2285,6 +2492,11 @@ class _TimelineCard extends StatelessWidget {
                                       ),
                                     ),
                                 ],
+                                if (e.badge == 'CHECKIN' ||
+                                    e.badge == 'CHECKOUT') ...[
+                                  const SizedBox(height: 10),
+                                  _PunchDetailCard(event: e),
+                                ],
                               ],
                             ),
                           ),
@@ -2295,6 +2507,115 @@ class _TimelineCard extends StatelessWidget {
                 ),
               );
             }),
+        ],
+      ),
+    );
+  }
+}
+
+class _PunchDetailCard extends StatelessWidget {
+  final _TrailEvent event;
+  const _PunchDetailCard({required this.event});
+
+  @override
+  Widget build(BuildContext context) {
+    final isIn = event.badge == 'CHECKIN';
+    final timeLabel =
+        event.capturedAt != null ? Fmt.time(event.capturedAt) : '—';
+    final hasReading = event.odometerReading != null;
+    final remarks = event.remarks?.trim() ?? '';
+    final showOdometer = hasReading || event.odometerSkipped == true;
+    final showRemarks = remarks.isNotEmpty;
+    if (!showOdometer && !showRemarks) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isIn ? 'User Punched In Manual' : 'User Punched Out Manual',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+              Text(
+                timeLabel,
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF64748B),
+                ),
+              ),
+            ],
+          ),
+          if (showOdometer) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    hasReading ? 'Odometer' : 'Odometer Skipped',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: hasReading
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFFEA580C),
+                    ),
+                  ),
+                ),
+                Text(
+                  hasReading
+                      ? '${event.odometerReading} km'
+                      : 'Not provided',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: hasReading
+                        ? const Color(0xFF0F172A)
+                        : const Color(0xFFEA580C),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (showRemarks) ...[
+            const SizedBox(height: 10),
+            Text(
+              'REMARKS',
+              style: GoogleFonts.outfit(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF94A3B8),
+                letterSpacing: 0.4,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              remarks,
+              style: GoogleFonts.outfit(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF0F172A),
+                height: 1.35,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -2317,6 +2638,9 @@ class _TrailEvent {
   final double distanceMoved;
   final int? batteryPercent;
   final List<LatLng> segmentPoints;
+  final String? remarks;
+  final double? odometerReading;
+  final bool? odometerSkipped;
 
   const _TrailEvent({
     required this.index,
@@ -2334,5 +2658,8 @@ class _TrailEvent {
     required this.distanceMoved,
     this.batteryPercent,
     this.segmentPoints = const [],
+    this.remarks,
+    this.odometerReading,
+    this.odometerSkipped,
   });
 }

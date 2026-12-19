@@ -11,7 +11,20 @@ const List<String> kMomDepartments = [
   'Payroll',
   'SCM',
   'SCM - Equipments',
+  'Operations',
 ];
+
+bool isOperationsDepartment(String? raw) =>
+    momDepartmentLabel(raw).toLowerCase() == 'operations';
+
+/// L&D Transition raise-ticket omits Operations; MOM / Governance keep the full list.
+List<String> momDepartmentPickerOptions({bool includeOperations = true}) {
+  if (includeOperations) return kMomDepartments;
+  return [
+    for (final d in kMomDepartments)
+      if (!isOperationsDepartment(d)) d,
+  ];
+}
 
 /// Map API / stored codes (e.g. COMPLIANCE) to display labels.
 String momDepartmentLabel(String? raw) {

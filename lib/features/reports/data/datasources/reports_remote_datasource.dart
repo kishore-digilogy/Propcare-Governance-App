@@ -5,25 +5,17 @@ import 'package:dio/dio.dart';
 
 import '../../../../core/network/dio_client.dart';
 import '../models/report_catalog_model.dart';
+import '../models/report_filter_config.dart';
 
 abstract class ReportsRemoteDataSource {
   Future<ReportCatalogResponseModel> getReportCatalog({
-    String dateRange = 'last_30',
-    String? zoneId,
-    String? clusterId,
-    String? clientType,
-    String? function,
-    String? status,
+    ReportFilterValues filters = ReportFilterValues.defaults,
+    String? forExportKind,
   });
 
   Future<String> downloadReportCsv({
     required String exportKind,
-    String dateRange = 'last_30',
-    String? zoneId,
-    String? clusterId,
-    String? clientType,
-    String? function,
-    String? status,
+    ReportFilterValues filters = ReportFilterValues.defaults,
   });
 }
 
@@ -32,34 +24,23 @@ class ReportsRemoteDataSourceImpl implements ReportsRemoteDataSource {
 
   ReportsRemoteDataSourceImpl({Dio? dio}) : _dio = dio ?? DioClient.instance;
 
+  Map<String, dynamic> _queryFor({
+    required String exportKind,
+    required ReportFilterValues filters,
+  }) {
+    final config = ReportFilterConfig.forExportKind(exportKind);
+    return filters.toQueryParams(config);
+  }
+
   @override
   Future<ReportCatalogResponseModel> getReportCatalog({
-    String dateRange = 'last_30',
-    String? zoneId,
-    String? clusterId,
-    String? clientType,
-    String? function,
-    String? status,
+    ReportFilterValues filters = ReportFilterValues.defaults,
+    String? forExportKind,
   }) async {
     const path = '/reports/catalog';
-    final queryParams = <String, dynamic>{
-      'dateRange': dateRange,
-    };
-    if (zoneId != null && zoneId.isNotEmpty && zoneId != 'ALL') {
-      queryParams['zoneId'] = zoneId;
-    }
-    if (clusterId != null && clusterId.isNotEmpty && clusterId != 'ALL') {
-      queryParams['clusterId'] = clusterId;
-    }
-    if (clientType != null && clientType.isNotEmpty && clientType != 'ALL') {
-      queryParams['clientType'] = clientType;
-    }
-    if (function != null && function.isNotEmpty && function != 'ALL') {
-      queryParams['function'] = function;
-    }
-    if (status != null && status.isNotEmpty && status != 'ALL') {
-      queryParams['status'] = status;
-    }
+    // Catalog is shared; when tied to a report, omit dateRange for sites etc.
+    final kind = forExportKind ?? 'governance';
+    final queryParams = _queryFor(exportKind: kind, filters: filters);
 
     final fullUrl = '${_dio.options.baseUrl}$path?$queryParams';
     developer.log('🌐 Reports Catalog API call → $fullUrl', name: 'Reports');
@@ -99,32 +80,10 @@ class ReportsRemoteDataSourceImpl implements ReportsRemoteDataSource {
   @override
   Future<String> downloadReportCsv({
     required String exportKind,
-    String dateRange = 'last_30',
-    String? zoneId,
-    String? clusterId,
-    String? clientType,
-    String? function,
-    String? status,
+    ReportFilterValues filters = ReportFilterValues.defaults,
   }) async {
     final path = '/reports/$exportKind.csv';
-    final queryParams = <String, dynamic>{
-      'dateRange': dateRange,
-    };
-    if (zoneId != null && zoneId.isNotEmpty && zoneId != 'ALL') {
-      queryParams['zoneId'] = zoneId;
-    }
-    if (clusterId != null && clusterId.isNotEmpty && clusterId != 'ALL') {
-      queryParams['clusterId'] = clusterId;
-    }
-    if (clientType != null && clientType.isNotEmpty && clientType != 'ALL') {
-      queryParams['clientType'] = clientType;
-    }
-    if (function != null && function.isNotEmpty && function != 'ALL') {
-      queryParams['function'] = function;
-    }
-    if (status != null && status.isNotEmpty && status != 'ALL') {
-      queryParams['status'] = status;
-    }
+    final queryParams = _queryFor(exportKind: exportKind, filters: filters);
 
     final fullUrl = '${_dio.options.baseUrl}$path?$queryParams';
     developer.log('🌐 Download CSV API call → $fullUrl', name: 'Reports');
@@ -158,4 +117,3 @@ class ReportsRemoteDataSourceImpl implements ReportsRemoteDataSource {
     }
   }
 }
-

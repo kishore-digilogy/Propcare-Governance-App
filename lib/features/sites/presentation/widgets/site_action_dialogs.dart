@@ -166,10 +166,16 @@ class _SpecialAttentionDialogState extends State<SpecialAttentionDialog> {
               TextField(
                 controller: _reasonController,
                 maxLines: 3,
+                maxLength: 500,
                 style: GoogleFonts.outfit(fontSize: 13),
                 decoration: InputDecoration(
                   hintText: 'Repeat client escalation on manpower and payroll for two consecutive cycles.',
                   hintStyle: GoogleFonts.outfit(fontSize: 12, color: const Color(0xFF94A3B8)),
+                  helperText: 'Minimum 5 characters',
+                  helperStyle: GoogleFonts.outfit(
+                    fontSize: 11,
+                    color: const Color(0xFF94A3B8),
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                     borderSide: const BorderSide(color: _kBorder),
@@ -200,9 +206,13 @@ class _SpecialAttentionDialogState extends State<SpecialAttentionDialog> {
                   ),
                   onPressed: () {
                     final reason = _reasonController.text.trim();
-                    if (reason.isEmpty) {
+                    if (reason.length < 5) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please enter a reason')),
+                        const SnackBar(
+                          content: Text(
+                            'Reason must be at least 5 characters',
+                          ),
+                        ),
                       );
                       return;
                     }
@@ -428,15 +438,18 @@ class _ClientTypeDialogState extends State<ClientTypeDialog> {
 }
 }
 
-/// Dialog: Mark Inactive
+/// Dialog: Mark Inactive / Mark Active
 class MarkInactiveDialog extends StatefulWidget {
   final SiteDetailModel site;
   final Function(String reason) onConfirm;
+  /// When true, dialog activates a lost/inactive site.
+  final bool markActive;
 
   const MarkInactiveDialog({
     super.key,
     required this.site,
     required this.onConfirm,
+    this.markActive = false,
   });
 
   @override
@@ -457,6 +470,7 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
     final media = MediaQuery.of(context);
     final dialogWidth = (media.size.width - 32).clamp(280.0, 480.0);
     final maxDialogHeight = (media.size.height - media.viewInsets.bottom - 48).clamp(240.0, 680.0);
+    final accent = widget.markActive ? const Color(0xFF16A34A) : const Color(0xFFDC2626);
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -480,11 +494,11 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Mark Inactive',
+                    widget.markActive ? 'Mark Active' : 'Mark Inactive',
                     style: GoogleFonts.outfit(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFFDC2626),
+                      color: accent,
                     ),
                   ),
                   IconButton(
@@ -497,7 +511,9 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Are you sure you want to mark ${widget.site.name} (${widget.site.code}) as inactive?',
+                widget.markActive
+                    ? 'Are you sure you want to mark ${widget.site.name} (${widget.site.code}) as active?'
+                    : 'Are you sure you want to mark ${widget.site.name} (${widget.site.code}) as inactive?',
                 style: GoogleFonts.outfit(
                   fontSize: 13,
                   color: _kDark,
@@ -524,7 +540,7 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5),
+                    borderSide: BorderSide(color: accent, width: 1.5),
                   ),
                   contentPadding: const EdgeInsets.all(12),
                 ),
@@ -541,7 +557,7 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
                 alignment: Alignment.centerRight,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFDC2626),
+                    backgroundColor: accent,
                     foregroundColor: Colors.white,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -549,9 +565,13 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
                   ),
                   onPressed: () {
                     final reason = _reasonController.text.trim();
-                    if (reason.isEmpty) {
+                    if (reason.length < 5) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please enter a reason')),
+                        const SnackBar(
+                          content: Text(
+                            'Reason must be at least 5 characters',
+                          ),
+                        ),
                       );
                       return;
                     }
@@ -559,7 +579,7 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
                     widget.onConfirm(reason);
                   },
                   child: Text(
-                    'Confirm Inactive',
+                    widget.markActive ? 'Confirm Active' : 'Confirm Inactive',
                     style: GoogleFonts.outfit(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -571,5 +591,206 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
     ),
   );
 }
+}
+
+/// Update site manpower (same PATCH `/sites/{id}/manpower` as transition).
+class ManpowerUpdateDialog extends StatefulWidget {
+  final SiteDetailModel site;
+  final void Function(int manpowerRequired, int manpowerDeployed) onConfirm;
+
+  const ManpowerUpdateDialog({
+    super.key,
+    required this.site,
+    required this.onConfirm,
+  });
+
+  @override
+  State<ManpowerUpdateDialog> createState() => _ManpowerUpdateDialogState();
+}
+
+class _ManpowerUpdateDialogState extends State<ManpowerUpdateDialog> {
+  late final TextEditingController _requiredCtrl;
+  late final TextEditingController _deployedCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _requiredCtrl = TextEditingController(
+      text: '${widget.site.manpowerRequired}',
+    );
+    _deployedCtrl = TextEditingController(
+      text: '${widget.site.manpowerDeployed}',
+    );
+  }
+
+  @override
+  void dispose() {
+    _requiredCtrl.dispose();
+    _deployedCtrl.dispose();
+    super.dispose();
+  }
+
+  int get _required => int.tryParse(_requiredCtrl.text.trim()) ?? 0;
+  int get _deployed => int.tryParse(_deployedCtrl.text.trim()) ?? 0;
+  int get _shortage => (_required - _deployed).clamp(0, 1 << 30);
+
+  InputDecoration _fieldDecoration(String hint) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: GoogleFonts.outfit(fontSize: 12, color: const Color(0xFF94A3B8)),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: const BorderSide(color: _kBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: const BorderSide(color: _kBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: const BorderSide(color: _kTeal, width: 1.5),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final dialogWidth = (media.size.width - 32).clamp(280.0, 420.0);
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: SizedBox(
+        width: dialogWidth,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Update Manpower',
+                      style: GoogleFonts.outfit(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: _kDark,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 20, color: _kSlate),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Update required and deployed headcount for this site.',
+                style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'Manpower Required',
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _requiredCtrl,
+                keyboardType: TextInputType.number,
+                style: GoogleFonts.outfit(fontSize: 13),
+                onChanged: (_) => setState(() {}),
+                decoration: _fieldDecoration('e.g. 23'),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Manpower Deployed',
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _deployedCtrl,
+                keyboardType: TextInputType.number,
+                style: GoogleFonts.outfit(fontSize: 13),
+                onChanged: (_) => setState(() {}),
+                decoration: _fieldDecoration('e.g. 20'),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Shortage $_shortage',
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: _shortage > 0 ? const Color(0xFFEF4444) : _kTeal,
+                ),
+              ),
+              const SizedBox(height: 22),
+              Align(
+                alignment: Alignment.centerRight,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _kTeal,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  onPressed: () {
+                    final required = _required;
+                    final deployed = _deployed;
+                    if (required < 0 || deployed < 0) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Values cannot be negative'),
+                        ),
+                      );
+                      return;
+                    }
+                    if (deployed > required) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Deployed cannot exceed Required ($required)',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    Navigator.pop(context);
+                    widget.onConfirm(required, deployed);
+                  },
+                  child: Text(
+                    'Update',
+                    style: GoogleFonts.outfit(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 

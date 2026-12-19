@@ -864,7 +864,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _ensureTrackingPermissions() async {
-    final report = await _location.requestPermissions();
+    // Check only — never trigger the OS prompt without the in-app disclosure.
+    final report = await _location.checkPermissions();
     permissions = report;
     if (!report.locationServiceEnabled) {
       throw AppException(
@@ -947,6 +948,19 @@ class AppController extends ChangeNotifier {
   void dismissError() {
     if (error == null) return;
     error = null;
+    _safeNotify();
+  }
+
+  /// Clear transient banners/session UI so a new login does not inherit them.
+  void clearUiForLogout() {
+    notice = null;
+    error = null;
+    _resetSessionState();
+    todayAttendance = null;
+    todaySessions = const [];
+    todayVisits = const [];
+    todayStationary = const [];
+    recentLocations = const [];
     _safeNotify();
   }
 

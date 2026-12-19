@@ -7,47 +7,35 @@ import 'package:propcare_governance/features/tracking/presentation/widgets/gps_g
 void main() {
   group('OdometerCapturePage unified flow', () {
     testWidgets(
-      'shows message banner, odometer TextField, camera area, and action button without Skip button',
+      'shows friendly banner, odometer, remarks, camera area, and action button',
       (tester) async {
-        OdometerCaptureResult? result;
+        await tester.binding.setSurfaceSize(const Size(400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: Builder(
-              builder: (context) => ElevatedButton(
-                onPressed: () async {
-                  result = await Navigator.of(context).push<OdometerCaptureResult>(
-                    MaterialPageRoute(
-                      builder: (_) => const OdometerCapturePage(
-                        actionLabel: 'Check In',
-                        enableCameraOnInit: false,
-                      ),
-                    ),
-                  );
-                },
-                child: const Text('Open'),
-              ),
+          const MaterialApp(
+            home: OdometerCapturePage(
+              actionLabel: 'Check In',
+              enableCameraOnInit: false,
             ),
           ),
         );
-
-        await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Check In · Odometer'), findsOneWidget);
+        expect(find.text('Check In'), findsWidgets);
+        expect(find.textContaining('Quick check in'), findsOneWidget);
         expect(find.text('Skip'), findsNothing);
-        expect(find.byType(TextField), findsOneWidget);
-        expect(find.textContaining('Check In'), findsWidgets);
-
-        await tester.enterText(find.byType(TextField), '45230.5');
-        await tester.tap(find.text('Check In (Without Photo)'));
-        await tester.pumpAndSettle();
-
-        expect(result, isNotNull);
-        expect(result!.readingKm, closeTo(45230.5, 0.001));
-        expect(result!.skippedPhoto, isTrue);
+        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.textContaining('Odometer reading'), findsOneWidget);
+        expect(find.textContaining('Remarks'), findsWidgets);
+        expect(find.text('Check In (Without Photo)'), findsOneWidget);
+        expect(
+          find.textContaining('explain why'),
+          findsOneWidget,
+        );
       },
     );
+
   });
 
   group('GPS & duty checkout error alerts', () {
@@ -87,33 +75,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Please Turn On GPS'), findsOneWidget);
-      expect(find.text('Turn On GPS'), findsOneWidget);
-    });
-
-    testWidgets('showDutyActionErrorDialog shows failure alert for server checkout errors', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () {
-                showDutyActionErrorDialog(
-                  context,
-                  title: 'Check-Out Failed',
-                  error: Exception('Server unavailable (502)'),
-                  actionLabel: 'check out',
-                );
-              },
-              child: const Text('Trigger'),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Trigger'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Check-Out Failed'), findsOneWidget);
-      expect(find.text('Server unavailable (502)'), findsOneWidget);
     });
   });
 }

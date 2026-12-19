@@ -16,6 +16,7 @@ import '../../../../core/widgets/app_shimmer.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../data/datasources/sites_remote_datasource.dart';
 import '../../data/models/site_model.dart';
+import '../../services/site_stats_sync.dart';
 import 'site_detail_page.dart';
 import '../bloc/sites_bloc.dart';
 import '../bloc/sites_event.dart';
@@ -85,13 +86,50 @@ class _AllSitesViewState extends State<_AllSitesView> {
   };
   String? _lastScrolledTab;
   Timer? _searchDebounce;
+  int _lastStatsTick = SiteStatsSync.tick.value;
+
+  @override
+  void initState() {
+    super.initState();
+    SiteStatsSync.tick.addListener(_onSiteStatsChanged);
+  }
+
+  void _onSiteStatsChanged() {
+    if (!mounted) return;
+    if (_lastStatsTick == SiteStatsSync.tick.value) return;
+    _lastStatsTick = SiteStatsSync.tick.value;
+    final patch = SiteStatsSync.lastPatch;
+    final bloc = context.read<SitesBloc>();
+    // Instant card update (manpower / special flag), then re-hit /sites.
+    if (patch != null) {
+      bloc.add(ApplySiteStatsPatch(
+        siteId: patch.siteId,
+        manpowerRequired: patch.manpowerRequired,
+        manpowerDeployed: patch.manpowerDeployed,
+        specialAttention: patch.specialAttention,
+      ));
+    }
+    bloc.add(const LoadSites(isRefresh: true));
+  }
 
   @override
   void dispose() {
+    SiteStatsSync.tick.removeListener(_onSiteStatsChanged);
     _searchDebounce?.cancel();
     _searchController.dispose();
     _metricsScrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openSiteDetail(String siteId) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SiteDetailPage(siteId: siteId),
+      ),
+    );
+    if (!mounted) return;
+    // Always refresh list when returning — catches special attention / manpower.
+    context.read<SitesBloc>().add(const LoadSites(isRefresh: true));
   }
 
   void _scrollSelectedMetricIntoView(String tab, {bool force = false}) {
@@ -599,7 +637,9 @@ class _AllSitesViewState extends State<_AllSitesView> {
               ? 'Live Sites'
               : su == 'TRANSITION'
                   ? 'Transition Sites'
-                  : state.selectedStatus!;
+                  : su == 'SPECIAL'
+                      ? 'Special Attention'
+                      : state.selectedStatus!;
       chips.add(_buildFilterChip(
         label: 'Status: $statusLabel',
         onClear: () {
@@ -789,13 +829,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
             ],
             rows: items.map((site) {
               return DataRow(
-                onSelectChanged: (_) {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => SiteDetailPage(siteId: site.id),
-                    ),
-                  );
-                },
+                onSelectChanged: (_) => _openSiteDetail(site.id),
                 cells: [
                   // Site
                   DataCell(
@@ -910,18 +944,14 @@ class _AllSitesViewState extends State<_AllSitesView> {
                   ),
 
                   // Status
-                  DataCell(_buildStatusBadge(site.status)),
+                  DataCell(_buildStatusBadge(site.cardStatusKey)),
 
                   // Actions
                   DataCell(
                     IconButton(
                       icon: const Icon(Icons.chevron_right_rounded, size: 20, color: _kSlate),
                       onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => SiteDetailPage(siteId: site.id),
-                          ),
-                        );
+                        _openSiteDetail(site.id);
                       },
                       tooltip: 'View details',
                     ),
@@ -951,13 +981,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
 
   Widget _buildSiteCard(SiteItemModel site) {
     return InkWell(
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => SiteDetailPage(siteId: site.id),
-          ),
-        );
-      },
+      onTap: () => _openSiteDetail(site.id),
       borderRadius: BorderRadius.circular(22),
       child: Container(
         decoration: BoxDecoration(
@@ -1102,7 +1126,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
                                 ),
                               ),
                             ],
-                            _buildCardStatusBadge(site.status),
+                            _buildCardStatusBadge(site.cardStatusKey),
                           ],
                         ),
                       ],
@@ -1329,7 +1353,13 @@ class _AllSitesViewState extends State<_AllSitesView> {
     Color textColor = const Color(0xFF15803D);
     String label = status;
 
-    if (s == 'LIVE') {
+    if (s == 'TRANSITION_COMPLETED') {
+      dotColor = const Color(0xFF7C3AED);
+      bgColor = const Color(0xFFF5F3FF);
+      borderColor = const Color(0xFFDDD6FE);
+      textColor = const Color(0xFF6D28D9);
+      label = 'Transition Complete';
+    } else if (s == 'LIVE') {
       dotColor = const Color(0xFF16A34A);
       bgColor = const Color(0xFFF0FDF4);
       borderColor = const Color(0xFFBBF7D0);
@@ -1517,7 +1547,12 @@ class _AllSitesViewState extends State<_AllSitesView> {
     Color textColor;
     String label = status;
 
-    if (s == 'LIVE') {
+    if (s == 'TRANSITION_COMPLETED') {
+      dotColor = const Color(0xFF7C3AED);
+      bgColor = const Color(0xFFF5F3FF);
+      textColor = const Color(0xFF6D28D9);
+      label = 'Transition Complete';
+    } else if (s == 'LIVE') {
       dotColor = _kGreen;
       bgColor = const Color(0xFFF0FDF4);
       textColor = const Color(0xFF15803D);

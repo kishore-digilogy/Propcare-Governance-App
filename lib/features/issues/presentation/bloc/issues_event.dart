@@ -9,10 +9,12 @@ abstract class IssuesEvent extends Equatable {
 
 class LoadIssues extends IssuesEvent {
   final bool isRefresh;
-  const LoadIssues({this.isRefresh = false});
+  /// Applied on first load when there is no existing loaded state.
+  final String? initialStatus;
+  const LoadIssues({this.isRefresh = false, this.initialStatus});
 
   @override
-  List<Object?> get props => [isRefresh];
+  List<Object?> get props => [isRefresh, initialStatus];
 }
 
 class ChangeIssuesPage extends IssuesEvent {

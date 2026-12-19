@@ -181,14 +181,17 @@ void main() {
     }
 
     testWidgets(
-      'hides Clients under Renewal and Surveys when role is MACHINE_TECHNICIAN and computes Planned = Completed + Pending',
+      'hides Clients under Renewal and Surveys when role is MACHINE_TECHNICIAN and computes Planned = Upcoming + Completed + Overdue',
       (tester) async {
         await pumpWithRole(tester, role: 'MACHINE_TECHNICIAN');
 
-        expect(find.text('Governance Compliance'), findsOneWidget);
+        expect(find.text('Governance Visit Performance'), findsOneWidget);
         expect(find.text('Clients under Renewal'), findsNothing);
         expect(find.text('Surveys'), findsNothing);
-        // Completed = 0, Pending = 18 -> Planned = 18 and Total = 18
+        // Upcoming = 18, Completed = 0, Overdue = 0 -> Planned = 18 and Total = 18
+        expect(find.text('Upcoming'), findsOneWidget);
+        expect(find.text('Overdue'), findsOneWidget);
+        expect(find.text('Pending'), findsNothing);
         expect(find.text('18'), findsNWidgets(3));
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -200,7 +203,7 @@ void main() {
       (tester) async {
         await pumpWithRole(tester, role: 'EQUIPMENT_PPM');
 
-        expect(find.text('Governance Compliance'), findsOneWidget);
+        expect(find.text('Governance Visit Performance'), findsOneWidget);
         expect(find.text('Clients under Renewal'), findsNothing);
         expect(find.text('Surveys'), findsNothing);
 
@@ -209,7 +212,7 @@ void main() {
     );
 
     testWidgets(
-      'shows Clients under Renewal and Surveys for OVERALL role and Planned = 15 + 68 = 83',
+      'shows Clients under Renewal and Surveys for OVERALL role and Planned = Upcoming + Completed + Overdue',
       (tester) async {
         await pumpWithRole(
           tester,
@@ -217,14 +220,18 @@ void main() {
           governanceCompleted: 15,
           governancePending: 60,
           governanceDue: 8,
-          governanceOpen: 10, // intentionally mismatched to ensure Completed + Pending is used
+          governanceOpen: 10, // intentionally mismatched
         );
 
         expect(find.text('Clients under Renewal'), findsOneWidget);
-        expect(find.text('Governance Compliance'), findsOneWidget);
+        expect(find.text('Governance Visit Performance'), findsOneWidget);
         expect(find.text('Surveys'), findsOneWidget);
+        // Upcoming 60 + Completed 15 + Overdue 8 = Planned 83
         expect(find.text('83'), findsNWidgets(2)); // Planned tile + Total pill
-        expect(find.text('68'), findsOneWidget); // Pending tile (60 + 8)
+        expect(find.text('60'), findsOneWidget); // Upcoming
+        expect(find.text('15'), findsWidgets); // Completed
+        expect(find.text('8'), findsOneWidget); // Overdue
+        expect(find.text('Pending'), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
       },

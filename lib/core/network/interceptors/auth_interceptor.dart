@@ -1,9 +1,11 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 
 import '../../config/app_config.dart';
 import '../../router/app_router.dart';
 import '../../storage/hive_storage.dart';
 import '../../utils/app_logger.dart';
+import '../../utils/logout_helper.dart';
 
 /// Common interceptor that manages auth headers.
 ///
@@ -85,17 +87,59 @@ class AuthInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     final path = err.requestOptions.path;
+    final uri = err.requestOptions.uri;
     final statusCode = err.response?.statusCode;
 
     final isPublicAuth = path.contains('/auth/login') ||
         path.contains('/auth/forgot-password');
+
+    // PropCare tickets 401 = bad governance token — stay logged in.
+    final isTicketsApi = AppConfig.isTicketsHost(uri.host) ||
+        AppConfig.isTicketsHost(uri.toString()) ||
+        AppConfig.isTicketsHost(path) ||
+        path.contains('/tickets/governance');
+
+    if (statusCode == 401 && !isPublicAuth && isTicketsApi) {
+      AppLogger.warning(
+        'AuthInterceptor: tickets 401 for $uri — showing snackbar, not logging out.',
+      );
+      _showTicketsUnauthorizedSnackBar(err);
+      super.onError(err, handler);
+      return;
+    }
+
     if (statusCode == 401 && !isPublicAuth) {
       AppLogger.warning(
         'AuthInterceptor: 401 Unauthorized for $path — session expired, navigating to login.',
       );
+      LogoutHelper.clearSessionUi();
       HiveStorage.clearAuth();
       appRouter.go(AppRoutes.login);
     }
     super.onError(err, handler);
+  }
+
+  void _showTicketsUnauthorizedSnackBar(DioException err) {
+    final data = err.response?.data;
+    var message = 'Invalid or missing governance token';
+    if (data is Map) {
+      final m = data['message'] ?? data['error'];
+      if (m != null && m.toString().trim().isNotEmpty) {
+        message = m.toString().trim();
+      }
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = rootNavigatorKey.currentContext;
+      if (ctx == null || !ctx.mounted) return;
+      ScaffoldMessenger.of(ctx).clearSnackBars();
+      ScaffoldMessenger.of(ctx).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    });
   }
 }

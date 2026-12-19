@@ -1,3 +1,5 @@
+import 'mom_activity_model.dart';
+
 /// Model representing an individual site's MOM status.
 class MomSiteItemModel {
   final String siteId;
@@ -66,6 +68,31 @@ class MomSiteItemModel {
     }
     if (zoneName.isNotEmpty) parts.add(zoneName);
     return parts.join(' · ');
+  }
+}
+
+/// Page result for GET `/activities/mom` (items + server totals).
+class MomActivitiesResult {
+  final List<MomActivityModel> items;
+  final int pending;
+  final int completed;
+  final int total;
+  final int filteredTotal;
+
+  const MomActivitiesResult({
+    required this.items,
+    this.pending = 0,
+    this.completed = 0,
+    this.total = 0,
+    this.filteredTotal = 0,
+  });
+
+  int get listTotal {
+    if (filteredTotal > 0) return filteredTotal;
+    if (total > 0) return total;
+    final sum = pending + completed;
+    if (sum > 0) return sum;
+    return items.length;
   }
 }
 

@@ -103,7 +103,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         manager.distanceFilter = distanceFilter
         manager.activityType = .otherNavigation
         manager.pausesLocationUpdatesAutomatically = false
-        manager.showsBackgroundLocationIndicator = true
+        manager.showsBackgroundLocationIndicator = false
         // Do NOT enable allowsBackgroundLocationUpdates until authorized + tracking starts.
         // Setting it unconditionally at launch can assert/crash on iOS.
 
@@ -112,6 +112,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         startNetworkMonitor()
 
         if defaults.bool(forKey: Keys.tracking) {
+            manager.showsBackgroundLocationIndicator = true
             applyBackgroundLocationUpdatesIfAllowed()
             manager.startUpdatingLocation()
             if CLLocationManager.significantLocationChangeMonitoringAvailable() {
@@ -269,6 +270,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
         manager.distanceFilter = distanceFilter
         manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.pausesLocationUpdatesAutomatically = false
+        manager.showsBackgroundLocationIndicator = true
         applyBackgroundLocationUpdatesIfAllowed()
 
         requestAuthorizationIfNeeded()
@@ -294,6 +296,7 @@ final class LocationTrackingManager: NSObject, CLLocationManagerDelegate, Flutte
             manager.stopMonitoringSignificantLocationChanges()
         }
         manager.allowsBackgroundLocationUpdates = false
+        manager.showsBackgroundLocationIndicator = false
         flushStationaryOnStop()
         anchor = nil
         anchorSince = nil

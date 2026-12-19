@@ -3,7 +3,6 @@ import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../../../../injection_container.dart';
 import '../../../../core/services/location_service.dart';
@@ -66,6 +65,14 @@ class DutyUiSync {
       _checkedOutAtUtc = null;
     }
   }
+
+  /// Clear sticky check-in/out UI so the next login does not inherit banners.
+  static void resetForLogout() {
+    lastCheckedInFromApi = null;
+    _checkedOutAtUtc = null;
+    _DashboardTrackingHeaderState.resetCacheForLogout();
+    tick.value++;
+  }
 }
 
 /// Clean & Compact Attendance Duty Card for Dashboard Header.
@@ -83,6 +90,14 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
   static bool _cachedServerCheckedIn = false;
   static String? _cachedServerActivityId;
   static DateTime? _cachedServerCheckInAt;
+
+  /// Drop cross-account cached duty CTA when logging out.
+  static void resetCacheForLogout() {
+    _cachedUserId = null;
+    _cachedServerCheckedIn = false;
+    _cachedServerActivityId = null;
+    _cachedServerCheckInAt = null;
+  }
 
   late final AppController _controller;
   StreamSubscription? _trackingSub;
@@ -517,6 +532,8 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
       context,
       actionLabel: actionLabel,
       requireMobile: _controller.isMobile,
+      requireAlways: checkAlways,
+      requireNotifications: checkAlways,
     );
   }
 
@@ -1163,13 +1180,16 @@ class _LocationFieldTileState extends State<_LocationFieldTile> {
   bool _isRequestingPermission = false;
 
   Future<void> _handlePermissionRequest() async {
-    final accepted = await showBackgroundLocationDisclosureDialog(context);
-    if (!accepted || !mounted) return;
-
     setState(() => _isRequestingPermission = true);
     try {
-      final report = await widget.controller.requestPermissions();
-      if (report.foreground) {
+      final granted = await ensureDutyPermissionsForApi(
+        context,
+        actionLabel: 'use location',
+        requireAlways: false,
+        requireNotifications: false,
+      );
+      if (granted) {
+        await widget.controller.refreshPermissions();
         await widget.controller.refreshCurrentPosition(silent: true);
       }
     } finally {
@@ -1452,6 +1472,14 @@ class ConfirmDutyCheckInDialogState extends State<ConfirmDutyCheckInDialog> {
   /// as the device moves. Uses distanceFilter: 10m so it only fires on
   /// meaningful movement (avoids rapid noise updates).
   void _startLocationListener() {
+    unawaited(() async {
+      if (!await hasGrantedLocationPermission()) return;
+      if (!mounted) return;
+      _attachLocationStream();
+    }());
+  }
+
+  void _attachLocationStream() {
     try {
       _locationSub = Geolocator.getPositionStream(
         locationSettings: const LocationSettings(

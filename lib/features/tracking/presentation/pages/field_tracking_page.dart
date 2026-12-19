@@ -131,6 +131,14 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
       return;
     }
 
+    final allowed = await ensureDutyPermissionsForApi(
+      context,
+      actionLabel: 'complete this visit',
+      requireAlways: false,
+      requireNotifications: false,
+    );
+    if (!allowed || !mounted) return;
+
     setState(() => _isCompleting = true);
     try {
       final loc = await LocationService.getCurrentLocation();
@@ -357,6 +365,8 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
       context,
       actionLabel: 'check out',
       requireMobile: _controller.isMobile,
+      requireAlways: false,
+      requireNotifications: false,
     );
     if (!hasGps || !mounted) return;
 

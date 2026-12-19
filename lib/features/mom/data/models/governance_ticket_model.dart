@@ -1,4 +1,4 @@
-/// Ticket raised from a Governance / MOM action point.
+/// Ticket raised or saved from a Governance / MOM action point.
 class GovernanceTicketModel {
   final String id;
   final String activityId;
@@ -8,13 +8,18 @@ class GovernanceTicketModel {
   final String department;
   final String issueDescription;
   final String targetDate;
-  final String ticketStatus; // CREATED | FAILED
-  final String? status; // OPEN | PENDING | null
+  final String ticketStatus; // INTERNAL | CREATED | FAILED | COMPANY NOT FOUND
+  final String? status; // OPEN | COMPLETED | PENDING | null
   final String? ticketNumber;
   final String? ticketId;
   final String? reason;
   final String? priority;
   final String? createdAt;
+  final String? pointId;
+  final String? momTicketId;
+  final bool internal;
+  final bool raiseTicket;
+  final bool internalSaved;
 
   const GovernanceTicketModel({
     required this.id,
@@ -32,16 +37,47 @@ class GovernanceTicketModel {
     this.reason,
     this.priority,
     this.createdAt,
+    this.pointId,
+    this.momTicketId,
+    this.internal = false,
+    this.raiseTicket = false,
+    this.internalSaved = false,
   });
 
+  String get resolvedMomTicketId {
+    final momId = (momTicketId ?? '').trim();
+    if (momId.isNotEmpty) return momId;
+    return id.trim();
+  }
+
+  bool get isInternal =>
+      internal ||
+      internalSaved ||
+      ticketStatus.toUpperCase() == 'INTERNAL';
+
   bool get isCreated => ticketStatus.toUpperCase() == 'CREATED';
-  bool get isFailed => ticketStatus.toUpperCase() == 'FAILED';
+
+  bool get isFailed {
+    if (isInternal) return false;
+    final ticket = ticketStatus.toUpperCase();
+    if (ticket == 'FAILED' || ticket.contains('NOT FOUND')) return true;
+    final why = (reason ?? '').trim();
+    return why.isNotEmpty && (ticketNumber ?? '').trim().isEmpty;
+  }
+
   bool get isPendingStatus =>
       (status ?? '').toUpperCase() == 'PENDING' || isFailed;
 
+  bool get isCompleted {
+    final raw = (status ?? '').trim().toUpperCase();
+    return raw == 'COMPLETED' || raw == 'DONE';
+  }
+
   factory GovernanceTicketModel.fromJson(Map<String, dynamic> json) {
+    final momTicketId = json['momTicketId']?.toString() ??
+        json['id']?.toString();
     return GovernanceTicketModel(
-      id: json['id']?.toString() ?? '',
+      id: momTicketId ?? '',
       activityId: json['activity_id']?.toString() ??
           json['activityId']?.toString() ??
           '',
@@ -55,18 +91,55 @@ class GovernanceTicketModel {
       targetDate: json['target_date']?.toString() ??
           json['targetDate']?.toString() ??
           '',
-      ticketStatus: (json['ticket_status'] ?? json['ticketStatus'] ?? '')
+      ticketStatus: (json['ticketStatus'] ??
+              json['ticket_status'] ??
+              '')
           .toString()
           .toUpperCase(),
-      status: json['status']?.toString(),
+      status: json['ticketApiStatus']?.toString() ?? json['status']?.toString(),
       ticketNumber: json['ticket_number']?.toString() ??
           json['ticketNumber']?.toString(),
-      ticketId:
-          json['ticket_id']?.toString() ?? json['ticketId']?.toString(),
-      reason: json['reason']?.toString(),
+      ticketId: json['ticketId']?.toString() ??
+          json['externalId']?.toString() ??
+          json['ticket_id']?.toString(),
+      reason: json['ticketReason']?.toString() ?? json['reason']?.toString(),
       priority: json['priority']?.toString(),
-      createdAt:
-          json['created_at']?.toString() ?? json['createdAt']?.toString(),
+      createdAt: json['ticketRaisedAt']?.toString() ??
+          json['savedAt']?.toString() ??
+          json['created_at']?.toString() ??
+          json['createdAt']?.toString(),
+      pointId: json['pointId']?.toString(),
+      momTicketId: momTicketId,
+      internal: json['internal'] == true,
+      raiseTicket: json['raiseTicket'] == true,
+      internalSaved: json['internalSaved'] == true,
+    );
+  }
+
+  GovernanceTicketModel copyWith({
+    String? status,
+  }) {
+    return GovernanceTicketModel(
+      id: id,
+      activityId: activityId,
+      company: company,
+      zone: zone,
+      cluster: cluster,
+      department: department,
+      issueDescription: issueDescription,
+      targetDate: targetDate,
+      ticketStatus: ticketStatus,
+      status: status ?? this.status,
+      ticketNumber: ticketNumber,
+      ticketId: ticketId,
+      reason: reason,
+      priority: priority,
+      createdAt: createdAt,
+      pointId: pointId,
+      momTicketId: momTicketId,
+      internal: internal,
+      raiseTicket: raiseTicket,
+      internalSaved: internalSaved,
     );
   }
 }

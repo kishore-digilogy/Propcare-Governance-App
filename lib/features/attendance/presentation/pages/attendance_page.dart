@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/location_tracking_service.dart';
+import '../../../tracking/presentation/widgets/gps_guard_dialog.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_shimmer.dart';
 import '../../../../core/widgets/app_error_view.dart';
@@ -709,6 +710,14 @@ class _SiteActivitiesDetailView extends StatelessWidget {
     String type,
   ) async {
     final actionLabel = type == 'checkin' ? 'Check In' : 'Check Out';
+    final allowed = await ensureDutyPermissionsForApi(
+      context,
+      actionLabel: actionLabel.toLowerCase(),
+      requireAlways: type == 'checkin',
+      requireNotifications: type == 'checkin',
+    );
+    if (!allowed || !context.mounted) return;
+
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(

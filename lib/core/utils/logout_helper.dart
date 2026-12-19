@@ -11,6 +11,9 @@ import '../storage/hive_storage.dart';
 import '../storage/storage_keys.dart';
 import '../theme/app_theme.dart';
 import '../../features/auth/data/datasources/auth_remote_datasource.dart';
+import '../../features/tracking/presentation/widgets/dashboard_tracking_header.dart';
+import '../../features/tracking/services/tracking_controller.dart';
+import '../../injection_container.dart';
 
 const _kSlate = Color(0xFF64748B);
 
@@ -34,6 +37,14 @@ class LogoutHelper {
       barrierDismissible: false,
       builder: (ctx) => _LogoutConfirmDialog(rootContext: context),
     );
+  }
+
+  /// Clears sticky check-out banner / duty CTA so the next login starts clean.
+  static void clearSessionUi() {
+    try {
+      sl<AppController>().clearUiForLogout();
+    } catch (_) {}
+    DutyUiSync.resetForLogout();
   }
 
   /// Quiet local cleanup if duty was checked in — no ping flush / no checkout API.
@@ -62,6 +73,8 @@ class LogoutHelper {
   static Future<void> _performLogout(BuildContext context) async {
     // Don't block logout on tracking / pings.
     unawaited(_stopTrackingQuietly());
+
+    clearSessionUi();
 
     try {
       await AuthRemoteDataSourceImpl(dio: DioClient.instance)

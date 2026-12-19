@@ -162,10 +162,9 @@ class LocationService {
       throw AppException('Location services are switched off. Turn on GPS to continue.', code: 'gps_off');
     }
 
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
+    // Never trigger the OS permission prompt here — Play policy requires an
+    // in-app prominent disclosure immediately before any runtime request.
+    final permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
       throw AppException(
         'Location permission is required to verify your attendance.',

@@ -10,6 +10,7 @@ import '../../../../core/widgets/app_shimmer.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../../data/datasources/reports_remote_datasource.dart';
 import '../../data/models/report_catalog_model.dart';
+import '../../data/models/report_filter_config.dart';
 import '../bloc/reports_bloc.dart';
 import '../bloc/reports_event.dart';
 import '../bloc/reports_state.dart';
@@ -150,6 +151,7 @@ class _ReportsViewState extends State<_ReportsView>
     BuildContext context,
     ReportItemModel report,
   ) {
+    context.read<ReportsBloc>().add(SetActiveReportKind(report.exportKind));
     context.read<ReportsBloc>().add(
           RunReportCsv(
             exportKind: report.exportKind,
@@ -166,6 +168,7 @@ class _ReportsViewState extends State<_ReportsView>
     final same = _selectedExportKind == report.exportKind;
     if (!same) {
       setState(() => _selectedExportKind = report.exportKind);
+      context.read<ReportsBloc>().add(SetActiveReportKind(report.exportKind));
     }
     if (!same || forceReload) {
       _runSelectedReport(context, report);
@@ -182,8 +185,12 @@ class _ReportsViewState extends State<_ReportsView>
       return;
     }
 
+    final activeKind = _selectedExportKind ??
+        state.activeExportKind ??
+        reports.first.exportKind;
+    final filters = state.filtersFor(activeKind);
     final catalogKey =
-        '${state.catalog.generatedAt}|${state.selectedDateRange}|${state.selectedZoneId}|${state.selectedClusterId}|${state.selectedClientType}|${state.selectedFunction}|${state.selectedStatus}|${reports.map((r) => r.exportKind).join(',')}';
+        '${state.catalog.generatedAt}|$activeKind|${filters.dateRange}|${filters.zoneId}|${filters.clusterId}|${filters.clientType}|${filters.function}|${filters.status}|${reports.map((r) => r.exportKind).join(',')}';
 
     final stillValid =
         reports.any((r) => r.exportKind == _selectedExportKind);
@@ -234,12 +241,13 @@ class _ReportsViewState extends State<_ReportsView>
             }
           },
           builder: (context, state) {
+            if (state is ReportsLoaded) {
+              // Nested scroll: header + scope collapse; report chips stay pinned.
+              return _buildLoadedContent(context, state);
+            }
             return Column(
               children: [
-                // Header (with 3D illustration and slide-down entrance)
                 _buildHeader(context, state),
-
-                // Body content
                 Expanded(
                   child: Builder(
                     builder: (ctx) {
@@ -248,9 +256,6 @@ class _ReportsViewState extends State<_ReportsView>
                       }
                       if (state is ReportsError) {
                         return _buildErrorView(context, state.message);
-                      }
-                      if (state is ReportsLoaded) {
-                        return _buildLoadedContent(context, state);
                       }
                       return const SizedBox.shrink();
                     },
@@ -444,39 +449,24 @@ class _ReportsViewState extends State<_ReportsView>
     );
   }
 
-  int _activeFiltersCount(ReportsLoaded state) {
-    int count = 0;
-    if (state.selectedDateRange != 'last_30') count++;
-    if (state.selectedZoneId != null) count++;
-    if (state.selectedClusterId != null) count++;
-    if (state.selectedClientType != null) count++;
-    if (state.selectedFunction != null) count++;
-    if (state.selectedStatus != null) count++;
-    return count;
+  String _dateRangeLabel(String key) {
+    switch (key) {
+      case 'last_7':
+        return 'Last 7 Days';
+      case 'last_90':
+        return 'Last 90 Days';
+      case 'this_month':
+        return 'This Month';
+      case 'all':
+        return 'All Time';
+      default:
+        return 'Last 30 Days';
+    }
   }
 
   Widget _buildLoadedContent(BuildContext context, ReportsLoaded state) {
     final catalog = state.catalog;
-    final activeCount = _activeFiltersCount(state);
     final displayedReports = _displayedReports(state);
-
-    String dateRangeLabel;
-    switch (state.selectedDateRange) {
-      case 'last_7':
-        dateRangeLabel = 'Last 7 Days';
-        break;
-      case 'last_90':
-        dateRangeLabel = 'Last 90 Days';
-        break;
-      case 'this_month':
-        dateRangeLabel = 'This Month';
-        break;
-      case 'all':
-        dateRangeLabel = 'All Time';
-        break;
-      default:
-        dateRangeLabel = 'Last 30 Days';
-    }
 
     final ReportItemModel? selected = displayedReports.isEmpty
         ? null
@@ -487,174 +477,168 @@ class _ReportsViewState extends State<_ReportsView>
             orElse: () => displayedReports.first,
           );
 
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: SlideTransition(
-            position: _scopeSlideAnimation,
-            child: FadeTransition(
-              opacity: _scopeFadeAnimation,
-              child: InkWell(
-                onTap: () {
-                  _pendingCsvReload = true;
-                  _openFilterBottomSheet(context, state);
-                },
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
+    final activeKind = selected?.exportKind;
+    final filterConfig = ReportFilterConfig.forExportKind(activeKind ?? 'sites');
+    final activeFilters = state.filtersFor(activeKind);
+    final activeCount = activeFilters.activeCount(filterConfig);
+    final dateRangeLabel = _dateRangeLabel(activeFilters.dateRange);
+
+    final content = NestedScrollView(
+      headerSliverBuilder: (context, innerBoxIsScrolled) {
+        return [
+          SliverToBoxAdapter(child: _buildHeader(context, state)),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: SlideTransition(
+                position: _scopeSlideAnimation,
+                child: FadeTransition(
+                  opacity: _scopeFadeAnimation,
+                  child: InkWell(
+                    onTap: () {
+                      _openFilterBottomSheet(context, state);
+                    },
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: _kBorder),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF1E293B).withValues(alpha: 0.03),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
                       ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(
-                          Icons.apartment_rounded,
-                          size: 16,
-                          color: _kBlue,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '${catalog.scopeSites} Sites in Scope',
-                        style: GoogleFonts.outfit(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF0F172A),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          dateRangeLabel,
-                          style: GoogleFonts.outfit(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: _kSlate,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: _kBorder),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF1E293B)
+                                .withValues(alpha: 0.03),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
                           ),
-                        ),
+                        ],
                       ),
-                      const Spacer(),
-                      if (activeCount > 0)
-                        InkWell(
-                          onTap: () {
-                            _pendingCsvReload = true;
-                            context
-                                .read<ReportsBloc>()
-                                .add(const ResetAllReportFilters());
-                          },
-                          borderRadius: BorderRadius.circular(6),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEFF6FF),
+                              borderRadius: BorderRadius.circular(8),
                             ),
-                            child: Text(
-                              'Clear',
-                              style: GoogleFonts.outfit(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.redAccent,
+                            child: const Icon(
+                              Icons.apartment_rounded,
+                              size: 16,
+                              color: _kBlue,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${catalog.scopeSites} Sites in Scope',
+                            style: GoogleFonts.outfit(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF0F172A),
+                            ),
+                          ),
+                          if (filterConfig.dateRange) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                dateRangeLabel,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: _kSlate,
+                                ),
                               ),
                             ),
+                          ],
+                          const Spacer(),
+                          if (activeCount > 0 && activeKind != null)
+                            InkWell(
+                              onTap: () {
+                                _pendingCsvReload = true;
+                                context
+                                    .read<ReportsBloc>()
+                                    .add(ResetReportFilters(activeKind));
+                              },
+                              borderRadius: BorderRadius.circular(6),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                child: Text(
+                                  'Clear',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.redAccent,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: activeCount > 0
+                                  ? const Color(0xFFEFF6FF)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Icon(
+                              Icons.tune_rounded,
+                              size: 16,
+                              color: activeCount > 0 ? _kBlue : _kSlate,
+                            ),
                           ),
-                        ),
-                      const SizedBox(width: 4),
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: activeCount > 0
-                              ? const Color(0xFFEFF6FF)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Icon(
-                          Icons.tune_rounded,
-                          size: 16,
-                          color: activeCount > 0 ? _kBlue : _kSlate,
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 12),
-
-        // ── Report chips ──────────────────────────────────────────────────
-        if (displayedReports.isNotEmpty)
-          SizedBox(
-            height: 40,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: displayedReports.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (ctx, idx) {
-                final report = displayedReports[idx];
-                final isSelected = report.exportKind ==
-                    (_selectedExportKind ?? displayedReports.first.exportKind);
-                final isRunning = state.isRunningReport &&
-                    state.runningExportKind == report.exportKind;
-
-                return _ReportChip(
-                  label: report.title,
-                  countLabel: report.countDisplay,
-                  selected: isSelected,
-                  isLoading: isRunning,
-                  onTap: () => _selectReportChip(context, report),
-                );
-              },
-            ),
-          ),
-
-        const SizedBox(height: 10),
-
-        // ── Selected report details (auto-loaded) ─────────────────────────
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: _kBorder),
-                ),
-                child: _buildReportDetailPane(state, selected),
+          if (displayedReports.isNotEmpty)
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _StickyReportChipsDelegate(
+                reports: displayedReports,
+                selectedExportKind: _selectedExportKind ??
+                    displayedReports.first.exportKind,
+                isRunningReport: state.isRunningReport,
+                runningExportKind: state.runningExportKind,
+                onSelect: (report) => _selectReportChip(context, report),
               ),
+            )
+          else
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
+        ];
+      },
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: _kBorder),
             ),
+            child: _buildReportDetailPane(state, selected),
           ),
         ),
-      ],
+      ),
     );
 
     return Stack(
@@ -795,6 +779,7 @@ class _ReportsViewState extends State<_ReportsView>
       title: title,
       csvContent: csv,
       showBackButton: false,
+      nestUnderParentScroll: true,
     );
   }
 
@@ -802,13 +787,28 @@ class _ReportsViewState extends State<_ReportsView>
     BuildContext context,
     ReportsLoaded state,
   ) {
+    final exportKind = _selectedExportKind ??
+        state.activeExportKind ??
+        state.catalog.reports.firstOrNull?.exportKind ??
+        'sites';
+    final config = ReportFilterConfig.forExportKind(exportKind);
+    final initial = state.filtersFor(exportKind);
+
+    // Draft selections for THIS report only — API runs on Apply / Reset.
+    var draftDateRange = initial.dateRange;
+    String? draftZoneId = initial.zoneId;
+    String? draftClusterId = initial.clusterId;
+    String? draftClientType = initial.clientType;
+    String? draftStatus = initial.status;
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         var currentMeta = MetaService.instance.meta;
-        bool isMetaLoading = !MetaService.instance.isLoaded || currentMeta.zones.isEmpty;
+        bool isMetaLoading =
+            !MetaService.instance.isLoaded || currentMeta.zones.isEmpty;
 
         return StatefulBuilder(
           builder: (bottomSheetContext, setModalState) {
@@ -823,310 +823,318 @@ class _ReportsViewState extends State<_ReportsView>
               });
             }
 
-            return BlocProvider.value(
-              value: context.read<ReportsBloc>(),
-              child: BlocBuilder<ReportsBloc, ReportsState>(
-                builder: (blocContext, bottomSheetState) {
-                  if (bottomSheetState is! ReportsLoaded) return const SizedBox.shrink();
-                  final currentActiveCount = _activeFiltersCount(bottomSheetState);
+            final draftValues = ReportFilterValues(
+              dateRange: draftDateRange,
+              zoneId: draftZoneId,
+              clusterId: draftClusterId,
+              clientType: draftClientType,
+              status: draftStatus,
+            );
+            final draftActiveCount = draftValues.activeCount(config);
 
-                  final dateRangeOptions = const <DropdownItemOption<String?>>[
-                    DropdownItemOption(value: 'last_7', label: 'Last 7 Days'),
-                    DropdownItemOption(value: 'last_30', label: 'Last 30 Days'),
-                    DropdownItemOption(value: 'last_90', label: 'Last 90 Days'),
-                    DropdownItemOption(value: 'this_month', label: 'This Month'),
-                    DropdownItemOption(value: 'all', label: 'All Time'),
-                  ];
+            final dateRangeOptions = const <DropdownItemOption<String?>>[
+              DropdownItemOption(value: 'last_7', label: 'Last 7 Days'),
+              DropdownItemOption(value: 'last_30', label: 'Last 30 Days'),
+              DropdownItemOption(value: 'last_90', label: 'Last 90 Days'),
+              DropdownItemOption(value: 'this_month', label: 'This Month'),
+              DropdownItemOption(value: 'all', label: 'All Time'),
+            ];
 
-                  final zoneOptions = <DropdownItemOption<String?>>[
-                    const DropdownItemOption(value: null, label: 'All Zones'),
-                    ...currentMeta.zones.map((z) => DropdownItemOption(value: z.id, label: z.name)),
-                  ];
+            final zoneOptions = <DropdownItemOption<String?>>[
+              const DropdownItemOption(value: null, label: 'All Zones'),
+              ...currentMeta.zones
+                  .map((z) => DropdownItemOption(value: z.id, label: z.name)),
+            ];
 
-                  final groupClusterOptions = <DropdownItemOption<String?>>[
-                    const DropdownItemOption(value: null, label: 'All Groups'),
-                    ...currentMeta.clusters
-                        .where((c) => bottomSheetState.selectedZoneId == null || c.zoneId == bottomSheetState.selectedZoneId)
-                        .map((c) => DropdownItemOption(value: c.parentId ?? c.id, label: c.name)),
-                  ];
+            final clustersInZone = currentMeta.clustersForZone(draftZoneId);
+            final clusterOptions = <DropdownItemOption<String?>>[
+              const DropdownItemOption(value: null, label: 'All Clusters'),
+              ...clustersInZone.map(
+                (c) => DropdownItemOption(value: c.id, label: c.name),
+              ),
+            ];
 
-                  final clusterOptions = <DropdownItemOption<String?>>[
-                    const DropdownItemOption(value: null, label: 'All Clusters'),
-                    ...currentMeta
-                        .clustersForZone(bottomSheetState.selectedZoneId)
-                        .map((c) => DropdownItemOption(value: c.id, label: c.name)),
-                  ];
+            final clientTypeOptions = const <DropdownItemOption<String?>>[
+              DropdownItemOption(value: null, label: 'All Types'),
+              DropdownItemOption(value: 'A+', label: 'A+'),
+              DropdownItemOption(value: 'A', label: 'A'),
+              DropdownItemOption(value: 'B', label: 'B'),
+              DropdownItemOption(value: 'C', label: 'C'),
+            ];
 
-                  final clientTypeOptions = const <DropdownItemOption<String?>>[
-                    DropdownItemOption(value: null, label: 'All Types'),
-                    DropdownItemOption(value: 'A+', label: 'A+'),
-                    DropdownItemOption(value: 'A', label: 'A'),
-                    DropdownItemOption(value: 'B', label: 'B'),
-                    DropdownItemOption(value: 'C', label: 'C'),
-                  ];
+            final statusOptions = const <DropdownItemOption<String?>>[
+              DropdownItemOption(value: null, label: 'All Statuses'),
+              DropdownItemOption(value: 'LIVE', label: 'Live'),
+              DropdownItemOption(
+                  value: 'PRE_TRANSITION', label: 'Pre-Transition'),
+              DropdownItemOption(
+                  value: 'POST_TRANSITION', label: 'Post-Transition'),
+              DropdownItemOption(value: 'READY', label: 'Ready'),
+              DropdownItemOption(value: 'INACTIVE', label: 'Inactive'),
+              DropdownItemOption(value: 'DRAFT', label: 'Draft'),
+            ];
 
-                  final functionOptions = const <DropdownItemOption<String?>>[
-                    DropdownItemOption(value: null, label: 'All Functions'),
-                    DropdownItemOption(value: 'OPERATIONS', label: 'Operations'),
-                    DropdownItemOption(value: 'TRANSITION', label: 'Transition / L&D'),
-                    DropdownItemOption(value: 'EHS', label: 'EHS'),
-                    DropdownItemOption(value: 'HR', label: 'HR'),
-                    DropdownItemOption(value: 'MACHINE_TECHNICIAN', label: 'SCM - Equipments'),
-                  ];
+            final filterFields = <Widget>[];
+            if (config.dateRange) {
+              filterFields.addAll([
+                _buildDropdownField<String?>(
+                  label: 'Date Range',
+                  selectedValue: draftDateRange,
+                  options: dateRangeOptions,
+                  onSelect: (val) {
+                    if (val == null) return;
+                    setModalState(() => draftDateRange = val);
+                  },
+                ),
+                const SizedBox(height: 12),
+              ]);
+            }
+            if (config.zone) {
+              filterFields.addAll([
+                _buildDropdownField<String?>(
+                  key: const ValueKey('reports-filter-zone'),
+                  label: 'Zone',
+                  selectedValue: draftZoneId,
+                  options: zoneOptions,
+                  onSelect: (id) {
+                    setModalState(() {
+                      draftZoneId = id;
+                      draftClusterId = null;
+                    });
+                  },
+                ),
+                const SizedBox(height: 12),
+              ]);
+            }
+            if (config.cluster) {
+              filterFields.addAll([
+                _buildDropdownField<String?>(
+                  key: ValueKey('reports-filter-cluster-$draftClusterId'),
+                  label: 'Cluster',
+                  selectedValue: draftClusterId,
+                  options: clusterOptions,
+                  onSelect: (id) {
+                    setModalState(() => draftClusterId = id);
+                  },
+                ),
+                const SizedBox(height: 12),
+              ]);
+            }
+            if (config.clientType) {
+              filterFields.addAll([
+                _buildDropdownField<String?>(
+                  label: 'Client Type',
+                  selectedValue: draftClientType,
+                  options: clientTypeOptions,
+                  onSelect: (val) {
+                    setModalState(() => draftClientType = val);
+                  },
+                ),
+                const SizedBox(height: 12),
+              ]);
+            }
+            if (config.status) {
+              filterFields.addAll([
+                _buildDropdownField<String?>(
+                  label: exportKind.toLowerCase().contains('site')
+                      ? 'Site Status'
+                      : 'Status',
+                  selectedValue: draftStatus,
+                  options: statusOptions,
+                  onSelect: (val) {
+                    setModalState(() => draftStatus = val);
+                  },
+                ),
+                const SizedBox(height: 12),
+              ]);
+            }
+            filterFields.add(const SizedBox(height: 8));
 
-                  final statusOptions = const <DropdownItemOption<String?>>[
-                    DropdownItemOption(value: null, label: 'All Statuses'),
-                    DropdownItemOption(value: 'LIVE', label: 'Live'),
-                    DropdownItemOption(value: 'PRE_TRANSITION', label: 'Pre-Transition'),
-                    DropdownItemOption(value: 'POST_TRANSITION', label: 'Post-Transition'),
-                    DropdownItemOption(value: 'READY', label: 'Ready'),
-                    DropdownItemOption(value: 'INACTIVE', label: 'Inactive'),
-                    DropdownItemOption(value: 'DRAFT', label: 'Draft'),
-                  ];
-
-                  return Container(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+            return Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+              ),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                12,
+                20,
+                MediaQuery.viewInsetsOf(ctx).bottom + 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                    ),
-                    padding: EdgeInsets.fromLTRB(
-                      20,
-                      12,
-                      20,
-                      MediaQuery.viewInsetsOf(ctx).bottom + 20,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Handle
-                        Center(
-                          child: Container(
-                            width: 38,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFCBD5E1),
-                              borderRadius: BorderRadius.circular(2),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.tune_rounded,
+                              size: 20, color: _kBlue),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Report Filters',
+                            style: GoogleFonts.outfit(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF0F172A),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Header Row
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.tune_rounded, size: 20, color: _kBlue),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Report Filters',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF0F172A),
-                                  ),
+                          if (draftActiveCount > 0) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEFF6FF),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                    color: const Color(0xFFBFDBFE)),
+                              ),
+                              child: Text(
+                                '$draftActiveCount active',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: _kBlue,
                                 ),
-                                if (currentActiveCount > 0) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFEFF6FF),
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          if (draftActiveCount > 0)
+                            TextButton(
+                              onPressed: () {
+                                _pendingCsvReload = true;
+                                context
+                                    .read<ReportsBloc>()
+                                    .add(ResetReportFilters(exportKind));
+                                Navigator.of(ctx).pop();
+                              },
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFFEF4444),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                              ),
+                              child: Text(
+                                'Reset',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            color: const Color(0xFF64748B),
+                            onPressed: () => Navigator.of(ctx).pop(),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                  const SizedBox(height: 14),
+                  Flexible(
+                    child: isMetaLoading
+                        ? Padding(
+                            padding:
+                                const EdgeInsets.symmetric(vertical: 36),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SizedBox(
+                                    width: 28,
+                                    height: 28,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.6,
+                                      color: _kBlue,
                                     ),
-                                    child: Text(
-                                      '$currentActiveCount active',
-                                      style: GoogleFonts.outfit(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: _kBlue,
-                                      ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    'Loading filter options...',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: const Color(0xFF0F172A),
                                     ),
                                   ),
                                 ],
-                              ],
+                              ),
                             ),
-                            Row(
-                              children: [
-                                if (currentActiveCount > 0)
-                                  TextButton(
-                                    onPressed: () {
-                                      blocContext.read<ReportsBloc>().add(const ResetAllReportFilters());
-                                    },
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: const Color(0xFFEF4444),
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    ),
-                                    child: Text(
-                                      'Reset',
-                                      style: GoogleFonts.outfit(fontSize: 13, fontWeight: FontWeight.w600),
-                                    ),
-                                  ),
-                                IconButton(
-                                  icon: const Icon(Icons.close_rounded, size: 20),
-                                  color: const Color(0xFF64748B),
-                                  onPressed: () => Navigator.of(ctx).pop(),
-                                ),
-                              ],
+                          )
+                        : SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: filterFields,
                             ),
-                          ],
-                        ),
-                        const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                        const SizedBox(height: 14),
-
-                        // Filter Fields (Scrollable or Loader if fetching)
-                        Flexible(
-                          child: isMetaLoading
-                              ? Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 36),
-                                  child: Center(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const SizedBox(
-                                          width: 28,
-                                          height: 28,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2.6,
-                                            color: _kBlue,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 14),
-                                        Text(
-                                          'Loading filter options...',
-                                          style: GoogleFonts.outfit(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: const Color(0xFF0F172A),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          'Fetching zones and clusters from server...',
-                                          style: GoogleFonts.outfit(
-                                            fontSize: 11.5,
-                                            color: _kSlate,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                )
-                              : SingleChildScrollView(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      _buildDropdownField<String?>(
-                                        label: 'Date Range',
-                                        selectedValue: bottomSheetState.selectedDateRange,
-                                        options: dateRangeOptions,
-                                        onSelect: (val) {
-                                          if (val != null) {
-                                            blocContext.read<ReportsBloc>().add(ChangeDateRange(val));
-                                          }
-                                        },
-                                      ),
-                                      const SizedBox(height: 12),
-                                      _buildDropdownField<String?>(
-                                        label: 'Zone',
-                                        selectedValue: bottomSheetState.selectedZoneId,
-                                        options: zoneOptions,
-                                        onSelect: (id) {
-                                          blocContext.read<ReportsBloc>().add(ChangeZoneFilter(id));
-                                        },
-                                      ),
-                                      const SizedBox(height: 12),
-                                      _buildDropdownField<String?>(
-                                        label: 'Group Cluster',
-                                        selectedValue: null,
-                                        options: groupClusterOptions,
-                                        onSelect: (_) {},
-                                      ),
-                                      const SizedBox(height: 12),
-                                      _buildDropdownField<String?>(
-                                        label: 'Cluster',
-                                        selectedValue: bottomSheetState.selectedClusterId,
-                                        options: clusterOptions,
-                                        onSelect: (id) {
-                                          blocContext.read<ReportsBloc>().add(ChangeClusterFilter(id));
-                                        },
-                                      ),
-                                      const SizedBox(height: 12),
-                                      _buildDropdownField<String?>(
-                                        label: 'Client Type',
-                                        selectedValue: bottomSheetState.selectedClientType,
-                                        options: clientTypeOptions,
-                                        onSelect: (val) {
-                                          blocContext.read<ReportsBloc>().add(ChangeClientTypeFilter(val));
-                                        },
-                                      ),
-                                      const SizedBox(height: 12),
-                                      _buildDropdownField<String?>(
-                                        label: 'Function',
-                                        selectedValue: bottomSheetState.selectedFunction,
-                                        options: functionOptions,
-                                        onSelect: (val) {
-                                          blocContext.read<ReportsBloc>().add(ChangeFunctionFilter(val));
-                                        },
-                                      ),
-                                      const SizedBox(height: 12),
-                                      _buildDropdownField<String?>(
-                                        label: 'Status',
-                                        selectedValue: bottomSheetState.selectedStatus,
-                                        options: statusOptions,
-                                        onSelect: (val) {
-                                          blocContext.read<ReportsBloc>().add(ChangeStatusFilter(val));
-                                        },
-                                      ),
-                                      const SizedBox(height: 20),
-                                    ],
-                                  ),
-                                ),
-                        ),
-
-                        // Apply Button (with loader indicator while filtering)
-                        SizedBox(
-                          width: double.infinity,
-                          height: 46,
-                          child: ElevatedButton(
-                            onPressed: isMetaLoading
-                                ? null
-                                : () {
-                                    blocContext.read<ReportsBloc>().add(const LoadReportCatalog(isRefresh: true));
-                                    Navigator.of(ctx).pop();
-                                  },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _kBlue,
-                              foregroundColor: Colors.white,
-                              disabledBackgroundColor: const Color(0xFF94A3B8),
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            child: bottomSheetState.isFiltering
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Text(
-                                    'Apply Filters',
-                                    style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.w700),
-                                  ),
                           ),
+                  ),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton(
+                      onPressed: isMetaLoading
+                          ? null
+                          : () {
+                              _pendingCsvReload = true;
+                              context.read<ReportsBloc>().add(
+                                    ApplyReportFilters(
+                                      exportKind: exportKind,
+                                      filters: ReportFilterValues(
+                                        dateRange: draftDateRange,
+                                        zoneId: draftZoneId,
+                                        clusterId: draftClusterId,
+                                        clientType: draftClientType,
+                                        status: draftStatus,
+                                      ),
+                                    ),
+                                  );
+                              Navigator.of(ctx).pop();
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _kBlue,
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: const Color(0xFF94A3B8),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                      ],
+                      ),
+                      child: Text(
+                        'Apply Filters',
+                        style: GoogleFonts.outfit(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                  );
-                },
+                  ),
+                ],
               ),
             );
           },
@@ -1136,6 +1144,7 @@ class _ReportsViewState extends State<_ReportsView>
   }
 
   Widget _buildDropdownField<T>({
+    Key? key,
     required String label,
     required T? selectedValue,
     required List<DropdownItemOption<T>> options,
@@ -1143,6 +1152,7 @@ class _ReportsViewState extends State<_ReportsView>
     bool enableSearch = true,
   }) {
     return CustomDropdownButton2<T>(
+      key: key,
       label: label,
       selectedValue: selectedValue,
       options: options,
@@ -1187,6 +1197,76 @@ class _ReportsViewState extends State<_ReportsView>
         ),
       ),
     );
+  }
+}
+
+class _StickyReportChipsDelegate extends SliverPersistentHeaderDelegate {
+  final List<ReportItemModel> reports;
+  final String selectedExportKind;
+  final bool isRunningReport;
+  final String? runningExportKind;
+  final ValueChanged<ReportItemModel> onSelect;
+
+  _StickyReportChipsDelegate({
+    required this.reports,
+    required this.selectedExportKind,
+    required this.isRunningReport,
+    required this.runningExportKind,
+    required this.onSelect,
+  });
+
+  static const double _extent = 56;
+
+  @override
+  double get minExtent => _extent;
+
+  @override
+  double get maxExtent => _extent;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Material(
+      color: const Color(0xFFF8FAFC),
+      elevation: overlapsContent ? 1.5 : 0,
+      shadowColor: Colors.black26,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 8),
+        child: SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: reports.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (ctx, idx) {
+              final report = reports[idx];
+              final isSelected = report.exportKind == selectedExportKind;
+              final isRunning =
+                  isRunningReport && runningExportKind == report.exportKind;
+              return _ReportChip(
+                label: report.title,
+                countLabel: report.countDisplay,
+                selected: isSelected,
+                isLoading: isRunning,
+                onTap: () => onSelect(report),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _StickyReportChipsDelegate oldDelegate) {
+    return reports != oldDelegate.reports ||
+        selectedExportKind != oldDelegate.selectedExportKind ||
+        isRunningReport != oldDelegate.isRunningReport ||
+        runningExportKind != oldDelegate.runningExportKind;
   }
 }
 

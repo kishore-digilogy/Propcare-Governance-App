@@ -43,6 +43,7 @@ void main() {
     await LocationTrackingService.instance.stopTracking();
     LocationTrackingService.mockPingSender = null;
     LocationTrackingService.mockBatchPingSender = null;
+    LocationTrackingService.mockRateLimited = false;
     LocationTrackingService.testDatabase = null;
     LocationTrackingService.testPingInterval = null;
     LocationTrackingService.testBatchPointGap = null;
@@ -956,6 +957,43 @@ void main() {
         await LocationTrackingService.instance
             .ensureAllPendingPingsSyncedForCheckout();
         expect(sentSizes, equals([30, 5]));
+        expect(await repo.getPendingLocations(limit: 100), isEmpty);
+      },
+    );
+
+    test(
+      'checkout flush stops immediately on HTTP 429 instead of retrying forever',
+      () async {
+        LocationTrackingService.testPingInterval = const Duration(minutes: 5);
+        LocationTrackingService.mockRateLimited = true;
+
+        await LocationTrackingService.instance.startTracking(
+          activityId: 'act-429-checkout',
+          siteName: 'Rate Limit Site',
+        );
+
+        final repo = TrackingRepository(testDb);
+        await repo.insertLocationRecord(
+          LocationRecord(
+            id: 'pending-429-pt',
+            employeeId: 'current_user',
+            sessionId: 'act-429-checkout',
+            latitude: 12.9710,
+            longitude: 80.2190,
+            accuracy: 10.0,
+            battery: 85,
+            platform: 'app',
+            movementStatus: MovementStatus.moving,
+            recordedAt: DateTime.now().subtract(const Duration(minutes: 1)),
+            syncStatus: 'pending',
+            gpsEnabled: true,
+            locationPermission: 'granted',
+          ),
+        );
+
+        await LocationTrackingService.instance
+            .ensureAllPendingPingsSyncedForCheckout()
+            .timeout(const Duration(seconds: 3));
         expect(await repo.getPendingLocations(limit: 100), isEmpty);
       },
     );

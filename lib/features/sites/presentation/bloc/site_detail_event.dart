@@ -67,3 +67,18 @@ class SubmitLifecycle extends SiteDetailEvent {
   List<Object?> get props => [siteId, action, reason];
 }
 
+class SubmitManpower extends SiteDetailEvent {
+  final String siteId;
+  final int manpowerRequired;
+  final int manpowerDeployed;
+
+  const SubmitManpower({
+    required this.siteId,
+    required this.manpowerRequired,
+    required this.manpowerDeployed,
+  });
+
+  @override
+  List<Object?> get props => [siteId, manpowerRequired, manpowerDeployed];
+}
+
