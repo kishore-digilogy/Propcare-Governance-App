@@ -40,6 +40,34 @@ class AppErrorHandler {
         lower.contains('access restricted');
   }
 
+  /// Server `error` / `message` from a failed API response, if present.
+  static String apiErrorMessage(
+    dynamic error, {
+    String fallback = 'Something went wrong. Please try again.',
+  }) {
+    dynamic data;
+    if (error is DioException) {
+      data = error.response?.data;
+    }
+    if (data is String && data.trim().startsWith('{')) {
+      try {
+        data = jsonDecode(data);
+      } catch (_) {}
+    }
+    if (data is Map) {
+      for (final key in ['error', 'message']) {
+        final value = data[key]?.toString().trim() ?? '';
+        if (value.isNotEmpty && value.toLowerCase() != 'null') return value;
+      }
+    }
+    final text = error?.toString().replaceAll('Exception: ', '').trim() ?? '';
+    if (text.isEmpty) return fallback;
+    if (text.contains('403') || text.toLowerCase().contains('forbidden')) {
+      return fallback;
+    }
+    return text;
+  }
+
   /// Best-effort API path for logging (e.g. `/reports/transition.csv`).
   static String apiPathOf(dynamic error) {
     if (error is DioException) {

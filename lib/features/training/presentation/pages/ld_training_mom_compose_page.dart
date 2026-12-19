@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/errors/error_handler.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../../../mom/data/datasources/governance_tickets_remote_datasource.dart';
@@ -296,7 +297,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
       AppSnackBar.error(
         context,
         title: operations ? 'Save failed' : 'Raise Ticket failed',
-        message: e.toString().replaceAll('Exception: ', ''),
+        message: AppErrorHandler.apiErrorMessage(e),
       );
     }
   }
@@ -327,7 +328,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
       AppSnackBar.error(
         context,
         title: 'Status update failed',
-        message: e.toString().replaceAll('Exception: ', ''),
+        message: AppErrorHandler.apiErrorMessage(e),
       );
     }
   }

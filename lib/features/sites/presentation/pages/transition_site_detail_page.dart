@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/errors/error_handler.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/services/user_service.dart';
 import '../../../../core/storage/hive_storage.dart';
@@ -2879,7 +2880,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
       AppSnackBar.error(
         this.context,
         title: operations ? 'Save failed' : 'Raise Ticket failed',
-        message: e.toString().replaceAll('Exception: ', ''),
+        message: AppErrorHandler.apiErrorMessage(e),
       );
     } finally {
       if (mounted) setState(() => _raisingTicketKey = null);
@@ -2905,7 +2906,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
       AppSnackBar.error(
         this.context,
         title: 'Status update failed',
-        message: e.toString().replaceAll('Exception: ', ''),
+        message: AppErrorHandler.apiErrorMessage(e),
       );
     } finally {
       if (mounted) setState(() => _completingMomTicketId = null);

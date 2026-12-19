@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/errors/error_handler.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../../data/datasources/governance_tickets_remote_datasource.dart';
@@ -69,12 +70,14 @@ class MomActivityFormView extends StatefulWidget {
   final MomSiteItemModel site;
   final List<MomActivityModel> activities;
   final MomActivityModel activity;
+  final GovernanceTicketsRemoteDataSource? ticketsDataSource;
 
   const MomActivityFormView({
     super.key,
     required this.site,
     required this.activities,
     required this.activity,
+    this.ticketsDataSource,
   });
 
   @override
@@ -98,7 +101,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       TextEditingController();
   final TextEditingController _closingController = TextEditingController();
   final List<_EditableMomPoint> _points = [];
-  final _ticketsDs = GovernanceTicketsRemoteDataSourceImpl();
+  late final GovernanceTicketsRemoteDataSource _ticketsDs;
   List<GovernanceTicketModel> _tickets = [];
   bool _ticketsLoading = false;
   bool _ticketsFetchAttempted = false;
@@ -108,6 +111,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
   @override
   void initState() {
     super.initState();
+    _ticketsDs =
+        widget.ticketsDataSource ?? GovernanceTicketsRemoteDataSourceImpl();
     _initFormData();
   }
 
@@ -227,6 +232,14 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       p.dispose();
     }
     _points.clear();
+    // Sent MOM rows come from GET /mom/tickets. Draft MOM keeps the form list.
+    if (!act.isSent) {
+      _addMomPoints(act);
+    }
+    _loadTickets();
+  }
+
+  void _addMomPoints(MomActivityModel act) {
     for (final mp in act.mom.points) {
       _points.add(
         _EditableMomPoint(
@@ -241,7 +254,6 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         ),
       );
     }
-    _loadTickets();
   }
 
   Future<void> _loadTickets() async {
@@ -254,17 +266,53 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           await _ticketsDs.getActivityTickets(activityId: activityId);
       if (!mounted) return;
       setState(() {
-        _tickets = list;
+        _tickets = uniqueGovernanceTickets(list);
         _ticketsLoading = false;
-        _linkTicketsToExistingPoints();
-        _seedPointsFromTickets();
+        if (widget.activity.isSent) {
+          if (_tickets.isEmpty) {
+            _addMomPoints(widget.activity);
+          } else {
+            _replacePointsFromTickets();
+          }
+        } else {
+          _linkTicketsToExistingPoints();
+          _seedPointsFromTickets();
+        }
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _tickets = [];
         _ticketsLoading = false;
+        if (widget.activity.isSent && _points.isEmpty) {
+          _addMomPoints(widget.activity);
+        }
       });
+    }
+  }
+
+  void _replacePointsFromTickets() {
+    for (final p in _points) {
+      p.dispose();
+    }
+    _points.clear();
+    for (final ticket in _tickets) {
+      final description = ticket.issueDescription.trim();
+      if (description.isEmpty) continue;
+      _points.add(
+        _EditableMomPoint(
+          id: (ticket.pointId ?? '').trim().isNotEmpty
+              ? ticket.pointId!.trim()
+              : ticket.resolvedMomTicketId,
+          status: ticket.isCompleted ? 'DONE' : 'OPEN',
+          issueId: ticket.resolvedMomTicketId,
+          raiseTicket: true,
+          ticketRaisedAt: ticket.createdAt,
+          point: description,
+          department: momDepartmentLabel(ticket.department),
+          targetDate: ticket.targetDate,
+        ),
+      );
     }
   }
 
@@ -319,6 +367,9 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             p.issueId == ticket.resolvedMomTicketId) {
           return true;
         }
+        final sameText = p.pointController.text.trim().toLowerCase() ==
+            ticket.issueDescription.trim().toLowerCase();
+        if (sameText && ticket.issueDescription.trim().isNotEmpty) return true;
         return _ticketForPoint(p)?.resolvedMomTicketId ==
             ticket.resolvedMomTicketId;
       });
@@ -518,16 +569,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     return null;
   }
 
-  /// Mark-done PATCH needs MOM point id (`p-…`), never a ticket UUID.
-  String _resolveMomPointIdForMarkDone(_EditableMomPoint p) {
-    if (isMomPointId(p.id)) return p.id.trim();
-    final mp = _momPointForEditable(p);
-    if (mp != null && isMomPointId(mp.id)) return mp.id.trim();
-    if (mp != null && mp.id.trim().isNotEmpty) return mp.id.trim();
-    return '';
-  }
+  /// Status column: ticket status only.
 
-  /// Status column: ticket OPEN / no-ticket → Mark done; DONE → Reopen.
   Widget _buildPointStatusCell({required int index}) {
     final p = _points[index];
     final ticket = _ticketForPoint(p);
@@ -543,12 +586,6 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       }
       if (isMomPointId(momPoint.id)) p.id = momPoint.id;
     }
-
-    final momPointId = _resolveMomPointIdForMarkDone(p);
-    final updatingId = _momUpdatingPointId(context);
-    final busy = updatingId != null &&
-        momPointId.isNotEmpty &&
-        updatingId == momPointId;
 
     if (ticket?.isInternal == true) {
       final momTicketId = ticket!.resolvedMomTicketId;
@@ -566,58 +603,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       return const SizedBox.shrink();
     }
 
-    final ticketStatus = (ticket?.status ?? '').trim().toUpperCase();
-    final ticketFailed = ticket != null &&
-        (ticket.isFailed ||
-            (ticketStatus.isEmpty && (ticket.reason ?? '').trim().isNotEmpty));
-
-    // Ticket-only rows not on this MOM → no Mark done / Reopen.
-    final isForeignTicketOnly = momPoint == null &&
-        !isMomPointId(p.id) &&
-        (ticket != null || p.raiseTicket);
-
-    VoidCallback? onMarkDone;
-    VoidCallback? onReopen;
-
-    void patchStatus(String status) {
-      final id = _resolveMomPointIdForMarkDone(p);
-      if (id.isEmpty) {
-        AppSnackBar.error(
-          context,
-          title: status == 'DONE' ? 'Mark done' : 'Reopen',
-          message: 'Send the MOM first so this point can be updated.',
-        );
-        return;
-      }
-      // Optimistic local flip — no tickets/activity GET after PATCH.
-      setState(() {
-        p.id = id;
-        p.status = status;
-      });
-      _requestMomPointStatusUpdate(
-        activityId: widget.activity.id,
-        pointId: id,
-        status: status,
-      );
-    }
-
-    // Always show Mark done while OPEN (Ticket Raised + OPEN included).
-    // Completed header does not hide actions.
-    if (!isForeignTicketOnly) {
-      if (p.isDone) {
-        onReopen = () => patchStatus('OPEN');
-      } else if (!ticketFailed) {
-        onMarkDone = () => patchStatus('DONE');
-      }
-    }
-
     return MomPointTicketStatusCell(
       ticket: ticket,
       momStatus: p.status,
       pointDone: p.isDone,
-      onMarkDone: onMarkDone,
-      onReopen: onReopen,
-      actionBusy: busy,
     );
   }
 
@@ -2016,36 +2005,6 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             ],
           ),
         ),
-        if (isSent) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: const Color(0xFFDCFCE7),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFF86EFAC)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.check_circle_rounded,
-                  size: 14,
-                  color: Color(0xFF16A34A),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  'Completed',
-                  style: GoogleFonts.outfit(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF16A34A),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
         if (_points.isNotEmpty)
           Container(
             width: 28,
@@ -2207,7 +2166,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       AppSnackBar.error(
         context,
         title: operations ? 'Save failed' : 'Raise Ticket failed',
-        message: e.toString().replaceAll('Exception: ', ''),
+        message: AppErrorHandler.apiErrorMessage(e),
       );
     }
   }
@@ -2241,7 +2200,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       AppSnackBar.error(
         context,
         title: 'Status update failed',
-        message: e.toString().replaceAll('Exception: ', ''),
+        message: AppErrorHandler.apiErrorMessage(e),
       );
     }
   }
@@ -2711,35 +2670,6 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       ),
     );
   }
-
-  String? _momUpdatingPointId(BuildContext context) {
-    final state = context.watch<MomBloc>().state;
-    if (state is! MomLoaded) return null;
-    final id = state.updatingMomPointId;
-    if (id == null || id.isEmpty) return null;
-    return id;
-  }
-
-  void _requestMomPointStatusUpdate({
-    required String activityId,
-    required String pointId,
-    required String status,
-  }) {
-    final state = context.read<MomBloc>().state;
-    if (state is MomLoaded &&
-        state.updatingMomPointId != null &&
-        state.updatingMomPointId!.isNotEmpty) {
-      return;
-    }
-    context.read<MomBloc>().add(
-          UpdateMomPointStatusAction(
-            activityId: activityId,
-            pointId: pointId,
-            status: status,
-          ),
-        );
-  }
-
 
 }
 

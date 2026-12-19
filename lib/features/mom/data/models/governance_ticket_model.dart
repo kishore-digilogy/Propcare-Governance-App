@@ -144,6 +144,20 @@ class GovernanceTicketModel {
   }
 }
 
+/// Keep one row per ticket id.
+List<GovernanceTicketModel> uniqueGovernanceTickets(
+  List<GovernanceTicketModel> tickets,
+) {
+  final seen = <String>{};
+  final out = <GovernanceTicketModel>[];
+  for (final ticket in tickets) {
+    final id = ticket.resolvedMomTicketId.trim();
+    if (id.isEmpty || !seen.add(id)) continue;
+    out.add(ticket);
+  }
+  return out;
+}
+
 /// Strip optional `ticket-` prefix so MOM point ids match ticket records.
 String normalizeGovernanceTicketKey(String? id) {
   if (id == null || id.isEmpty) return '';

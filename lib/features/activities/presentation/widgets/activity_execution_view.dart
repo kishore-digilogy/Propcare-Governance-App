@@ -7,6 +7,7 @@ import '../../data/models/machinery_ppm_catalog.dart';
 import '../../data/services/activity_upload_service.dart';
 import '../bloc/activities_bloc.dart';
 import '../bloc/activities_event.dart';
+import '../../../../core/errors/error_handler.dart';
 import '../../../../core/services/location_tracking_service.dart';
 import '../../../../core/services/meta_service.dart';
 import '../../../../core/storage/hive_storage.dart';
@@ -133,24 +134,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
   /// Checklist is shown for Cluster Head when template exists, but never required.
   bool get _enforceChecklistValidation => !_isClusterHeadRole;
-
-  void _updateMomPointStatus({
-    required String activityId,
-    required String pointId,
-    required String status,
-  }) {
-    if (widget.updatingMomPointId != null &&
-        widget.updatingMomPointId!.isNotEmpty) {
-      return;
-    }
-    widget.bloc.add(
-      UpdateMomPointStatus(
-        activityId: activityId,
-        pointId: pointId,
-        status: status,
-      ),
-    );
-  }
 
   @override
   void initState() {
@@ -289,6 +272,21 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     }
     _pointControllers.clear();
     _points = [];
+    if (!act.isMomSent) {
+      _addMomPoints(mom, act);
+    }
+    _syncPointControllers();
+
+    // Closing Email Text — default to current user name from local storage
+    final defaultClosing = mom['closing']?.toString().isNotEmpty == true
+        ? mom['closing'].toString()
+        : _defaultClosingRemarks();
+    _closingController = TextEditingController(text: defaultClosing);
+
+    _loadTickets();
+  }
+
+  void _addMomPoints(Map mom, dynamic act) {
     if (mom['points'] is List && (mom['points'] as List).isNotEmpty) {
       for (final p in mom['points'] as List) {
         if (p is Map) {
@@ -320,15 +318,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         });
       }
     }
-    _syncPointControllers();
-
-    // Closing Email Text — default to current user name from local storage
-    final defaultClosing = mom['closing']?.toString().isNotEmpty == true
-        ? mom['closing'].toString()
-        : _defaultClosingRemarks();
-    _closingController = TextEditingController(text: defaultClosing);
-
-    _loadTickets();
   }
 
   @override
@@ -377,33 +366,16 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       if (newAct.isMomSent && !oldAct.isMomSent) {
         setState(() {
           _attachments = List.of(newAct.momAttachments);
-          // Refresh points from server MOM so ticket ids match activity tickets API.
-          if (newAct.momPoints.isNotEmpty) {
-            _points
-              ..clear()
-              ..addAll(
-                newAct.momPoints.map(
-                  (mp) => <String, String>{
-                    'id': mp.id,
-                    'point': mp.point,
-                    'department': momDepartmentLabel(mp.department),
-                    'targetDate': mp.targetDate,
-                    'status': mp.status,
-                    'issueId': mp.issueId ?? '',
-                    'raiseTicket': mp.raiseTicket.toString(),
-                    'ticketRaisedAt': mp.ticketRaisedAt ?? '',
-                  },
-                ),
-              );
-            _syncPointControllers();
-          }
+          _points.clear();
+          _syncPointControllers();
         });
-        // Hit tickets API again after Send MOM so Status / Reason appear.
         _loadTickets();
         Future<void>.delayed(const Duration(milliseconds: 600), () {
           if (mounted) _loadTickets();
         });
-      } else if (newAct.momPoints.isNotEmpty && _points.isEmpty) {
+      } else if (!newAct.isMomSent &&
+          newAct.momPoints.isNotEmpty &&
+          _points.isEmpty) {
         for (final mp in newAct.momPoints) {
           _points.add({
             'id': mp.id,
@@ -456,18 +428,53 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           await _ticketsDs.getActivityTickets(activityId: activityId);
       if (!mounted) return;
       setState(() {
-        _tickets = list;
+        _tickets = uniqueGovernanceTickets(list);
         _ticketsLoading = false;
-        _linkTicketsToExistingPoints();
-        _seedPointsFromTickets();
+        if (act.isMomSent) {
+          if (_tickets.isEmpty) {
+            _points = [];
+            _addMomPoints(act.mom, act);
+            _syncPointControllers();
+          } else {
+            _replacePointsFromTickets();
+          }
+        } else {
+          _linkTicketsToExistingPoints();
+          _seedPointsFromTickets();
+        }
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _tickets = [];
         _ticketsLoading = false;
+        if (act.isMomSent && _points.isEmpty) {
+          _addMomPoints(act.mom, act);
+          _syncPointControllers();
+        }
       });
     }
+  }
+
+  void _replacePointsFromTickets() {
+    _points = [];
+    for (final ticket in _tickets) {
+      final description = ticket.issueDescription.trim();
+      if (description.isEmpty) continue;
+      _points.add({
+        'id': (ticket.pointId ?? '').trim().isNotEmpty
+            ? ticket.pointId!.trim()
+            : ticket.resolvedMomTicketId,
+        'point': description,
+        'department': momDepartmentLabel(ticket.department),
+        'targetDate': ticket.targetDate,
+        'status': ticket.isCompleted ? 'DONE' : 'OPEN',
+        'issueId': ticket.resolvedMomTicketId,
+        'raiseTicket': 'true',
+        'ticketRaisedAt': ticket.createdAt ?? '',
+      });
+    }
+    _syncPointControllers();
   }
 
   /// Attach governance tickets onto existing MOM points.
@@ -525,7 +532,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             p['issueId'] == ticket.resolvedMomTicketId) {
           return true;
         }
-        return false;
+        final pointText = (p['point'] ?? '').trim().toLowerCase();
+        final ticketText = ticket.issueDescription.trim().toLowerCase();
+        return pointText.isNotEmpty && pointText == ticketText;
       });
       if (alreadyShown) continue;
       final description = ticket.issueDescription.trim();
@@ -567,22 +576,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       (p['raiseTicket'] ?? '').toLowerCase() == 'true' ||
       (p['ticketRaisedAt'] ?? '').trim().isNotEmpty ||
       (p['issueId'] ?? '').trim().isNotEmpty;
-
-  String _resolveMomPointIdForMarkDone(Map<String, String> p) {
-    final id = (p['id'] ?? '').trim();
-    if (isMomPointId(id)) return id;
-    final text = (p['point'] ?? '').trim().toLowerCase();
-    for (final mp in widget.activityDetail.activity.momPoints) {
-      if (mp.id == id && mp.id.trim().isNotEmpty) return mp.id.trim();
-      if (text.isNotEmpty &&
-          mp.point.trim().toLowerCase() == text &&
-          mp.id.trim().isNotEmpty) {
-        return mp.id.trim();
-      }
-    }
-    // Never send a governance ticket UUID to mark-done.
-    return '';
-  }
 
   String _resolveZoneName(ActivitySiteDetailModel site) {
     final id = site.zoneId?.trim();
@@ -4007,36 +4000,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             ],
           ),
         ),
-        if (isSent) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: const Color(0xFFDCFCE7),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFF86EFAC)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.check_circle_rounded,
-                  size: 14,
-                  color: Color(0xFF16A34A),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  'Completed',
-                  style: GoogleFonts.outfit(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF16A34A),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
         if (_points.isNotEmpty)
           Container(
             width: 28,
@@ -4205,7 +4168,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       AppSnackBar.error(
         context,
         title: operations ? 'Save failed' : 'Raise Ticket failed',
-        message: e.toString().replaceAll('Exception: ', ''),
+        message: AppErrorHandler.apiErrorMessage(e),
       );
     }
   }
@@ -4239,7 +4202,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       AppSnackBar.error(
         context,
         title: 'Status update failed',
-        message: e.toString().replaceAll('Exception: ', ''),
+        message: AppErrorHandler.apiErrorMessage(e),
       );
     }
   }
@@ -4414,20 +4377,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     final localStatus = (p['status'] ?? 'OPEN').toUpperCase();
     final pointDone =
         localStatus == 'DONE' || localStatus == 'COMPLETED';
-    final momPointId = _resolveMomPointIdForMarkDone(p);
-    MomPointModel? matchedMom;
-    final pointText = (p['point'] ?? '').trim().toLowerCase();
-    for (final mp in widget.activityDetail.activity.momPoints) {
-      if (mp.id == p['id'] ||
-          (pointText.isNotEmpty &&
-              mp.point.trim().toLowerCase() == pointText)) {
-        matchedMom = mp;
-        break;
-      }
-    }
-    final updatingId = widget.updatingMomPointId;
-    final busy =
-        updatingId != null && momPointId.isNotEmpty && updatingId == momPointId;
 
     if (ticket?.isInternal == true) {
       final momTicketId = ticket!.resolvedMomTicketId;
@@ -4445,58 +4394,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       return const SizedBox.shrink();
     }
 
-    final ticketStatus = (ticket?.status ?? '').trim().toUpperCase();
-    final raised = _pointRaiseTicketFlag(p);
-    final ticketFailed = ticket != null &&
-        (ticket.isFailed ||
-            (ticketStatus.isEmpty && (ticket.reason ?? '').trim().isNotEmpty));
-
-    // Ticket-only rows not on this MOM → no Mark done / Reopen.
-    final isForeignTicketOnly = matchedMom == null &&
-        !isMomPointId(p['id']) &&
-        (ticket != null || raised);
-
-    VoidCallback? onMarkDone;
-    VoidCallback? onReopen;
-
-    void patchStatus(String status) {
-      final id = _resolveMomPointIdForMarkDone(p);
-      if (id.isEmpty) {
-        AppSnackBar.error(
-          context,
-          title: status == 'DONE' ? 'Mark done' : 'Reopen',
-          message: 'Send the MOM first so this point can be updated.',
-        );
-        return;
-      }
-      // Optimistic local flip — no tickets/activity GET after PATCH.
-      setState(() {
-        p['id'] = id;
-        p['status'] = status;
-      });
-      _updateMomPointStatus(
-        activityId: widget.activityDetail.activity.id,
-        pointId: id,
-        status: status,
-      );
-    }
-
-    // Always show Mark done while OPEN (Ticket Raised + OPEN included).
-    if (!isForeignTicketOnly) {
-      if (pointDone) {
-        onReopen = () => patchStatus('OPEN');
-      } else if (!ticketFailed) {
-        onMarkDone = () => patchStatus('DONE');
-      }
-    }
-
     return MomPointTicketStatusCell(
       ticket: ticket,
       momStatus: localStatus,
       pointDone: pointDone,
-      onMarkDone: onMarkDone,
-      onReopen: onReopen,
-      actionBusy: busy,
     );
   }
 

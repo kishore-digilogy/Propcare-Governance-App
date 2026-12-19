@@ -13,8 +13,12 @@ class MockMomRemoteDataSource implements MomRemoteDataSource {
   final List<MomActivityModel> dummyActivities;
   Map<String, dynamic>? lastSentPayload;
   String? lastSentActivityId;
+  Duration delay;
 
-  MockMomRemoteDataSource({List<MomActivityModel>? activities})
+  MockMomRemoteDataSource({
+    List<MomActivityModel>? activities,
+    this.delay = Duration.zero,
+  })
       : dummyActivities = activities ??
             [
               MomActivityModel(
@@ -114,6 +118,9 @@ class MockMomRemoteDataSource implements MomRemoteDataSource {
     int limit = 200,
     int offset = 0,
   }) async {
+    if (delay > Duration.zero) {
+      await Future<void>.delayed(delay);
+    }
     return MomActivitiesResult(
       items: dummyActivities,
       pending: dummyActivities.where((a) => a.isPending).length,
@@ -129,13 +136,13 @@ class MockMomRemoteDataSource implements MomRemoteDataSource {
   }
 
   @override
-  Future<bool> sendMomEmail({
+  Future<MomActivityModel> sendMomEmail({
     required String activityId,
     required Map<String, dynamic> payload,
   }) async {
     lastSentActivityId = activityId;
     lastSentPayload = payload;
-    return true;
+    return dummyActivities.firstWhere((a) => a.id == activityId);
   }
 
   @override
@@ -342,6 +349,41 @@ void main() {
       expect(find.text('Send MOM Mail For Completed Governance Visits.'), findsOneWidget);
 
       bloc.close();
+    });
+
+    testWidgets('tapping a MOM status card shows loader until that list loads',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final mock = MockMomRemoteDataSource(
+        delay: const Duration(milliseconds: 250),
+      );
+      final bloc = MomBloc(dataSource: mock)..add(const LoadMomBySite());
+      addTearDown(bloc.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MomPage(bloc: bloc),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(find.text('Loading MOM...'), findsNothing);
+      expect(find.text('EHS Audit Visit'), findsWidgets);
+
+      await tester.tap(find.text('Completed'));
+      await tester.pump();
+      expect(find.text('Loading MOM...'), findsOneWidget);
+      expect(find.text('EHS Audit Visit'), findsNothing);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(find.text('Loading MOM...'), findsNothing);
+      expect(find.text('EHS Audit Visit'), findsWidgets);
     });
 
     testWidgets(

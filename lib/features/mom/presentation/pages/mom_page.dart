@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/utils/safe_nav.dart';
 import '../../../../core/widgets/app_top_header.dart';
 import '../../../../core/widgets/app_shimmer.dart';
+import '../../../../core/widgets/connected_nodes_loader.dart';
 import '../../data/datasources/mom_remote_datasource.dart';
 import '../../data/models/mom_activity_model.dart';
 import '../../data/models/mom_by_site_model.dart';
@@ -757,7 +758,15 @@ class _MomViewState extends State<_MomView> {
               ],
               const SizedBox(height: 16),
               // ── Activities Table / Mobile Cards / Sites Fallback ───────────
-              if (hasActivities)
+              if (state.isLoadingPage)
+                const Padding(
+                  padding: EdgeInsets.only(top: 28, bottom: 12),
+                  child: ConnectedNodesLoader(
+                    message: 'Loading MOM...',
+                    fullScreen: false,
+                  ),
+                )
+              else if (hasActivities)
                 (isWide
                     ? _buildDesktopTable(context, activities, state)
                     : _buildMobileCards(context, activities, state))
@@ -766,7 +775,7 @@ class _MomViewState extends State<_MomView> {
               else
                 _buildEmptyState(state),
 
-              if (state.showPagination) ...[
+              if (!state.isLoadingPage && state.showPagination) ...[
                 const SizedBox(height: 16),
                 _buildPaginationBar(context, state),
               ],
@@ -1697,15 +1706,23 @@ class _MomViewState extends State<_MomView> {
                         if (act.clusterName.isNotEmpty)
                           _metaChip(act.clusterName, Icons.hub_outlined),
                         _metaChip(act.frequencyLabel, Icons.repeat_rounded),
-                        _countChip(
-                          'Completed ${act.actionCompleted}',
-                          color: _kGreen,
-                          bg: const Color(0xFFDCFCE7),
+                        _actionCountChip(
+                          label: 'Completed',
+                          count: act.actionCompleted,
+                          icon: Icons.check_circle_rounded,
+                          color: const Color(0xFF15803D),
+                          bg: const Color(0xFFF0FDF4),
+                          border: const Color(0xFF86EFAC),
+                          countBg: const Color(0xFF16A34A),
                         ),
-                        _countChip(
-                          'Pending ${act.actionPending}',
-                          color: _kAmber,
-                          bg: const Color(0xFFFEF3C7),
+                        _actionCountChip(
+                          label: 'Pending',
+                          count: act.actionPending,
+                          icon: Icons.schedule_rounded,
+                          color: const Color(0xFFB45309),
+                          bg: const Color(0xFFFFFBEB),
+                          border: const Color(0xFFFCD34D),
+                          countBg: const Color(0xFFD97706),
                         ),
                       ],
                     ),
@@ -1742,20 +1759,56 @@ class _MomViewState extends State<_MomView> {
     );
   }
 
-  Widget _countChip(String label, {required Color color, required Color bg}) {
+  Widget _actionCountChip({
+    required String label,
+    required int count,
+    required IconData icon,
+    required Color color,
+    required Color bg,
+    required Color border,
+    required Color countBg,
+  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.fromLTRB(7, 4, 4, 4),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border),
       ),
-      child: Text(
-        label,
-        style: GoogleFonts.outfit(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: GoogleFonts.outfit(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Container(
+            constraints: const BoxConstraints(minWidth: 18),
+            height: 18,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            decoration: BoxDecoration(
+              color: countBg,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '$count',
+              style: GoogleFonts.outfit(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                height: 1,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

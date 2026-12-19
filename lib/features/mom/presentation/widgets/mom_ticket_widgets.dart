@@ -471,27 +471,19 @@ class MomInternalStatusToggle extends StatelessWidget {
   }
 }
 
-/// Status column for Points Discussed (web rules):
-/// - MOM point status always wins for DONE / OPEN badge
-/// - ticket status used only while MOM point is still OPEN and a ticket exists
-/// - ticket status null + reason → "—" (reason on Ticket Raise)
+/// Status column for Points Discussed.
+/// Ticket status is display-only. Mark done / Reopen are not part of this flow.
 class MomPointTicketStatusCell extends StatelessWidget {
   final GovernanceTicketModel? ticket;
   /// MOM point status from activity (`OPEN` / `DONE`) — source of truth.
   final String? momStatus;
   final bool pointDone;
-  final VoidCallback? onMarkDone;
-  final VoidCallback? onReopen;
-  final bool actionBusy;
 
   const MomPointTicketStatusCell({
     super.key,
     this.ticket,
     this.momStatus,
     this.pointDone = false,
-    this.onMarkDone,
-    this.onReopen,
-    this.actionBusy = false,
   });
 
   bool get _isMomDone {
@@ -507,17 +499,8 @@ class MomPointTicketStatusCell extends StatelessWidget {
         label: 'DONE',
         color: _kGreen,
         bg: const Color(0xFFF0FDF4),
-        action: onReopen == null
-            ? null
-            : _StatusAction(
-                label: 'Reopen',
-                icon: Icons.replay_rounded,
-                color: _kSlate,
-                bg: Colors.white,
-                border: _kBorder,
-                onTap: onReopen!,
-              ),
-        busy: actionBusy,
+        action: null,
+        busy: false,
       );
     }
 
@@ -541,17 +524,8 @@ class MomPointTicketStatusCell extends StatelessWidget {
             : isOpen
                 ? const Color(0xFFFFFBEB)
                 : const Color(0xFFFFF7ED),
-        action: isOpen && onMarkDone != null
-            ? _StatusAction(
-                label: 'Mark done',
-                icon: Icons.check_rounded,
-                color: _kOrange,
-                bg: const Color(0xFFFFF7ED),
-                border: const Color(0xFFFDBA74),
-                onTap: onMarkDone!,
-              )
-            : null,
-        busy: actionBusy,
+        action: null,
+        busy: false,
       );
     }
 
@@ -568,17 +542,8 @@ class MomPointTicketStatusCell extends StatelessWidget {
       label: 'OPEN',
       color: _kAmber,
       bg: const Color(0xFFFFFBEB),
-      action: onMarkDone == null
-          ? null
-          : _StatusAction(
-              label: 'Mark done',
-              icon: Icons.check_rounded,
-              color: _kOrange,
-              bg: const Color(0xFFFFF7ED),
-              border: const Color(0xFFFDBA74),
-              onTap: onMarkDone!,
-            ),
-      busy: actionBusy,
+      action: null,
+      busy: false,
     );
   }
 
