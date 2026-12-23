@@ -24,6 +24,9 @@ class ActivitiesLoaded extends ActivitiesState {
   final SiteActivitiesResponseModel activitiesResponse;
   final String? view; // 'mine' or 'below' or null
   final String? kind; // e.g. 'MIS,MMR'
+  /// Page-level kind from the original load (null on Governance tabs).
+  /// Training role filter temporarily overrides [kind] with TRAINING.
+  final String? baseKind;
   final bool ops; // Overall Governance Operations flag (`ops=1`)
   final bool includeTraining; // Compliance taps (`includeTraining=1`)
   final String? selectedSiteId;
@@ -81,6 +84,7 @@ class ActivitiesLoaded extends ActivitiesState {
     ),
     this.view,
     this.kind,
+    this.baseKind,
     this.ops = false,
     this.includeTraining = false,
     this.selectedSiteId,
@@ -111,6 +115,7 @@ class ActivitiesLoaded extends ActivitiesState {
     SiteActivitiesResponseModel? activitiesResponse,
     String? Function()? view,
     String? Function()? kind,
+    String? Function()? baseKind,
     bool? ops,
     bool? includeTraining,
     String? Function()? selectedSiteId,
@@ -140,6 +145,7 @@ class ActivitiesLoaded extends ActivitiesState {
       activitiesResponse: activitiesResponse ?? this.activitiesResponse,
       view: view != null ? view() : this.view,
       kind: kind != null ? kind() : this.kind,
+      baseKind: baseKind != null ? baseKind() : this.baseKind,
       ops: ops ?? this.ops,
       includeTraining: includeTraining ?? this.includeTraining,
       selectedSiteId: selectedSiteId != null ? selectedSiteId() : this.selectedSiteId,
@@ -243,6 +249,7 @@ class ActivitiesLoaded extends ActivitiesState {
         activitiesResponse,
         view,
         kind,
+        baseKind,
         ops,
         includeTraining,
         selectedSiteId,

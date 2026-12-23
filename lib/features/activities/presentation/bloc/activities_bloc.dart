@@ -8,6 +8,7 @@ import '../../data/models/activity_detail_model.dart';
 import '../../data/models/activity_site_summary_model.dart';
 import '../../data/models/machinery_ppm_catalog.dart';
 import '../../data/models/site_activity_item_model.dart';
+import '../governance_role_filter.dart';
 import 'activities_event.dart';
 import 'activities_state.dart';
 
@@ -70,14 +71,18 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     bool clearDueFrom = false,
     bool clearDueTo = false,
   }) {
+    final effectiveRole = clearRole ? null : (role ?? state.selectedRole);
     return remoteDataSource.getActivities(
       view: state.view,
-      kind: state.kind,
+      kind: governanceActivitiesApiKind(
+        role: effectiveRole,
+        baseKind: state.baseKind ?? state.kind,
+      ),
       ops: state.ops,
       includeTraining: state.includeTraining,
       siteId: clearSite ? null : (siteId ?? state.selectedSiteId),
       status: clearStatus ? null : (status ?? state.selectedStatus),
-      role: clearRole ? null : (role ?? state.selectedRole),
+      role: governanceActivitiesApiRole(effectiveRole),
       zoneId: clearZone ? null : (zoneId ?? state.selectedZoneId),
       clusterId: clearCluster ? null : (clusterId ?? state.selectedClusterId),
       clientType: clearClientType ? null : (clientType ?? state.selectedClientType),
@@ -86,6 +91,19 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       offset: offset,
       limit: limit,
     );
+  }
+
+  SiteActivitiesResponseModel _withStableBelowRoles(
+    ActivitiesLoaded current,
+    SiteActivitiesResponseModel incoming,
+  ) {
+    if (incoming.belowRoles.isEmpty &&
+        current.activitiesResponse.belowRoles.isNotEmpty) {
+      return incoming.copyWith(
+        belowRoles: current.activitiesResponse.belowRoles,
+      );
+    }
+    return incoming;
   }
 
   Future<void> _onLoadActivities(
@@ -103,12 +121,15 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     try {
       final activitiesRes = await remoteDataSource.getActivities(
         view: event.view,
-        kind: event.kind,
+        kind: governanceActivitiesApiKind(
+          role: event.role,
+          baseKind: event.kind,
+        ),
         ops: event.ops,
         includeTraining: event.includeTraining,
         siteId: event.siteId,
         status: event.status,
-        role: event.role,
+        role: governanceActivitiesApiRole(event.role),
         zoneId: event.zoneId,
         clusterId: event.clusterId,
         dueFrom: event.dueFrom,
@@ -142,9 +163,13 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
 
       if (currentState is ActivitiesLoaded) {
         emit(currentState.copyWith(
-          activitiesResponse: activitiesRes,
+          activitiesResponse: _withStableBelowRoles(currentState, activitiesRes),
           view: () => event.view,
-          kind: () => event.kind ?? currentState.kind,
+          kind: () => governanceActivitiesApiKind(
+            role: event.role,
+            baseKind: event.kind ?? currentState.baseKind ?? currentState.kind,
+          ),
+          baseKind: () => event.kind ?? currentState.baseKind,
           ops: event.ops,
           includeTraining: event.includeTraining,
           selectedSiteId: () => event.siteId,
@@ -161,7 +186,11 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         emit(ActivitiesLoaded(
           activitiesResponse: activitiesRes,
           view: event.view,
-          kind: event.kind,
+          kind: governanceActivitiesApiKind(
+            role: event.role,
+            baseKind: event.kind,
+          ),
+          baseKind: event.kind,
           ops: event.ops,
           includeTraining: event.includeTraining,
           selectedSiteId: event.siteId,
@@ -243,7 +272,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         final latest = state;
         if (latest is ActivitiesLoaded) {
           emit(latest.copyWith(
-            activitiesResponse: res,
+            activitiesResponse: _withStableBelowRoles(currentState, res),
             selectedSiteId: () => event.siteId,
             isLoadingActivities: false,
           ));
@@ -278,7 +307,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         final latest = state;
         if (latest is ActivitiesLoaded) {
           emit(latest.copyWith(
-            activitiesResponse: res,
+            activitiesResponse: _withStableBelowRoles(currentState, res),
             isLoadingActivities: false,
           ));
         }
@@ -356,7 +385,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         final latest = state;
         if (latest is ActivitiesLoaded) {
           emit(latest.copyWith(
-            activitiesResponse: res,
+            activitiesResponse: _withStableBelowRoles(currentState, res),
             selectedStatus: () => event.status,
             isLoadingActivities: false,
           ));
@@ -401,6 +430,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     final dueFrom = currentState.dueFrom;
     final dueTo = currentState.dueTo;
 
+    final restoredKind = currentState.baseKind;
     emit(currentState.copyWith(
       selectedSiteId: () => null,
       selectedZoneId: () => null,
@@ -410,6 +440,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       selectedClientType: () => null,
       dueFrom: () => dueFrom,
       dueTo: () => dueTo,
+      kind: () => restoredKind,
       ops: false,
       searchQuery: '',
       isLoadingActivities: true,
@@ -418,7 +449,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     try {
       final res = await remoteDataSource.getActivities(
         view: currentState.view,
-        kind: currentState.kind,
+        kind: restoredKind,
         ops: false,
         includeTraining: currentState.includeTraining,
         dueFrom: dueFrom,
@@ -430,7 +461,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       final latest = state;
       if (latest is ActivitiesLoaded) {
         emit(latest.copyWith(
-          activitiesResponse: res,
+          activitiesResponse: _withStableBelowRoles(currentState, res),
           selectedSiteId: () => null,
           selectedZoneId: () => null,
           selectedClusterId: () => null,
@@ -439,6 +470,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           selectedClientType: () => null,
           dueFrom: () => dueFrom,
           dueTo: () => dueTo,
+          kind: () => restoredKind,
           ops: false,
           includeTraining: currentState.includeTraining,
           searchQuery: '',
@@ -461,6 +493,10 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     if (currentState is! ActivitiesLoaded) return;
 
     final nextOps = event.ops ?? currentState.ops;
+    final nextKind = governanceActivitiesApiKind(
+      role: event.role,
+      baseKind: currentState.baseKind,
+    );
     emit(currentState.copyWith(
       selectedSiteId: () => event.siteId,
       selectedZoneId: () => event.zoneId,
@@ -470,6 +506,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       selectedClientType: () => event.clientType,
       dueFrom: () => event.dueFrom,
       dueTo: () => event.dueTo,
+      kind: () => nextKind,
       ops: nextOps,
       isLoadingActivities: true,
     ));
@@ -477,12 +514,12 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
     try {
       final res = await remoteDataSource.getActivities(
         view: currentState.view,
-        kind: currentState.kind,
+        kind: nextKind,
         ops: nextOps,
         includeTraining: currentState.includeTraining,
         siteId: event.siteId,
         status: event.status,
-        role: event.role,
+        role: governanceActivitiesApiRole(event.role),
         zoneId: event.zoneId,
         clusterId: event.clusterId,
         clientType: event.clientType,
@@ -495,7 +532,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       final latest = state;
       if (latest is ActivitiesLoaded) {
         emit(latest.copyWith(
-          activitiesResponse: res,
+          activitiesResponse: _withStableBelowRoles(currentState, res),
           selectedSiteId: () => event.siteId,
           selectedZoneId: () => event.zoneId,
           selectedClusterId: () => event.clusterId,
@@ -504,6 +541,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           selectedClientType: () => event.clientType,
           dueFrom: () => event.dueFrom,
           dueTo: () => event.dueTo,
+          kind: () => nextKind,
           ops: nextOps,
           isLoadingActivities: false,
         ));
@@ -522,8 +560,13 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
   ) async {
     final currentState = state;
     if (currentState is ActivitiesLoaded) {
+      final nextKind = governanceActivitiesApiKind(
+        role: (event.role == null || event.role == 'ALL') ? null : event.role,
+        baseKind: currentState.baseKind,
+      );
       emit(currentState.copyWith(
         selectedRole: () => event.role,
+        kind: () => nextKind,
         isLoadingActivities: true,
         isLoadingDetail: true,
       ));
@@ -538,8 +581,9 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         final latest = state;
         if (latest is ActivitiesLoaded) {
           emit(latest.copyWith(
-            activitiesResponse: res,
+            activitiesResponse: _withStableBelowRoles(currentState, res),
             selectedRole: () => event.role,
+            kind: () => nextKind,
             isLoadingActivities: false,
             isLoadingDetail: false,
           ));
@@ -583,7 +627,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           siteId: event.site.siteId,
           offset: 0,
           limit: 10,
-          role: currentState.selectedRole,
+          role: governanceActivitiesApiRole(currentState.selectedRole),
         );
 
         final latest = state;
@@ -630,7 +674,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           siteId: event.siteId,
           offset: event.offset,
           limit: event.limit,
-          role: currentState.selectedRole,
+          role: governanceActivitiesApiRole(currentState.selectedRole),
         );
 
         final latest = state;

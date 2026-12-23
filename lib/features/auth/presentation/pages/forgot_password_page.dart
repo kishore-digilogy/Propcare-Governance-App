@@ -314,7 +314,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                           Center(
                             child: Image.asset(
                               AppAssets.appIconLight,
-                              width: isTablet ? 200 : 180,
+                              width: isTablet ? 240 : 220,
                               fit: BoxFit.contain,
                             )
                                 .animate()

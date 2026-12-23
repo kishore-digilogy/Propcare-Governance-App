@@ -19,6 +19,7 @@ import '../../data/models/site_activity_item_model.dart';
 import '../bloc/activities_bloc.dart';
 import '../bloc/activities_event.dart';
 import '../bloc/activities_state.dart';
+import '../governance_role_filter.dart';
 import '../widgets/activity_execution_view.dart';
 import '../widgets/site_activities_detail_view.dart';
 import '../../../mom/presentation/mom_list_refresh.dart';
@@ -1189,12 +1190,15 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     if (state.selectedRole != null &&
         state.selectedRole!.isNotEmpty &&
         state.selectedRole != 'ALL') {
-      final roleLabel = state.activitiesResponse.belowRoles
-              .where((r) => r.role.toUpperCase() == state.selectedRole!.toUpperCase())
-              .firstOrNull
-              ?.label ??
-          meta.roles[state.selectedRole!] ??
-          state.selectedRole!;
+      final matched = state.activitiesResponse.belowRoles
+          .where((r) => r.role.toUpperCase() == state.selectedRole!.toUpperCase())
+          .firstOrNull;
+      final roleLabel = governanceRoleFilterLabel(
+        role: state.selectedRole,
+        fallbackLabel: matched?.label ??
+            meta.roles[state.selectedRole!] ??
+            state.selectedRole,
+      );
       chips.add(_buildFilterChip(
         label: 'Role: $roleLabel',
         onClear: () => _reapplyFilters(state, role: () => null),
@@ -1540,19 +1544,25 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             final roleOptions = <DropdownItemOption<String?>>[
               const DropdownItemOption(value: null, label: 'All Roles'),
             ];
+            final sourceRoles = <({String role, String label})>[];
             if (state.activitiesResponse.belowRoles.isNotEmpty) {
-              roleOptions.addAll(
+              sourceRoles.addAll(
                 state.activitiesResponse.belowRoles.map(
-                  (r) => DropdownItemOption(value: r.role, label: r.label),
+                  (r) => (role: r.role, label: r.label),
                 ),
               );
             } else if (meta.roles.isNotEmpty) {
               final entries = meta.roles.entries.toList()
                 ..sort((a, b) => a.value.compareTo(b.value));
-              roleOptions.addAll(
-                entries.map((e) => DropdownItemOption(value: e.key, label: e.value)),
+              sourceRoles.addAll(
+                entries.map((e) => (role: e.key, label: e.value)),
               );
             }
+            roleOptions.addAll(
+              mapGovernanceRoleOptions(sourceRoles).map(
+                (r) => DropdownItemOption(value: r.role, label: r.label),
+              ),
+            );
 
             final clientTypes = <String>{};
             for (final a in state.activitiesResponse.items) {
@@ -1911,11 +1921,16 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
 
   Widget _buildRoleFilterChips(ActivitiesLoaded state) {
     if (HiveStorage.isClusterExecutive) return const SizedBox.shrink();
-    final roles = state.activitiesResponse.belowRoles.isNotEmpty
+    final rawRoles = state.activitiesResponse.belowRoles.isNotEmpty
         ? state.activitiesResponse.belowRoles
             .map((r) => RoleOptionModel(role: r.role, label: r.label))
             .toList()
         : state.response.belowRoles;
+    final roles = mapGovernanceRoleOptions(
+      rawRoles.map((r) => (role: r.role, label: r.label)),
+    )
+        .map((r) => RoleOptionModel(role: r.role, label: r.label))
+        .toList();
     final isAllSelected = state.selectedRole == null ||
         state.selectedRole == 'ALL' ||
         state.selectedRole!.isEmpty;

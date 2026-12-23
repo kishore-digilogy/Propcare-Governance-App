@@ -83,10 +83,10 @@ dependencies:
   google_maps_flutter: ^2.14.2
   geocoding: ^5.0.1
   flutter_dotenv: ^6.0.2
-  file_picker: ^11.0.3
+  file_picker: ^13.6.3
   image_picker: ^1.2.2
-  device_info_plus: ^12.4.0
-  package_info_plus: ^9.0.1
+  device_info_plus: ^13.3.0
+  package_info_plus: ^10.2.2
   camera: ^0.12.0+1
 
 dev_dependencies:
@@ -128,6 +128,8 @@ flutter_launcher_icons:
   image_path: 'assets/icons/app_icon.png'
   adaptive_icon_background: '#FFFFFF'
   adaptive_icon_foreground: 'assets/icons/app_icon.png'
+  adaptive_icon_foreground_inset: 12
+  remove_alpha_ios: true
   min_sdk_android: 21
 
 # For information on the generic Dart part of this file, see the

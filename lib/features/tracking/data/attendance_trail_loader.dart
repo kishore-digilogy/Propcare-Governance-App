@@ -88,7 +88,20 @@ class AttendanceTrailLoader {
     if (full['timeline'] != null && session['timeline'] == null) {
       session['timeline'] = full['timeline'];
     }
-    for (final key in ['route', 'roads', 'polyline']) {
+    for (final key in [
+      'route',
+      'roads',
+      'polyline',
+      'remarks',
+      'checkInRemarks',
+      'checkOutRemarks',
+      'odometerReading',
+      'odometerUploadId',
+      'odometerFileName',
+      'checkOutOdometerReading',
+      'checkOutOdometerUploadId',
+      'checkOutOdometerFileName',
+    ]) {
       if (full[key] != null && session[key] == null) {
         session[key] = full[key];
       }
@@ -114,7 +127,20 @@ class AttendanceTrailLoader {
       final tb = b['capturedAt'] ?? b['createdAt'] ?? '';
       return ta.toString().compareTo(tb.toString());
     });
-    return events;
+    return clipAtCheckout(events);
+  }
+
+  /// Keep trail points through Punch Out. Later GPS pings are ignored.
+  static List<Map<String, dynamic>> clipAtCheckout(
+    List<Map<String, dynamic>> events,
+  ) {
+    final out = <Map<String, dynamic>>[];
+    for (final e in events) {
+      out.add(e);
+      final source = (e['source']?.toString() ?? '').toUpperCase();
+      if (source.contains('CHECKOUT')) break;
+    }
+    return out;
   }
 
   /// Prefer matching session by id; fall back to first session / payload.

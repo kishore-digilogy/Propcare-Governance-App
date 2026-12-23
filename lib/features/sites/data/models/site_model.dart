@@ -9,6 +9,8 @@ class MachineryItemModel extends Equatable {
   final int quantity;
   final String frequency;
   final bool ppmApplicable;
+  /// PPM checklist lines from the activity/site payload.
+  final List<String> checklist;
 
   const MachineryItemModel({
     required this.code,
@@ -17,6 +19,7 @@ class MachineryItemModel extends Equatable {
     required this.quantity,
     required this.frequency,
     required this.ppmApplicable,
+    this.checklist = const [],
   });
 
   factory MachineryItemModel.fromJson(Map<String, dynamic> json) {
@@ -27,11 +30,35 @@ class MachineryItemModel extends Equatable {
       quantity: (json['quantity'] as num?)?.toInt() ?? 0,
       frequency: json['frequency']?.toString() ?? '—',
       ppmApplicable: json['ppmApplicable'] == true,
+      checklist: _parseChecklist(json['checklist']),
     );
   }
 
+  static List<String> _parseChecklist(dynamic raw) {
+    if (raw is! List) return const [];
+    final items = <String>[];
+    for (final item in raw) {
+      if (item == null) continue;
+      if (item is Map) {
+        final label = (item['label'] ??
+                item['name'] ??
+                item['title'] ??
+                item['text'] ??
+                '')
+            .toString()
+            .trim();
+        if (label.isNotEmpty) items.add(label);
+        continue;
+      }
+      final label = item.toString().trim();
+      if (label.isNotEmpty) items.add(label);
+    }
+    return items;
+  }
+
   @override
-  List<Object?> get props => [code, name, masterId, quantity, frequency, ppmApplicable];
+  List<Object?> get props =>
+      [code, name, masterId, quantity, frequency, ppmApplicable, checklist];
 }
 
 class SiteItemModel extends Equatable {

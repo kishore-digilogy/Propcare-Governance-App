@@ -121,6 +121,13 @@ class AppConfig {
     }
   }
 
+  /// Authenticated upload preview URL for the active stage/live API.
+  /// Example: `https://stagegovernance.digilogy.dev/api/uploads/<id>?view=1`
+  static String uploadViewUrl(String uploadId) {
+    final id = uploadId.trim();
+    return '$baseUrl/uploads/$id?view=1';
+  }
+
   /// Human-readable label of the active environment.
   static String get environmentName {
     switch (currentEnvironment) {

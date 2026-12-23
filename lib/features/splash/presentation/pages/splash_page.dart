@@ -98,8 +98,8 @@ class _SplashPageState extends State<SplashPage> {
                 children: [
                   ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: math.min(size.width * 0.62, 280.0),
-                      maxHeight: size.height * 0.18,
+                      maxWidth: math.min(size.width * 0.78, 340.0),
+                      maxHeight: size.height * 0.16,
                     ),
                     child: Image.asset(
                       AppAssets.appIconLight,

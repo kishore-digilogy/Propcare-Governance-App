@@ -64,13 +64,16 @@ class MachineryPpmCatalog {
   }
 
   static List<MachineryPpmPart> partsFor(MachineryItemModel machine) {
+    if (machine.checklist.isNotEmpty) {
+      return machine.checklist.map(MachineryPpmPart.new).toList();
+    }
     final code = machine.code.trim().toUpperCase();
     if (code.isNotEmpty && _byCode.containsKey(code)) {
       return _byCode[code]!;
     }
     final slug = slugFor(machine);
     if (_bySlug.containsKey(slug)) return _bySlug[slug]!;
-    // Unknown machine — single generic line so visit can still complete.
+    // Unknown machine without API checklist — keep visit completable.
     return [MachineryPpmPart(machine.name.isNotEmpty ? machine.name : 'Condition')];
   }
 

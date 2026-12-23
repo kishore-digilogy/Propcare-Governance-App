@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/models/activity_detail_model.dart';
 import '../../data/models/machinery_ppm_catalog.dart';
+import '../activity_edit_access.dart';
 import '../../data/services/activity_upload_service.dart';
 import '../bloc/activities_bloc.dart';
 import '../bloc/activities_event.dart';
@@ -816,25 +817,17 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   /// L&D Head can edit any L&D activity by default (not locked to assignee).
   bool get _isLdHeadOverride => HiveStorage.isLdHead;
 
-  /// True when the logged-in user is the activity SPOC / assignee.
-  /// If the API omits assignee fields, do not lock the user out.
+  /// True when the logged-in user can edit this activity.
+  /// Machine Technician / EHS / HR: same role only, ignore assignee.
+  /// Other roles: assigned SPOC only. If the API omits assignee fields, do not lock.
   bool get _isAssignedToMe {
-    if (_isLdHeadOverride) return true;
-
     final act = widget.activityDetail.activity;
-    final assignedId = act.assignedToId?.trim() ?? '';
-    final myId = HiveStorage.userId?.trim() ?? '';
-    if (assignedId.isNotEmpty && myId.isNotEmpty) {
-      return assignedId.toLowerCase() == myId.toLowerCase();
-    }
-
-    final assignedName = act.assignedToName?.trim().toLowerCase() ?? '';
-    final myName = HiveStorage.userName?.trim().toLowerCase() ?? '';
-    if (assignedName.isNotEmpty && myName.isNotEmpty) {
-      return assignedName == myName;
-    }
-    // No assignee identity from API — allow edit (common after complete).
-    return true;
+    return canCurrentUserEditActivity(
+      activityRole: act.role,
+      assignedToId: act.assignedToId,
+      assignedToName: act.assignedToName,
+      isLdHeadOverride: _isLdHeadOverride,
+    );
   }
 
   /// Locks walk-around / visit submit. Visit COMPLETED still allows MOM edits.
@@ -853,7 +846,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   bool get _showAssigneeLockBanner {
     final act = widget.activityDetail.activity;
     if (act.isCompleted) return false;
-    if (_isLdHeadOverride && !widget.viewOnly) return false;
+    if (!isSharedRoleActivity(act.role) &&
+        _isLdHeadOverride &&
+        !widget.viewOnly) {
+      return false;
+    }
     return widget.viewOnly || !_isAssignedToMe;
   }
 
@@ -1419,11 +1416,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   // STEP 1: WALK AROUND CHECKLIST & VISIT DETAILS (Matching Image 1)
   // ═════════════════════════════════════════════════════════════════════════════
   Widget _buildViewOnlyBanner() {
-    final assignee =
-        widget.activityDetail.activity.assignedToName?.trim() ?? '';
-    final message = assignee.isNotEmpty
-        ? 'Only $assignee can edit and submit this activity.'
-        : 'View only — Site Visit and MOM can be completed only by the assigned SPOC.';
+    final act = widget.activityDetail.activity;
+    final message = activityEditDeniedMessage(
+      activityRole: act.role,
+      assignedToName: act.assignedToName,
+    );
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -5329,11 +5326,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   // ═════════════════════════════════════════════════════════════════════════════
   void _submitVisit() {
     if (_isReadOnly) {
-      final name =
-          widget.activityDetail.activity.assignedToName?.trim() ?? 'the assigned SPOC';
+      final act = widget.activityDetail.activity;
       AppSnackBar.warning(
         context,
-        message: 'Only $name can submit this activity.',
+        message: activityEditDeniedMessage(
+          activityRole: act.role,
+          assignedToName: act.assignedToName,
+        ),
       );
       return;
     }
@@ -5704,17 +5703,14 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       return;
     }
 
-    final result = await FilePicker.pickFiles(
-      allowMultiple: true,
+    final files = await FilePicker.pickFiles(
       type: imagesOnly ? FileType.image : FileType.custom,
       allowedExtensions:
           imagesOnly ? null : ActivityUploadService.allowedExtensions,
-      withData: true,
     );
-    if (result == null || result.files.isEmpty) return;
+    if (files.isEmpty) return;
 
-    if (_attachments.length + result.files.length >
-        ActivityUploadService.maxFiles) {
+    if (_attachments.length + files.length > ActivityUploadService.maxFiles) {
       setState(() {
         _emailFormError =
             'Maximum ${ActivityUploadService.maxFiles} attachments allowed.';
@@ -5729,10 +5725,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
     try {
       final uploaded = <EmailAttachmentModel>[];
-      for (final f in result.files) {
+      for (final f in files) {
         final item = await _uploadService.uploadFile(
           fileName: f.name,
-          bytes: f.bytes,
+          bytes: await f.readAsBytes(),
           filePath: f.path,
         );
         uploaded.add(item);
@@ -5832,11 +5828,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
   void _sendEmailOnly() {
     if (_isReadOnly) {
-      final name =
-          widget.activityDetail.activity.assignedToName?.trim() ?? 'the assigned SPOC';
+      final act = widget.activityDetail.activity;
       AppSnackBar.warning(
         context,
-        message: 'Only $name can submit this activity.',
+        message: activityEditDeniedMessage(
+          activityRole: act.role,
+          assignedToName: act.assignedToName,
+        ),
       );
       return;
     }
@@ -5882,10 +5880,12 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         );
         return;
       }
-      final name = act.assignedToName?.trim() ?? 'the assigned SPOC';
       AppSnackBar.warning(
         context,
-        message: 'Only $name can submit this activity.',
+        message: activityEditDeniedMessage(
+          activityRole: act.role,
+          assignedToName: act.assignedToName,
+        ),
       );
       return;
     }

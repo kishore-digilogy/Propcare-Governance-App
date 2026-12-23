@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../../core/config/app_config.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../activities/data/datasources/activities_remote_datasource.dart';
@@ -30,6 +34,10 @@ class LocationTrackingDetailPage extends StatefulWidget {
   final List<Map<String, dynamic>>? initialEvents;
   /// Test hook for GET /activities/tracking/live?active=true.
   final Future<Map<String, dynamic>> Function()? loadLiveSessions;
+
+  /// Test hook for authenticated odometer photo bytes.
+  @visibleForTesting
+  static Future<Uint8List?> Function(String uploadId)? debugLoadUploadBytes;
 
   const LocationTrackingDetailPage({
     super.key,
@@ -345,7 +353,7 @@ class _LocationTrackingDetailPageState
       final preEvents = widget.initialEvents;
       if (preTrail != null && preEvents != null && preEvents.isNotEmpty) {
         _trail = AttendanceTrailLoader.flattenSessionTrail(preTrail);
-        _events = preEvents;
+        _events = AttendanceTrailLoader.clipAtCheckout(preEvents);
         _loading = false;
         unawaited(_snapTrailToRoads());
       } else {
@@ -448,7 +456,7 @@ class _LocationTrackingDetailPageState
       if (!mounted) return;
       setState(() {
         _trail = result.trail;
-        _events = result.events;
+        _events = AttendanceTrailLoader.clipAtCheckout(result.events);
         _focusedIndex = null;
         _snappedRoadPoints = null;
         _isRoadSnapped = false;
@@ -624,19 +632,27 @@ class _LocationTrackingDetailPageState
       // Session-level remarks / odometer for punch in/out cards.
       String? remarks;
       double? odometerReading;
+      String? odometerUploadId;
+      String? odometerFileName;
       bool? odometerSkipped;
       if (badge == 'CHECKIN') {
         remarks = _trailString('remarks') ??
             _trailString('checkInRemarks') ??
             _stringOf(rawItem['remarks']);
         odometerReading = _trailOdometerReading(checkOut: false);
-        odometerSkipped = odometerReading == null && remarks != null;
+        odometerUploadId = _trailOdometerUploadId(checkOut: false);
+        odometerFileName = _trailString('odometerFileName');
+        odometerSkipped =
+            odometerReading == null && odometerUploadId == null && remarks != null;
       } else if (badge == 'CHECKOUT') {
         remarks = _trailString('checkOutRemarks') ??
             _trailString('remarks') ??
             _stringOf(rawItem['remarks']);
         odometerReading = _trailOdometerReading(checkOut: true);
-        odometerSkipped = odometerReading == null && remarks != null;
+        odometerUploadId = _trailOdometerUploadId(checkOut: true);
+        odometerFileName = _trailString('checkOutOdometerFileName');
+        odometerSkipped =
+            odometerReading == null && odometerUploadId == null && remarks != null;
       }
 
       out.add(
@@ -655,6 +671,8 @@ class _LocationTrackingDetailPageState
           batteryPercent: battery,
           remarks: remarks,
           odometerReading: odometerReading,
+          odometerUploadId: odometerUploadId,
+          odometerFileName: odometerFileName,
           odometerSkipped: odometerSkipped,
         ),
       );
@@ -686,6 +704,11 @@ class _LocationTrackingDetailPageState
     if (raw is num) return raw.toDouble();
     if (raw == null) return null;
     return double.tryParse(raw.toString().trim());
+  }
+
+  String? _trailOdometerUploadId({required bool checkOut}) {
+    final key = checkOut ? 'checkOutOdometerUploadId' : 'odometerUploadId';
+    return _trailString(key);
   }
 
   /// Halts extracted from the backend `timeline.events` object (used for map markers).
@@ -752,7 +775,11 @@ class _LocationTrackingDetailPageState
     return '$km km · $timeStr';
   }
 
-  /// Timeline entries: Check In → condensed Travel (km & hr/min) → Halt (when present) → Check Out.
+  bool _isZeroKmTravel(double meters) =>
+      (meters / 1000).toStringAsFixed(2) == '0.00';
+
+  /// Timeline entries: Punch In → Travel (only if km > 0) → Halt → Punch Out.
+  /// Tracking after punch-out is ignored and never shown.
   List<_TrailEvent> get _timelineEvents {
     if (_isLiveSession) return const [];
     final base = _classifiedEvents;
@@ -789,6 +816,16 @@ class _LocationTrackingDetailPageState
     _TrailEvent? segMidSample;
     var segMidCount = 0;
     var segPoints = <LatLng>[];
+    var punchedOut = false;
+
+    void resetTravelSegment() {
+      segDistance = 0.0;
+      segHasTravelPings = false;
+      segMidSample = null;
+      segMidCount = 0;
+      segLastAt = null;
+      segPoints = <LatLng>[];
+    }
 
     void addSegPoint(double lat, double lng) {
       if (!_isValidCoord(lat, lng)) return;
@@ -801,7 +838,10 @@ class _LocationTrackingDetailPageState
     }
 
     void flushTravelSegment({DateTime? endAt, LatLng? endPoint}) {
-      if (!segHasTravelPings && segDistance <= 0) return;
+      if (_isZeroKmTravel(segDistance)) {
+        resetTravelSegment();
+        return;
+      }
       if (endPoint != null) {
         addSegPoint(endPoint.latitude, endPoint.longitude);
       }
@@ -828,24 +868,16 @@ class _LocationTrackingDetailPageState
           segmentPoints: List<LatLng>.unmodifiable(segPoints),
         ),
       );
-      segDistance = 0.0;
-      segHasTravelPings = false;
-      segMidSample = null;
-      segMidCount = 0;
-      segLastAt = null;
-      segPoints = <LatLng>[];
+      resetTravelSegment();
     }
 
     for (final e in all) {
+      if (punchedOut) break;
       if (e.badge == 'CHECKIN') {
         timeline.add(e);
         segStartAt = e.capturedAt;
+        resetTravelSegment();
         segLastAt = e.capturedAt;
-        segDistance = 0.0;
-        segHasTravelPings = false;
-        segMidSample = null;
-        segMidCount = 0;
-        segPoints = <LatLng>[];
         addSegPoint(e.latitude, e.longitude);
       } else if (e.badge == 'HALT' || e.badge == 'CHECKOUT') {
         segDistance += e.distanceMoved;
@@ -854,12 +886,13 @@ class _LocationTrackingDetailPageState
             : null;
         flushTravelSegment(endAt: e.capturedAt, endPoint: endPt);
         timeline.add(e);
-        final nextStart = e.badge == 'HALT'
-            ? (e.endAt ?? e.capturedAt)
-            : e.capturedAt;
+        if (e.badge == 'CHECKOUT') {
+          punchedOut = true;
+          break;
+        }
+        final nextStart = e.endAt ?? e.capturedAt;
         segStartAt = nextStart;
         segLastAt = nextStart;
-        segPoints = <LatLng>[];
         if (endPt != null) segPoints.add(endPt);
       } else {
         // Intermediate PING / Travel point
@@ -875,8 +908,10 @@ class _LocationTrackingDetailPageState
       }
     }
 
-    // If session is still active (live, before check-out), show ongoing travel leg
-    flushTravelSegment(endAt: segLastAt);
+    // Open sessions without punch-out can still show an in-progress travel leg.
+    if (!punchedOut) {
+      flushTravelSegment(endAt: segLastAt);
+    }
     return timeline;
   }
 
@@ -2523,8 +2558,11 @@ class _PunchDetailCard extends StatelessWidget {
     final timeLabel =
         event.capturedAt != null ? Fmt.time(event.capturedAt) : '—';
     final hasReading = event.odometerReading != null;
+    final uploadId = event.odometerUploadId?.trim() ?? '';
+    final hasPhoto = uploadId.isNotEmpty;
     final remarks = event.remarks?.trim() ?? '';
-    final showOdometer = hasReading || event.odometerSkipped == true;
+    final showOdometer =
+        hasReading || hasPhoto || event.odometerSkipped == true;
     final showRemarks = remarks.isNotEmpty;
     if (!showOdometer && !showRemarks) {
       return const SizedBox.shrink();
@@ -2569,11 +2607,11 @@ class _PunchDetailCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    hasReading ? 'Odometer' : 'Odometer Skipped',
+                    hasReading || hasPhoto ? 'Odometer' : 'Odometer Skipped',
                     style: GoogleFonts.outfit(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: hasReading
+                      color: hasReading || hasPhoto
                           ? const Color(0xFF0F172A)
                           : const Color(0xFFEA580C),
                     ),
@@ -2582,17 +2620,24 @@ class _PunchDetailCard extends StatelessWidget {
                 Text(
                   hasReading
                       ? '${event.odometerReading} km'
-                      : 'Not provided',
+                      : (hasPhoto ? 'Photo attached' : 'Not provided'),
                   style: GoogleFonts.outfit(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: hasReading
+                    color: hasReading || hasPhoto
                         ? const Color(0xFF0F172A)
                         : const Color(0xFFEA580C),
                   ),
                 ),
               ],
             ),
+            if (hasPhoto) ...[
+              const SizedBox(height: 10),
+              _OdometerPhotoPreview(
+                uploadId: uploadId,
+                fileName: event.odometerFileName,
+              ),
+            ],
           ],
           if (showRemarks) ...[
             const SizedBox(height: 10),
@@ -2640,6 +2685,8 @@ class _TrailEvent {
   final List<LatLng> segmentPoints;
   final String? remarks;
   final double? odometerReading;
+  final String? odometerUploadId;
+  final String? odometerFileName;
   final bool? odometerSkipped;
 
   const _TrailEvent({
@@ -2660,6 +2707,167 @@ class _TrailEvent {
     this.segmentPoints = const [],
     this.remarks,
     this.odometerReading,
+    this.odometerUploadId,
+    this.odometerFileName,
     this.odometerSkipped,
   });
+}
+
+class _OdometerPhotoPreview extends StatefulWidget {
+  final String uploadId;
+  final String? fileName;
+
+  const _OdometerPhotoPreview({
+    required this.uploadId,
+    this.fileName,
+  });
+
+  @override
+  State<_OdometerPhotoPreview> createState() => _OdometerPhotoPreviewState();
+}
+
+class _OdometerPhotoPreviewState extends State<_OdometerPhotoPreview> {
+  Uint8List? _bytes;
+  bool _loading = true;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(covariant _OdometerPhotoPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uploadId != widget.uploadId) {
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+      _bytes = null;
+    });
+    try {
+      final loader = LocationTrackingDetailPage.debugLoadUploadBytes;
+      final bytes = loader != null
+          ? await loader(widget.uploadId)
+          : await _fetchUploadBytes(widget.uploadId);
+      if (!mounted) return;
+      setState(() {
+        _bytes = bytes;
+        _loading = false;
+        _failed = bytes == null || bytes.isEmpty;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _bytes = null;
+        _loading = false;
+        _failed = true;
+      });
+    }
+  }
+
+  Future<Uint8List?> _fetchUploadBytes(String uploadId) async {
+    final response = await DioClient.instance.get<List<int>>(
+      '/uploads/$uploadId',
+      queryParameters: const {'view': '1'},
+      options: Options(
+        responseType: ResponseType.bytes,
+        headers: const {'Accept': 'image/*,*/*'},
+      ),
+    );
+    final raw = response.data;
+    if (raw == null || raw.isEmpty) return null;
+    return Uint8List.fromList(raw);
+  }
+
+  void _openPreview() {
+    final bytes = _bytes;
+    if (bytes == null || bytes.isEmpty) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        backgroundColor: Colors.black,
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              child: Image.memory(bytes, fit: BoxFit.contain),
+            ),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = AppConfig.uploadViewUrl(widget.uploadId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'ODOMETER PHOTO',
+          style: GoogleFonts.outfit(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFF94A3B8),
+            letterSpacing: 0.4,
+          ),
+        ),
+        const SizedBox(height: 6),
+        GestureDetector(
+          onTap: _failed || _loading ? null : _openPreview,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              width: double.infinity,
+              height: 148,
+              color: const Color(0xFFF8FAFC),
+              alignment: Alignment.center,
+              child: _loading
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : _failed || _bytes == null
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            'Odometer photo unavailable',
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.outfit(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: const Color(0xFF64748B),
+                            ),
+                          ),
+                        )
+                      : Image.memory(
+                          _bytes!,
+                          width: double.infinity,
+                          height: 148,
+                          fit: BoxFit.cover,
+                          semanticLabel: widget.fileName ?? url,
+                        ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

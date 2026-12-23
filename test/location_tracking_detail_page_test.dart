@@ -1,8 +1,22 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:propcare_governance/core/config/app_config.dart';
+import 'package:propcare_governance/features/tracking/data/attendance_trail_loader.dart';
 import 'package:propcare_governance/features/tracking/data/models/live_tracking_item_model.dart';
 import 'package:propcare_governance/features/tracking/presentation/pages/location_tracking_detail_page.dart';
+
+/// 1x1 PNG used as a stand-in odometer photo.
+final Uint8List _kTinyPng = Uint8List.fromList(const [
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);
 
 void main() {
   LiveTrackingItemModel makeItem() => LiveTrackingItemModel(
@@ -23,7 +37,7 @@ void main() {
       );
 
   testWidgets(
-    'Shows Check In -> Travel (km & min) -> Check Out and NEVER labels PING as Halt when no API halt exists',
+    'Shows Punch In -> Travel (km & min) -> Punch Out and NEVER labels PING as Halt when no API halt exists',
     (tester) async {
       final events = [
         {
@@ -90,14 +104,14 @@ void main() {
 
       // Scroll down to timeline card
       await tester.scrollUntilVisible(
-        find.text('Check In'),
+        find.text('Punch In'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
 
-      expect(find.text('Check In'), findsOneWidget);
+      expect(find.text('Punch In'), findsOneWidget);
       expect(find.text('Travel'), findsOneWidget);
-      expect(find.text('Check Out'), findsOneWidget);
+      expect(find.text('Punch Out'), findsOneWidget);
       expect(find.text('Halt'), findsNothing);
       expect(find.text('Outside fence'), findsNothing);
       expect(find.text('4 GPS points'), findsOneWidget);
@@ -159,14 +173,14 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.text('Check Out'),
+        find.text('Punch Out'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
 
-      expect(find.text('Check In'), findsOneWidget);
+      expect(find.text('Punch In'), findsOneWidget);
       expect(find.text('Halt'), findsOneWidget);
-      expect(find.text('Check Out'), findsOneWidget);
+      expect(find.text('Punch Out'), findsOneWidget);
       expect(find.text('Travel'), findsNWidgets(2));
     },
   );
@@ -215,7 +229,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.text('Check Out'),
+        find.text('Punch Out'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
@@ -408,17 +422,170 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.text('Check Out'),
+        find.text('Punch Out'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
 
-      expect(find.text('Check In'), findsOneWidget);
+      expect(find.text('Punch In'), findsOneWidget);
       expect(find.text('Halt'), findsOneWidget);
       expect(find.textContaining('Halted 4m'), findsOneWidget);
       expect(find.text('Halt Corner'), findsOneWidget);
-      expect(find.text('Check Out'), findsOneWidget);
+      expect(find.text('Punch Out'), findsOneWidget);
       expect(find.text('Travel'), findsNWidgets(2));
+    },
+  );
+
+  testWidgets(
+    'Hides 0 km Travel and ignores GPS points after Punch Out',
+    (tester) async {
+      final events = [
+        {
+          'id': 'e1',
+          'latitude': 12.9760,
+          'longitude': 80.2592,
+          'capturedAt': '2026-12-23T05:13:00.000Z',
+          'source': 'CHECKIN',
+          'insideGeofence': true,
+          'address': 'Start Point',
+        },
+        {
+          'id': 'e2',
+          'latitude': 12.9785,
+          'longitude': 80.2605,
+          'capturedAt': '2026-12-23T05:17:00.000Z',
+          'source': 'PING',
+          'insideGeofence': false,
+        },
+        {
+          'id': 'e3',
+          'latitude': 12.9790,
+          'longitude': 80.2610,
+          'capturedAt': '2026-12-23T05:17:04.000Z',
+          'source': 'CHECKOUT',
+          'insideGeofence': false,
+          'address': 'End Point',
+        },
+        {
+          'id': 'e4',
+          'latitude': 12.9790,
+          'longitude': 80.2610,
+          'capturedAt': '2026-12-23T05:17:08.000Z',
+          'source': 'PING',
+          'insideGeofence': false,
+        },
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LocationTrackingDetailPage(
+            item: makeItem(),
+            initialTrail: {'sessionId': 'sess-trail-1', 'items': events},
+            initialEvents: events,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Punch Out'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+      expect(find.text('Punch In'), findsOneWidget);
+      expect(find.text('Travel'), findsOneWidget);
+      expect(find.text('Punch Out'), findsOneWidget);
+      expect(find.textContaining('0.00 km'), findsNothing);
+      expect(find.text('3 events on this visit'), findsOneWidget);
+    },
+  );
+
+  test('uploadViewUrl follows the active stage/live API host', () {
+    AppConfig.setEnvironment(AppEnvironment.stage);
+    expect(
+      AppConfig.uploadViewUrl('915899d4-a816-4c26-bc98-c58236cf684b'),
+      'https://stagegovernance.digilogy.dev/api/uploads/915899d4-a816-4c26-bc98-c58236cf684b?view=1',
+    );
+    AppConfig.setEnvironment(AppEnvironment.live);
+    expect(
+      AppConfig.uploadViewUrl('915899d4-a816-4c26-bc98-c58236cf684b'),
+      'https://governance.digilogy.dev/api/uploads/915899d4-a816-4c26-bc98-c58236cf684b?view=1',
+    );
+    AppConfig.setEnvironment(AppEnvironment.stage);
+  });
+
+  test('flattenSessionTrail keeps odometer upload id from the payload root', () {
+    final flat = AttendanceTrailLoader.flattenSessionTrail({
+      'session': {'sessionId': 'sess-1'},
+      'trailItems': <Map<String, dynamic>>[],
+      'odometerReading': 25000,
+      'odometerUploadId': '915899d4-a816-4c26-bc98-c58236cf684b',
+      'odometerFileName': 'odometer_1798004875084.jpg',
+    });
+    expect(flat['odometerUploadId'], '915899d4-a816-4c26-bc98-c58236cf684b');
+    expect(flat['odometerReading'], 25000);
+  });
+
+  testWidgets(
+    'Shows odometer photo on Punch In when odometerUploadId is present',
+    (tester) async {
+      LocationTrackingDetailPage.debugLoadUploadBytes = (id) async {
+        expect(id, '915899d4-a816-4c26-bc98-c58236cf684b');
+        return _kTinyPng;
+      };
+      addTearDown(() {
+        LocationTrackingDetailPage.debugLoadUploadBytes = null;
+      });
+
+      final events = [
+        {
+          'id': 'e1',
+          'latitude': 12.9760,
+          'longitude': 80.2592,
+          'capturedAt': '2026-12-23T05:47:00.000Z',
+          'source': 'CHECKIN',
+          'insideGeofence': true,
+          'address': 'Valmiki Nagar',
+        },
+        {
+          'id': 'e2',
+          'latitude': 12.9761,
+          'longitude': 80.2593,
+          'capturedAt': '2026-12-23T05:51:00.000Z',
+          'source': 'CHECKOUT',
+          'insideGeofence': true,
+          'address': 'Valmiki Nagar',
+        },
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LocationTrackingDetailPage(
+            item: makeItem(),
+            initialTrail: {
+              'sessionId': 'sess-trail-1',
+              'items': events,
+              'odometerReading': 25000,
+              'odometerUploadId': '915899d4-a816-4c26-bc98-c58236cf684b',
+              'odometerFileName': 'odometer_1798004875084.jpg',
+            },
+            initialEvents: events,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Punch In'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+      expect(find.text('Odometer'), findsOneWidget);
+      expect(find.text('25000.0 km'), findsOneWidget);
+      expect(find.text('ODOMETER PHOTO'), findsOneWidget);
+      expect(find.byType(Image), findsWidgets);
     },
   );
 

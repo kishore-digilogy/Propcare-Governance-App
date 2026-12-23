@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -432,24 +430,18 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
         bytes = overridden.bytes;
         filePath = overridden.filePath;
       } else {
-        final result = await FilePicker.pickFiles(
+        final file = await FilePicker.pickFile(
           type: FileType.custom,
           allowedExtensions: const [
             ...ActivityUploadService.allowedExtensions,
             'csv',
             'txt',
           ],
-          withData: true,
         );
-        if (result == null || result.files.isEmpty || !mounted) return;
-        final file = result.files.first;
+        if (file == null || !mounted) return;
         fileName = file.name;
-        bytes = file.bytes;
         filePath = file.path;
-        final path = filePath;
-        if (bytes == null && path != null && path.isNotEmpty) {
-          bytes = await File(path).readAsBytes();
-        }
+        bytes = await file.readAsBytes();
       }
 
       if (!mounted || fileName.isEmpty) return;

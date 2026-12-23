@@ -112,7 +112,12 @@ class HiveStorage {
 
   // ── User Profile & Details ─────────────────────────────────────────────────
 
-  static String? get userId => getString(StorageKeys.userId);
+  static String? _mockUserId;
+  static set mockUserId(String? id) => _mockUserId = id;
+  static String? get userId {
+    if (_mockUserId != null) return _mockUserId;
+    return getString(StorageKeys.userId);
+  }
   static String? _mockUserRole;
   static final ValueNotifier<String?> roleNotifier = ValueNotifier<String?>(null);
   static set mockUserRole(String? role) {
@@ -318,6 +323,20 @@ class HiveStorage {
 
   /// Whether the logged-in user specifically has a Machine Technician / Equipment PPM role.
   static bool get isMachineTechnician => isMachineTechnicianRole(userRole);
+
+  static bool get isEhs {
+    final upper = (userRole ?? '').trim().toUpperCase();
+    return upper == 'EHS' || upper.contains('EHS');
+  }
+
+  static bool get isHr {
+    final upper = (userRole ?? '').trim().toUpperCase();
+    return upper == 'HR' ||
+        upper == 'HR_HEAD' ||
+        upper == 'HR HEAD' ||
+        upper.startsWith('HR_') ||
+        upper.startsWith('HR ');
+  }
 
   /// Whether the logged-in user specifically has a COO role.
   static bool get isCoo {

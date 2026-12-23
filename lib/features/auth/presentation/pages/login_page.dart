@@ -139,7 +139,7 @@ class _LoginPageState extends State<LoginPage> {
                             Center(
                               child: Image.asset(
                                     AppAssets.appIconLight,
-                                    width: isTablet ? 220 : 200,
+                                    width: isTablet ? 260 : 230,
                                     fit: BoxFit.contain,
                                   )
                                   .animate()

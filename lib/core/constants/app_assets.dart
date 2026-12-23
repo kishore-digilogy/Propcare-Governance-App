@@ -8,7 +8,7 @@ class AppAssets {
   static const String onboarding2 = 'assets/images/onboarding_2.jpg';
   static const String onboarding3 = 'assets/images/onboarding_3.jpg';
 
-  // Brand logo (Casa Grande PropCare) — white background
+  // Brand logo (Pledge) — white background
   static const String appIcon = 'assets/icons/gov_icon_light.png';
   static const String appIconLight = 'assets/icons/gov_icon_light.png';
   static const String launcherIcon = 'assets/icons/app_icon.png';
