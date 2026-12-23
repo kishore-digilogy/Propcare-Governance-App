@@ -3,6 +3,43 @@
 const String kGovernanceTrainingFilterValue = 'TRAINING';
 const String kGovernanceTrainingFilterLabel = 'Training';
 
+/// Overall / Team Governance role filter allow-list, in API order.
+const List<String> kGovernanceFilterRoleCodes = [
+  'CRRM',
+  'COO',
+  'ZONAL_HEAD',
+  'GROUP_CLUSTER_HEAD',
+  'CLUSTER_HEAD',
+  'CLUSTER_LEAD',
+  'CLUSTER_EXECUTIVE',
+  'FIELD_EXECUTIVE',
+  'HR',
+  'EHS',
+  'MACHINE_TECHNICIAN',
+  'LD',
+];
+
+const Map<String, String> kGovernanceFilterRoleLabels = {
+  'CRRM': 'CRRM',
+  'COO': 'COO',
+  'ZONAL_HEAD': 'Zonal Head',
+  'GROUP_CLUSTER_HEAD': 'Group Cluster Head',
+  'CLUSTER_HEAD': 'Cluster Head',
+  'CLUSTER_LEAD': 'Cluster Lead',
+  'CLUSTER_EXECUTIVE': 'Cluster Executive',
+  'FIELD_EXECUTIVE': 'Field Executive',
+  'HR': 'HR',
+  'EHS': 'EHS',
+  'MACHINE_TECHNICIAN': 'SCM - Equipments',
+  'LD': 'Training',
+};
+
+bool isAllowedGovernanceFilterRole(String? role) {
+  final upper = (role ?? '').trim().toUpperCase();
+  return kGovernanceFilterRoleCodes.contains(upper) ||
+      upper == kGovernanceTrainingFilterValue;
+}
+
 bool isGovernanceTrainingFilter(String? role) {
   return (role ?? '').trim().toUpperCase() == kGovernanceTrainingFilterValue;
 }
@@ -31,16 +68,30 @@ bool isGovernanceTransitionRole({String? role, String? label}) {
 List<({String role, String label})> mapGovernanceRoleOptions(
   Iterable<({String role, String label})> roles,
 ) {
-  final mapped = <({String role, String label})>[];
-  final seen = <String>{};
+  final labelsByCode = <String, String>{};
   for (final item in roles) {
-    final next = mapGovernanceRoleOption(role: item.role, label: item.label);
-    final key = next.role.trim().toUpperCase();
-    if (key.isEmpty || seen.contains(key)) continue;
-    seen.add(key);
-    mapped.add(next);
+    final mapped = mapGovernanceRoleOption(role: item.role, label: item.label);
+    final code = mapped.role.trim().toUpperCase() == kGovernanceTrainingFilterValue
+        ? 'LD'
+        : mapped.role.trim().toUpperCase();
+    if (!isAllowedGovernanceFilterRole(code) &&
+        !isAllowedGovernanceFilterRole(mapped.role)) {
+      continue;
+    }
+    if (mapped.label.trim().isNotEmpty) {
+      labelsByCode[code] = mapped.label;
+    }
   }
-  return mapped;
+
+  return [
+    for (final code in kGovernanceFilterRoleCodes)
+      mapGovernanceRoleOption(
+        role: code,
+        label: labelsByCode[code] ??
+            kGovernanceFilterRoleLabels[code] ??
+            code,
+      ),
+  ];
 }
 
 /// Training filter omits `role` so the API uses `kind=TRAINING`.

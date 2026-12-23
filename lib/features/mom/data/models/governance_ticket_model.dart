@@ -87,6 +87,8 @@ class GovernanceTicketModel {
       department: json['department']?.toString() ?? '',
       issueDescription: json['issue_description']?.toString() ??
           json['issueDescription']?.toString() ??
+          json['point']?.toString() ??
+          json['issue']?.toString() ??
           '',
       targetDate: json['target_date']?.toString() ??
           json['targetDate']?.toString() ??

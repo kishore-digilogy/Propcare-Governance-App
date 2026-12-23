@@ -26,6 +26,10 @@ class MomPointModel {
   final String? completedAt;
   final bool raiseTicket;
   final String? ticketRaisedAt;
+  final String? momTicketId;
+  final bool internalSaved;
+  final String? ticketStatus;
+  final String? ticketApiStatus;
 
   const MomPointModel({
     this.id = '',
@@ -37,22 +41,54 @@ class MomPointModel {
     this.completedAt,
     this.raiseTicket = false,
     this.ticketRaisedAt,
+    this.momTicketId,
+    this.internalSaved = false,
+    this.ticketStatus,
+    this.ticketApiStatus,
   });
 
   bool get isDone =>
       status.toUpperCase() == 'DONE' || status.toUpperCase() == 'COMPLETED';
 
+  String? get resolvedTicketId {
+    final issue = (issueId ?? '').trim();
+    if (issue.isNotEmpty && issue.toLowerCase() != 'null') return issue;
+    final momId = (momTicketId ?? '').trim();
+    if (momId.isNotEmpty && momId.toLowerCase() != 'null') return momId;
+    return null;
+  }
+
+  bool get hasRaisedTicket {
+    if (raiseTicket || internalSaved) return true;
+    if ((resolvedTicketId ?? '').isNotEmpty) return true;
+    if ((ticketRaisedAt ?? '').trim().isNotEmpty) return true;
+    return (ticketStatus ?? '').trim().isNotEmpty;
+  }
+
   factory MomPointModel.fromJson(Map<String, dynamic> json) {
+    String? nonEmpty(dynamic value) {
+      final raw = value?.toString().trim() ?? '';
+      if (raw.isEmpty || raw.toLowerCase() == 'null') return null;
+      return raw;
+    }
+
+    final momTicketId = nonEmpty(json['momTicketId']);
+    final issueId = nonEmpty(json['issueId']) ?? momTicketId;
+    final internalSaved = json['internalSaved'] == true;
     return MomPointModel(
       id: json['id']?.toString() ?? '',
       point: json['point']?.toString() ?? '',
       status: json['status']?.toString().toUpperCase() ?? 'OPEN',
-      issueId: json['issueId']?.toString(),
+      issueId: issueId,
       department: json['department']?.toString() ?? '',
       targetDate: json['targetDate']?.toString() ?? '',
       completedAt: json['completedAt']?.toString(),
-      raiseTicket: json['raiseTicket'] == true,
+      raiseTicket: json['raiseTicket'] == true || internalSaved,
       ticketRaisedAt: json['ticketRaisedAt']?.toString(),
+      momTicketId: momTicketId,
+      internalSaved: internalSaved,
+      ticketStatus: json['ticketStatus']?.toString(),
+      ticketApiStatus: json['ticketApiStatus']?.toString(),
     );
   }
 
@@ -66,6 +102,10 @@ class MomPointModel {
         if (completedAt != null) 'completedAt': completedAt,
         'raiseTicket': raiseTicket,
         if (ticketRaisedAt != null) 'ticketRaisedAt': ticketRaisedAt,
+        if (momTicketId != null) 'momTicketId': momTicketId,
+        'internalSaved': internalSaved,
+        if (ticketStatus != null) 'ticketStatus': ticketStatus,
+        if (ticketApiStatus != null) 'ticketApiStatus': ticketApiStatus,
       };
 
   MomPointModel copyWith({
@@ -78,6 +118,10 @@ class MomPointModel {
     String? completedAt,
     bool? raiseTicket,
     String? ticketRaisedAt,
+    String? momTicketId,
+    bool? internalSaved,
+    String? ticketStatus,
+    String? ticketApiStatus,
   }) {
     return MomPointModel(
       id: id ?? this.id,
@@ -89,6 +133,10 @@ class MomPointModel {
       completedAt: completedAt ?? this.completedAt,
       raiseTicket: raiseTicket ?? this.raiseTicket,
       ticketRaisedAt: ticketRaisedAt ?? this.ticketRaisedAt,
+      momTicketId: momTicketId ?? this.momTicketId,
+      internalSaved: internalSaved ?? this.internalSaved,
+      ticketStatus: ticketStatus ?? this.ticketStatus,
+      ticketApiStatus: ticketApiStatus ?? this.ticketApiStatus,
     );
   }
 
@@ -233,6 +281,7 @@ class MomActivityModel {
   final String? visitDate;
   final String status;
   final String statusLabel;
+  final String? assignedToId;
   final String? assignedToName;
   final String frequencyLabel;
   final String priority;
@@ -262,6 +311,7 @@ class MomActivityModel {
     this.visitDate,
     required this.status,
     required this.statusLabel,
+    this.assignedToId,
     this.assignedToName,
     this.frequencyLabel = 'Quarterly',
     this.priority = 'Medium',
@@ -298,6 +348,7 @@ class MomActivityModel {
       visitDate: json['visitDate']?.toString() ?? json['scheduledDate']?.toString(),
       status: json['status']?.toString() ?? 'OPEN',
       statusLabel: json['statusLabel']?.toString() ?? '',
+      assignedToId: json['assignedToId']?.toString(),
       assignedToName: json['assignedToName']?.toString(),
       frequencyLabel: json['frequencyLabel']?.toString() ??
           (json['frequency'] is Map
@@ -397,6 +448,7 @@ class MomActivityModel {
     String? visitDate,
     String? status,
     String? statusLabel,
+    String? assignedToId,
     String? assignedToName,
     String? frequencyLabel,
     String? priority,
@@ -424,6 +476,7 @@ class MomActivityModel {
       visitDate: visitDate ?? this.visitDate,
       status: status ?? this.status,
       statusLabel: statusLabel ?? this.statusLabel,
+      assignedToId: assignedToId ?? this.assignedToId,
       assignedToName: assignedToName ?? this.assignedToName,
       frequencyLabel: frequencyLabel ?? this.frequencyLabel,
       priority: priority ?? this.priority,

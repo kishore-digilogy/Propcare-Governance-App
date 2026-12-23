@@ -164,6 +164,10 @@ class MomPointModel extends Equatable {
   final String? completedAt;
   final bool raiseTicket;
   final String? ticketRaisedAt;
+  final String? momTicketId;
+  final bool internalSaved;
+  final String? ticketStatus;
+  final String? ticketApiStatus;
 
   const MomPointModel({
     required this.id,
@@ -175,22 +179,54 @@ class MomPointModel extends Equatable {
     this.completedAt,
     this.raiseTicket = false,
     this.ticketRaisedAt,
+    this.momTicketId,
+    this.internalSaved = false,
+    this.ticketStatus,
+    this.ticketApiStatus,
   });
 
   bool get isDone =>
       status.toUpperCase() == 'DONE' || status.toUpperCase() == 'COMPLETED';
 
+  String? get resolvedTicketId {
+    final issue = (issueId ?? '').trim();
+    if (issue.isNotEmpty && issue.toLowerCase() != 'null') return issue;
+    final momId = (momTicketId ?? '').trim();
+    if (momId.isNotEmpty && momId.toLowerCase() != 'null') return momId;
+    return null;
+  }
+
+  bool get hasRaisedTicket {
+    if (raiseTicket || internalSaved) return true;
+    if ((resolvedTicketId ?? '').isNotEmpty) return true;
+    if ((ticketRaisedAt ?? '').trim().isNotEmpty) return true;
+    return (ticketStatus ?? '').trim().isNotEmpty;
+  }
+
   factory MomPointModel.fromJson(Map<String, dynamic> json) {
+    String? nonEmpty(dynamic value) {
+      final raw = value?.toString().trim() ?? '';
+      if (raw.isEmpty || raw.toLowerCase() == 'null') return null;
+      return raw;
+    }
+
+    final momTicketId = nonEmpty(json['momTicketId']);
+    final issueId = nonEmpty(json['issueId']) ?? momTicketId;
+    final internalSaved = json['internalSaved'] == true;
     return MomPointModel(
       id: json['id']?.toString() ?? '',
       point: json['point']?.toString() ?? '',
       status: json['status']?.toString().toUpperCase() ?? 'OPEN',
-      issueId: json['issueId']?.toString(),
+      issueId: issueId,
       department: json['department']?.toString() ?? '',
       targetDate: json['targetDate']?.toString() ?? '',
       completedAt: json['completedAt']?.toString(),
-      raiseTicket: json['raiseTicket'] == true,
+      raiseTicket: json['raiseTicket'] == true || internalSaved,
       ticketRaisedAt: json['ticketRaisedAt']?.toString(),
+      momTicketId: momTicketId,
+      internalSaved: internalSaved,
+      ticketStatus: json['ticketStatus']?.toString(),
+      ticketApiStatus: json['ticketApiStatus']?.toString(),
     );
   }
 
@@ -204,6 +240,10 @@ class MomPointModel extends Equatable {
         if (completedAt != null) 'completedAt': completedAt,
         'raiseTicket': raiseTicket,
         if (ticketRaisedAt != null) 'ticketRaisedAt': ticketRaisedAt,
+        if (momTicketId != null) 'momTicketId': momTicketId,
+        'internalSaved': internalSaved,
+        if (ticketStatus != null) 'ticketStatus': ticketStatus,
+        if (ticketApiStatus != null) 'ticketApiStatus': ticketApiStatus,
       };
 
   MomPointModel copyWith({
@@ -212,6 +252,10 @@ class MomPointModel extends Equatable {
     String? issueId,
     bool? raiseTicket,
     String? ticketRaisedAt,
+    String? momTicketId,
+    bool? internalSaved,
+    String? ticketStatus,
+    String? ticketApiStatus,
   }) {
     return MomPointModel(
       id: id,
@@ -223,6 +267,10 @@ class MomPointModel extends Equatable {
       completedAt: completedAt ?? this.completedAt,
       raiseTicket: raiseTicket ?? this.raiseTicket,
       ticketRaisedAt: ticketRaisedAt ?? this.ticketRaisedAt,
+      momTicketId: momTicketId ?? this.momTicketId,
+      internalSaved: internalSaved ?? this.internalSaved,
+      ticketStatus: ticketStatus ?? this.ticketStatus,
+      ticketApiStatus: ticketApiStatus ?? this.ticketApiStatus,
     );
   }
 
@@ -237,6 +285,10 @@ class MomPointModel extends Equatable {
         completedAt,
         raiseTicket,
         ticketRaisedAt,
+        momTicketId,
+        internalSaved,
+        ticketStatus,
+        ticketApiStatus,
       ];
 }
 

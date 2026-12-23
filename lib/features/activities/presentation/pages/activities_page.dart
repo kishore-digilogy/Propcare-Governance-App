@@ -107,6 +107,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
   /// Same metric / filter UI for Overall, My, and Team Governance.
   bool get _summaryStyle => true;
 
+  /// Role filter is for Overall and Team only. My Governance has no role picker.
+  bool get _showRoleFilter => widget.isOverall || widget.isTeam;
+
   /// Pushed from dashboard with a filter snapshot — don't sync/write store.
   bool get _isolateFromDashboard => widget.showBackButton;
 
@@ -146,7 +149,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
       zoneId: cur.selectedZoneId,
       clusterId: cur.selectedClusterId,
       status: cur.selectedStatus,
-      role: cur.selectedRole,
+      role: _showRoleFilter ? cur.selectedRole : null,
       clientType: cur.selectedClientType,
       dueFrom: from,
       dueTo: to,
@@ -165,7 +168,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     final status = widget.initialStatus?.trim().isEmpty == true
         ? null
         : widget.initialStatus?.toLowerCase();
-    final role = widget.initialRole?.trim().isEmpty == true
+    final role = !_showRoleFilter || widget.initialRole?.trim().isEmpty == true
         ? null
         : widget.initialRole;
     final kind = widget.initialKind?.trim().isEmpty == true
@@ -420,7 +423,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                         zoneId: state.selectedZoneId,
                         clusterId: state.selectedClusterId,
                         status: state.selectedStatus,
-                        role: state.selectedRole,
+                        role: _showRoleFilter ? state.selectedRole : null,
                         clientType: state.selectedClientType,
                         dueFrom: state.dueFrom,
                         dueTo: state.dueTo,
@@ -991,7 +994,8 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     if (state.selectedZoneId != null) count++;
     if (state.selectedClusterId != null) count++;
     if (state.selectedStatus != null) count++;
-    if (state.selectedRole != null &&
+    if (_showRoleFilter &&
+        state.selectedRole != null &&
         state.selectedRole!.isNotEmpty &&
         state.selectedRole != 'ALL') {
       count++;
@@ -1035,7 +1039,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
       zoneId: zoneId != null ? zoneId() : state.selectedZoneId,
       clusterId: clusterId != null ? clusterId() : state.selectedClusterId,
       status: status != null ? status() : state.selectedStatus,
-      role: role != null ? role() : state.selectedRole,
+      role: !_showRoleFilter
+          ? null
+          : (role != null ? role() : state.selectedRole),
       clientType: clientType != null ? clientType() : state.selectedClientType,
       dueFrom: dueFrom != null ? dueFrom() : state.dueFrom,
       dueTo: dueTo != null ? dueTo() : state.dueTo,
@@ -1187,7 +1193,8 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
       ));
     }
 
-    if (state.selectedRole != null &&
+    if (_showRoleFilter &&
+        state.selectedRole != null &&
         state.selectedRole!.isNotEmpty &&
         state.selectedRole != 'ALL') {
       final matched = state.activitiesResponse.belowRoles
@@ -1421,7 +1428,9 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
     String? draftZoneId = state.selectedZoneId;
     String? draftClusterId = state.selectedClusterId;
     String? draftStatus = _normalizeStatusBucket(state.selectedStatus);
-    String? draftRole = state.selectedRole == 'ALL' ? null : state.selectedRole;
+    String? draftRole = !_showRoleFilter || state.selectedRole == 'ALL'
+        ? null
+        : state.selectedRole;
     String? draftClientType = state.selectedClientType;
     String? draftDueFrom = state.dueFrom;
     String? draftDueTo = state.dueTo;
@@ -1437,7 +1446,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             if (draftZoneId != null) draftActiveCount++;
             if (draftClusterId != null) draftActiveCount++;
             if (draftStatus != null) draftActiveCount++;
-            if (draftRole != null) draftActiveCount++;
+            if (_showRoleFilter && draftRole != null) draftActiveCount++;
             if (draftClientType != null) draftActiveCount++;
             if (draftDueFrom != null) draftActiveCount++;
             if (draftDueTo != null) draftActiveCount++;
@@ -1695,21 +1704,22 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Same filter fields for Overall / My / Team.
-                          _filterFieldLabel('Role'),
-                          CustomDropdownButton2<String?>(
-                            selectedValue: draftRole,
-                            options: roleOptions,
-                            placeholder: 'All Roles',
-                            buttonHeight: 42,
-                            maxHeight: 260,
-                            enableSearch: true,
-                            searchHint: 'Search role...',
-                            onSelect: (val) {
-                              setSheetState(() => draftRole = val);
-                            },
-                          ),
-                          const SizedBox(height: 14),
+                          if (_showRoleFilter) ...[
+                            _filterFieldLabel('Role'),
+                            CustomDropdownButton2<String?>(
+                              selectedValue: draftRole,
+                              options: roleOptions,
+                              placeholder: 'All Roles',
+                              buttonHeight: 42,
+                              maxHeight: 260,
+                              enableSearch: true,
+                              searchHint: 'Search role...',
+                              onSelect: (val) {
+                                setSheetState(() => draftRole = val);
+                              },
+                            ),
+                            const SizedBox(height: 14),
+                          ],
                           _filterFieldLabel('Zone'),
                           CustomDropdownButton2<String?>(
                             selectedValue: draftZoneId,
@@ -1865,7 +1875,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                               final noFilters = draftStatus == null &&
                                   draftZoneId == null &&
                                   draftClusterId == null &&
-                                  draftRole == null &&
+                                  (!_showRoleFilter || draftRole == null) &&
                                   draftClientType == null &&
                                   draftDueFrom == null &&
                                   draftDueTo == null;
@@ -1882,7 +1892,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                                 zoneId: draftZoneId,
                                 clusterId: draftClusterId,
                                 status: draftStatus,
-                                role: draftRole,
+                                role: _showRoleFilter ? draftRole : null,
                                 clientType: draftClientType,
                                 dueFrom: draftDueFrom,
                                 dueTo: draftDueTo,

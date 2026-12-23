@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/errors/error_handler.dart';
 import '../../../../core/storage/hive_storage.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
+import '../../../activities/presentation/activity_edit_access.dart';
 import '../../data/datasources/governance_tickets_remote_datasource.dart';
 import '../../data/models/governance_ticket_model.dart';
 import '../../data/models/mom_activity_model.dart';
@@ -232,12 +233,25 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       p.dispose();
     }
     _points.clear();
-    // Sent MOM rows come from GET /mom/tickets. Draft MOM keeps the form list.
-    if (!act.isSent) {
-      _addMomPoints(act);
-    }
+    // Anyone on this page can view points / tickets / status.
+    _addMomPoints(act);
+    _hydrateTicketsFromMomPoints();
     _loadTickets();
   }
+
+  bool get _canEditActivity {
+    final act = widget.activity;
+    return canCurrentUserEditActivity(
+      activityRole: act.role,
+      assignedToId: act.assignedToId,
+      assignedToName: act.assignedToName,
+      isLdHeadOverride: HiveStorage.isLdHead,
+    );
+  }
+
+  bool get _canEditMom => !widget.activity.isSent && _canEditActivity;
+
+  bool get _canUpdateTicketStatus => _canEditActivity;
 
   void _addMomPoints(MomActivityModel act) {
     for (final mp in act.mom.points) {
@@ -245,8 +259,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         _EditableMomPoint(
           id: mp.id,
           status: mp.status,
-          issueId: mp.issueId,
-          raiseTicket: mp.raiseTicket,
+          issueId: mp.resolvedTicketId,
+          raiseTicket: mp.hasRaisedTicket,
           ticketRaisedAt: mp.ticketRaisedAt,
           point: mp.point,
           department: momDepartmentLabel(mp.department),
@@ -254,6 +268,37 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         ),
       );
     }
+  }
+
+  void _hydrateTicketsFromMomPoints() {
+    final extras = <GovernanceTicketModel>[];
+    for (final mp in widget.activity.mom.points) {
+      if (!mp.hasRaisedTicket) continue;
+      final existing = findTicketForPoint(
+        _tickets,
+        mp.id,
+        issueId: mp.resolvedTicketId,
+        issueDescription: mp.point,
+      );
+      if (existing != null) continue;
+      final stub = ticketFromMomPointFields(
+        pointId: mp.id,
+        point: mp.point,
+        department: mp.department,
+        targetDate: mp.targetDate,
+        activityId: widget.activity.id,
+        issueId: mp.issueId,
+        momTicketId: mp.momTicketId,
+        raiseTicket: mp.raiseTicket,
+        internalSaved: mp.internalSaved,
+        ticketStatus: mp.ticketStatus,
+        ticketApiStatus: mp.ticketApiStatus,
+        ticketRaisedAt: mp.ticketRaisedAt,
+      );
+      if (stub != null) extras.add(stub);
+    }
+    if (extras.isEmpty) return;
+    _tickets = uniqueGovernanceTickets([..._tickets, ...extras]);
   }
 
   Future<void> _loadTickets() async {
@@ -267,16 +312,24 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       if (!mounted) return;
       setState(() {
         _tickets = uniqueGovernanceTickets(list);
+        _hydrateTicketsFromMomPoints();
         _ticketsLoading = false;
         if (widget.activity.isSent) {
           if (_tickets.isEmpty) {
-            _addMomPoints(widget.activity);
+            if (_points.isEmpty) _addMomPoints(widget.activity);
+            _hydrateTicketsFromMomPoints();
           } else {
             _replacePointsFromTickets();
+            if (_points.isEmpty) {
+              _addMomPoints(widget.activity);
+              _hydrateTicketsFromMomPoints();
+            }
           }
         } else {
+          if (_points.isEmpty) _addMomPoints(widget.activity);
           _linkTicketsToExistingPoints();
           _seedPointsFromTickets();
+          _hydrateTicketsFromMomPoints();
         }
       });
     } catch (_) {
@@ -284,9 +337,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       setState(() {
         _tickets = [];
         _ticketsLoading = false;
-        if (widget.activity.isSent && _points.isEmpty) {
+        if (_points.isEmpty) {
           _addMomPoints(widget.activity);
         }
+        _hydrateTicketsFromMomPoints();
       });
     }
   }
@@ -498,7 +552,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         raisedAt: p.ticketRaisedAt,
       );
     }
-    if (isSent) {
+    if (isSent || !_canEditMom) {
       return const MomTicketRaiseCell();
     }
     final operations = isOperationsDepartment(p.department);
@@ -589,6 +643,13 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
 
     if (ticket?.isInternal == true) {
       final momTicketId = ticket!.resolvedMomTicketId;
+      if (!_canUpdateTicketStatus) {
+        return MomPointTicketStatusCell(
+          ticket: ticket,
+          momStatus: p.status,
+          pointDone: p.isDone || ticket.isCompleted,
+        );
+      }
       return MomInternalStatusToggle(
         status: ticket.status ?? 'OPEN',
         busy: _updatingInternalTicketId == momTicketId,
@@ -599,7 +660,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     }
 
     // Creation flow: no OPEN / Mark done until MOM is sent.
-    if (!widget.activity.isSent) {
+    // Viewers still see ticket status on this page.
+    if (!widget.activity.isSent && _canEditMom) {
       return const SizedBox.shrink();
     }
 
@@ -624,6 +686,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
   }
 
   void _sendMomEmail() {
+    if (!_canEditMom) return;
     final to = List<String>.from(_toList);
     final cc = List<String>.from(_ccList);
     final subject = _subjectController.text.trim();
@@ -1590,11 +1653,12 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
   // ── MOM form content (To, Cc, Subject, Body, Attendees, Points) ───────────
   Widget _buildMomSubTabContent(MomActivityModel act, bool isSent) {
     final isWide = MediaQuery.sizeOf(context).width >= 720;
+    final formLocked = isSent || !_canEditMom;
     final toInput = MultiEmailChipInput(
       key: ValueKey('mom_to_${act.id}'),
       label: 'To *',
       emails: _toList,
-      isReadonly: isSent,
+      isReadonly: formLocked,
       onAdd: (email) => setState(() => _toList.add(email)),
       onRemove: (email) => setState(() => _toList.remove(email)),
     );
@@ -1602,7 +1666,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       key: ValueKey('mom_cc_${act.id}'),
       label: 'Cc',
       emails: _ccList,
-      isReadonly: isSent,
+      isReadonly: formLocked,
       onAdd: (email) => setState(() => _ccList.add(email)),
       onRemove: (email) => setState(() => _ccList.remove(email)),
       chipBackgroundColor: const Color(0xFFEFF6FF),
@@ -1632,7 +1696,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         _fieldLabel('Subject *'),
         _readonlyOrEditableField(
           controller: _subjectController,
-          isReadonly: isSent,
+          isReadonly: formLocked,
           hint: 'Subject line',
         ),
         const SizedBox(height: 14),
@@ -1641,7 +1705,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         _fieldLabel('Body'),
         _readonlyOrEditableField(
           controller: _bodyController,
-          isReadonly: isSent,
+          isReadonly: formLocked,
           maxLines: 4,
           hint: 'E.G. Dear HR / L&D,',
         ),
@@ -1651,7 +1715,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         _fieldLabel('PropCare Attendees'),
         _readonlyOrEditableField(
           controller: _meetingAttendeesController,
-          isReadonly: isSent,
+          isReadonly: formLocked,
           maxLines: 2,
           hint: 'Names Of PropCare Attendees',
         ),
@@ -1661,7 +1725,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         _fieldLabel('Client Attendees'),
         _readonlyOrEditableField(
           controller: _clientAttendeesController,
-          isReadonly: isSent,
+          isReadonly: formLocked,
           maxLines: 2,
           hint: 'Names Of Client Attendees',
         ),
@@ -1670,8 +1734,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         // POINTS DISCUSSED section
         _buildPointsDiscussedHeader(isSent: isSent),
         const SizedBox(height: 10),
-        _buildPointsDiscussedSection(isSent: isSent),
-        if (!isSent) ...[
+        _buildPointsDiscussedSection(isSent: isSent, formLocked: formLocked),
+        if (!formLocked) ...[
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
@@ -1718,14 +1782,14 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         _fieldLabel('Email'),
         _readonlyOrEditableField(
           controller: _closingController,
-          isReadonly: isSent,
+          isReadonly: formLocked,
           maxLines: 3,
           hint: _defaultClosingRemarks(),
         ),
         const SizedBox(height: 22),
 
         // Actions if pending — SafeArea keeps button above OS nav.
-        if (!isSent) ...[
+        if (!formLocked) ...[
           SafeArea(
             top: false,
             minimum: const EdgeInsets.only(bottom: 8),
@@ -2030,6 +2094,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
 
   Future<void> _raiseTicketForPoint(int index) async {
     _unfocusObservation();
+    if (!_canEditMom) return;
     if (_raisingTicket) return;
     if (index < 0 || index >= _points.length) return;
 
@@ -2172,6 +2237,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
   }
 
   Future<void> _completeInternalTicket(GovernanceTicketModel ticket) async {
+    if (!_canUpdateTicketStatus) return;
     final momTicketId = ticket.resolvedMomTicketId;
     if (momTicketId.isEmpty || ticket.isCompleted) return;
     setState(() => _updatingInternalTicketId = momTicketId);
@@ -2205,7 +2271,10 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     }
   }
 
-  Widget _buildPointsDiscussedSection({required bool isSent}) {
+  Widget _buildPointsDiscussedSection({
+    required bool isSent,
+    required bool formLocked,
+  }) {
     final isWide = MediaQuery.sizeOf(context).width >= 600;
 
     if (_points.isEmpty && _ticketsLoading) {
@@ -2247,7 +2316,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             ),
             const SizedBox(height: 12),
             Text(
-              isSent
+              isSent || formLocked
                   ? 'No points discussed were recorded.'
                   : 'No points yet',
               style: GoogleFonts.outfit(
@@ -2258,8 +2327,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             ),
             const SizedBox(height: 4),
             Text(
-              isSent
-                  ? 'This MOM was sent without discussion points.'
+              isSent || formLocked
+                  ? 'Tickets and status appear here when discussion points are recorded.'
                   : 'Tap Add Point to capture observations and actions.',
               textAlign: TextAlign.center,
               style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
@@ -2273,7 +2342,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       return Column(
         children: List.generate(_points.length, (idx) {
           final p = _points[idx];
-          final locked = isSent || _isExistingTicketPoint(idx);
+          final locked = formLocked || _isExistingTicketPoint(idx);
           final pointText = p.pointController.text.trim().isNotEmpty
               ? p.pointController.text.trim()
               : '—';
@@ -2487,8 +2556,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                 const SizedBox(height: 12),
-                _buildTicketRaiseCell(index: idx, isSent: isSent),
-                if (isSent || _ticketForPoint(p)?.isInternal == true) ...[
+                _buildTicketRaiseCell(index: idx, isSent: formLocked),
+                if (isSent || formLocked || _ticketForPoint(p)?.isInternal == true) ...[
                   const SizedBox(height: 10),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -2577,14 +2646,14 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                   ),
                 ),
-                if (!isSent) const SizedBox(width: 40),
+                if (!formLocked) const SizedBox(width: 40),
               ],
             ),
           ),
           const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
           ...List.generate(_points.length, (idx) {
             final p = _points[idx];
-            final locked = isSent || _isExistingTicketPoint(idx);
+            final locked = formLocked || _isExistingTicketPoint(idx);
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
@@ -2639,7 +2708,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 3,
-                    child: _buildTicketRaiseCell(index: idx, isSent: isSent),
+                    child: _buildTicketRaiseCell(index: idx, isSent: formLocked),
                   ),
                   const SizedBox(width: 10),
                   Expanded(

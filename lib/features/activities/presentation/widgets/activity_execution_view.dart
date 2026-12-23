@@ -59,6 +59,7 @@ class ActivityExecutionView extends StatefulWidget {
   final String? listStatusLabel;
   final VoidCallback onBack;
   final ActivitiesBloc bloc;
+  final GovernanceTicketsRemoteDataSource? ticketsDataSource;
 
   const ActivityExecutionView({
     super.key,
@@ -70,6 +71,7 @@ class ActivityExecutionView extends StatefulWidget {
     this.listStatusLabel,
     required this.onBack,
     required this.bloc,
+    this.ticketsDataSource,
   });
 
   @override
@@ -106,7 +108,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   late List<EmailAttachmentModel> _attachments;
 
   final ActivityUploadService _uploadService = ActivityUploadService();
-  final _ticketsDs = GovernanceTicketsRemoteDataSourceImpl();
+  late final GovernanceTicketsRemoteDataSource _ticketsDs;
   List<GovernanceTicketModel> _tickets = [];
   bool _ticketsLoading = false;
   bool _raisingTicket = false;
@@ -139,6 +141,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   @override
   void initState() {
     super.initState();
+    _ticketsDs =
+        widget.ticketsDataSource ?? GovernanceTicketsRemoteDataSourceImpl();
     _initData();
   }
 
@@ -273,9 +277,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     }
     _pointControllers.clear();
     _points = [];
-    if (!act.isMomSent) {
-      _addMomPoints(mom, act);
-    }
+    _addMomPoints(mom, act);
+    _hydrateTicketsFromMomPoints();
     _syncPointControllers();
 
     // Closing Email Text — default to current user name from local storage
@@ -287,38 +290,70 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     _loadTickets();
   }
 
+  Map<String, String> _pointMapFromMomJson(Map p) {
+    final parsed = MomPointModel.fromJson(Map<String, dynamic>.from(p));
+    return _pointMapFromMomPoint(parsed);
+  }
+
+  Map<String, String> _pointMapFromMomPoint(MomPointModel mp) {
+    return {
+      'id': mp.id,
+      'point': mp.point,
+      'department': momDepartmentLabel(mp.department),
+      'targetDate': mp.targetDate,
+      'status': mp.status,
+      'issueId': mp.resolvedTicketId ?? '',
+      'raiseTicket': mp.hasRaisedTicket.toString(),
+      'ticketRaisedAt': mp.ticketRaisedAt ?? '',
+    };
+  }
+
   void _addMomPoints(Map mom, dynamic act) {
+    if (act.momPoints.isNotEmpty) {
+      for (final mp in act.momPoints) {
+        _points.add(_pointMapFromMomPoint(mp));
+      }
+      return;
+    }
     if (mom['points'] is List && (mom['points'] as List).isNotEmpty) {
       for (final p in mom['points'] as List) {
         if (p is Map) {
-          final rawDept = p['department']?.toString() ?? '';
-          _points.add({
-            'id': p['id']?.toString() ?? '',
-            'point': p['point']?.toString() ?? '',
-            'department': momDepartmentLabel(rawDept),
-            'targetDate': p['targetDate']?.toString() ?? '',
-            'status': p['status']?.toString().toUpperCase() ?? 'OPEN',
-            'issueId': p['issueId']?.toString() ?? '',
-            'raiseTicket': (p['raiseTicket'] == true).toString(),
-            'ticketRaisedAt': p['ticketRaisedAt']?.toString() ?? '',
-          });
+          _points.add(_pointMapFromMomJson(p));
         }
       }
     }
-    if (_points.isEmpty && act.momPoints.isNotEmpty) {
-      for (final mp in act.momPoints) {
-        _points.add({
-          'id': mp.id,
-          'point': mp.point,
-          'department': momDepartmentLabel(mp.department),
-          'targetDate': mp.targetDate,
-          'status': mp.status,
-          'issueId': mp.issueId ?? '',
-          'raiseTicket': mp.raiseTicket.toString(),
-          'ticketRaisedAt': mp.ticketRaisedAt ?? '',
-        });
-      }
+  }
+
+  void _hydrateTicketsFromMomPoints() {
+    final act = widget.activityDetail.activity;
+    final extras = <GovernanceTicketModel>[];
+    for (final mp in act.momPoints) {
+      if (!mp.hasRaisedTicket) continue;
+      final existing = findTicketForPoint(
+        _tickets,
+        mp.id,
+        issueId: mp.resolvedTicketId,
+        issueDescription: mp.point,
+      );
+      if (existing != null) continue;
+      final stub = ticketFromMomPointFields(
+        pointId: mp.id,
+        point: mp.point,
+        department: mp.department,
+        targetDate: mp.targetDate,
+        activityId: act.id,
+        issueId: mp.issueId,
+        momTicketId: mp.momTicketId,
+        raiseTicket: mp.raiseTicket,
+        internalSaved: mp.internalSaved,
+        ticketStatus: mp.ticketStatus,
+        ticketApiStatus: mp.ticketApiStatus,
+        ticketRaisedAt: mp.ticketRaisedAt,
+      );
+      if (stub != null) extras.add(stub);
     }
+    if (extras.isEmpty) return;
+    _tickets = uniqueGovernanceTickets([..._tickets, ...extras]);
   }
 
   @override
@@ -368,6 +403,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         setState(() {
           _attachments = List.of(newAct.momAttachments);
           _points.clear();
+          _addMomPoints(newAct.mom, newAct);
+          _hydrateTicketsFromMomPoints();
           _syncPointControllers();
         });
         _loadTickets();
@@ -378,17 +415,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           newAct.momPoints.isNotEmpty &&
           _points.isEmpty) {
         for (final mp in newAct.momPoints) {
-          _points.add({
-            'id': mp.id,
-            'point': mp.point,
-            'department': momDepartmentLabel(mp.department),
-            'targetDate': mp.targetDate,
-            'status': mp.status,
-            'issueId': mp.issueId ?? '',
-            'raiseTicket': mp.raiseTicket.toString(),
-            'ticketRaisedAt': mp.ticketRaisedAt ?? '',
-          });
+          _points.add(_pointMapFromMomPoint(mp));
         }
+        _hydrateTicketsFromMomPoints();
         _syncPointControllers();
         _loadTickets();
       } else if (oldAct.momPoints != newAct.momPoints) {
@@ -430,18 +459,29 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       if (!mounted) return;
       setState(() {
         _tickets = uniqueGovernanceTickets(list);
+        _hydrateTicketsFromMomPoints();
         _ticketsLoading = false;
         if (act.isMomSent) {
           if (_tickets.isEmpty) {
             _points = [];
             _addMomPoints(act.mom, act);
+            _hydrateTicketsFromMomPoints();
             _syncPointControllers();
           } else {
             _replacePointsFromTickets();
+            if (_points.isEmpty) {
+              _addMomPoints(act.mom, act);
+              _hydrateTicketsFromMomPoints();
+              _syncPointControllers();
+            }
           }
         } else {
+          if (_points.isEmpty) {
+            _addMomPoints(act.mom, act);
+          }
           _linkTicketsToExistingPoints();
           _seedPointsFromTickets();
+          _hydrateTicketsFromMomPoints();
         }
       });
     } catch (_) {
@@ -449,10 +489,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       setState(() {
         _tickets = [];
         _ticketsLoading = false;
-        if (act.isMomSent && _points.isEmpty) {
+        if (_points.isEmpty) {
           _addMomPoints(act.mom, act);
           _syncPointControllers();
         }
+        _hydrateTicketsFromMomPoints();
       });
     }
   }
@@ -842,6 +883,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     if (widget.viewOnly || !_isAssignedToMe) return false;
     return !act.isMomSent;
   }
+
+  /// Ticket status updates stay with the assigned editor, including after MOM sent.
+  bool get _canUpdateTicketStatus => !widget.viewOnly && _isAssignedToMe;
 
   bool get _showAssigneeLockBanner {
     final act = widget.activityDetail.activity;
@@ -3929,12 +3973,14 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   color: Color(0xFF16A34A),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  'MOM Email Sent to Recipients',
-                  style: GoogleFonts.outfit(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF16A34A),
+                Flexible(
+                  child: Text(
+                    'MOM Email Sent to Recipients',
+                    style: GoogleFonts.outfit(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF16A34A),
+                    ),
                   ),
                 ),
               ],
@@ -4022,6 +4068,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
   Future<void> _raiseTicketForPoint(int index) async {
     _unfocusObservation();
+    if (!_canEditMom) return;
     if (_raisingTicket) return;
     if (index < 0 || index >= _points.length) return;
 
@@ -4171,6 +4218,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
   }
 
   Future<void> _completeInternalTicket(GovernanceTicketModel ticket) async {
+    if (!_canUpdateTicketStatus) return;
     final momTicketId = ticket.resolvedMomTicketId;
     if (momTicketId.isEmpty || ticket.isCompleted) return;
     setState(() => _updatingInternalTicketId = momTicketId);
@@ -4377,6 +4425,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
 
     if (ticket?.isInternal == true) {
       final momTicketId = ticket!.resolvedMomTicketId;
+      if (!_canUpdateTicketStatus) {
+        return MomPointTicketStatusCell(
+          ticket: ticket,
+          momStatus: localStatus,
+          pointDone: pointDone || ticket.isCompleted,
+        );
+      }
       return MomInternalStatusToggle(
         status: ticket.status ?? 'OPEN',
         busy: _updatingInternalTicketId == momTicketId,
@@ -4387,7 +4442,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     }
 
     // Creation flow: no OPEN / Mark done until MOM is sent.
-    if (!widget.activityDetail.activity.isMomSent) {
+    // Viewers still see ticket status on this page.
+    if (!widget.activityDetail.activity.isMomSent && _canEditMom) {
       return const SizedBox.shrink();
     }
 
@@ -4552,7 +4608,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             ),
             const SizedBox(height: 12),
             Text(
-              isReadonly && widget.activityDetail.activity.isMomSent
+              isReadonly
                   ? 'No points discussed were recorded.'
                   : 'No points yet',
               style: GoogleFonts.outfit(
@@ -4563,8 +4619,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             ),
             const SizedBox(height: 4),
             Text(
-              isReadonly && widget.activityDetail.activity.isMomSent
-                  ? 'This MOM was sent without discussion points.'
+              isReadonly
+                  ? 'Tickets and status appear here when discussion points are recorded.'
                   : 'Tap Add Point to capture observations and actions.',
               textAlign: TextAlign.center,
               style: GoogleFonts.outfit(
@@ -4800,6 +4856,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   isReadonly: isReadonly,
                 ),
                 if (widget.activityDetail.activity.isMomSent ||
+                    isReadonly ||
                     _ticketForEditablePoint(idx)?.isInternal == true) ...[
                   const SizedBox(height: 10),
                   Align(

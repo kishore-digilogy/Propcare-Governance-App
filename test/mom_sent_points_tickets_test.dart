@@ -258,8 +258,8 @@ void main() {
         240,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Cleaning not done'), findsNothing);
-      expect(find.text('1 recorded point'), findsNothing);
+      expect(find.text('Cleaning not done'), findsOneWidget);
+      expect(find.text('1 recorded point'), findsOneWidget);
 
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pump();

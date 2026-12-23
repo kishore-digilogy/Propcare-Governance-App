@@ -147,7 +147,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    HiveStorage.mockUserRole = 'CRRM';
+    HiveStorage.mockUserRole = 'EHS';
     final detail = _makeDetail(role: 'EHS', template: templateItems, status: 'COMPLETED');
     final bloc = ActivitiesBloc(remoteDataSource: _StubActivitiesRemoteDataSource());
     addTearDown(bloc.close);

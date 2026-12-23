@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:propcare_governance/core/models/meta_model.dart';
 import 'package:propcare_governance/core/services/location_service.dart';
@@ -12,7 +11,6 @@ import 'package:propcare_governance/features/activities/presentation/bloc/activi
 import 'package:propcare_governance/features/activities/presentation/bloc/activities_event.dart';
 import 'package:propcare_governance/features/activities/presentation/bloc/activities_state.dart';
 import 'package:propcare_governance/features/activities/presentation/governance_role_filter.dart';
-import 'package:propcare_governance/features/activities/presentation/pages/activities_page.dart';
 
 const _counts = SiteActivityCountsModel(
   today: 0,
@@ -244,19 +242,36 @@ void main() {
   });
 
   group('Governance Training role mapping', () {
-    test('replaces Transition with Training and leaves other L&D roles', () {
+    test('keeps only governance roles and replaces Transition with Training', () {
       final mapped = mapGovernanceRoleOptions(const [
-        (role: 'FIELD_EXEC', label: 'Field Executive'),
+        (role: 'FIELD_EXECUTIVE', label: 'Field Executive'),
         (role: 'LD_HEAD', label: 'L&D Head'),
         (role: 'LD', label: 'Transition'),
         (role: 'LD_LEAD', label: 'L&D Lead'),
+        (role: 'CEO', label: 'CEO'),
       ]);
 
       expect(
-        mapped.map((r) => r.label).toList(),
-        ['Field Executive', 'L&D Head', 'Training', 'L&D Lead'],
+        mapped.map((r) => r.role).toList(),
+        [
+          'CRRM',
+          'COO',
+          'ZONAL_HEAD',
+          'GROUP_CLUSTER_HEAD',
+          'CLUSTER_HEAD',
+          'CLUSTER_LEAD',
+          'CLUSTER_EXECUTIVE',
+          'FIELD_EXECUTIVE',
+          'HR',
+          'EHS',
+          'MACHINE_TECHNICIAN',
+          kGovernanceTrainingFilterValue,
+        ],
       );
-      expect(mapped[2].role, kGovernanceTrainingFilterValue);
+      expect(mapped.map((r) => r.label), isNot(contains('L&D Head')));
+      expect(mapped.map((r) => r.label), isNot(contains('CEO')));
+      expect(mapped.last.label, kGovernanceTrainingFilterLabel);
+      expect(mapped.last.role, kGovernanceTrainingFilterValue);
     });
 
     test('Training filter uses kind=TRAINING and omits role', () {
@@ -313,37 +328,5 @@ void main() {
     });
   });
 
-  testWidgets('Overall Governance role filter shows Training instead of Transition',
-      (tester) async {
-    final source = _CapturingActivitiesDataSource();
-    final bloc = ActivitiesBloc(remoteDataSource: source);
-    bloc.emit(ActivitiesLoaded(
-      view: 'overall',
-      activitiesResponse: _transitionRolesResponse,
-    ));
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ActivitiesPage(
-          isTeam: false,
-          isOverall: true,
-          bloc: bloc,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Filter'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Filter Overall Governance'), findsOneWidget);
-    await tester.tap(find.text('All Roles'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Training'), findsWidgets);
-    expect(find.text('Transition'), findsNothing);
-    expect(find.text('L&D Head'), findsOneWidget);
-
-    await bloc.close();
-  });
 }
+

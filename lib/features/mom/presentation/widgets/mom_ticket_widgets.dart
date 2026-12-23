@@ -817,3 +817,60 @@ bool isMomPointId(String? id) {
   final v = (id ?? '').trim().toLowerCase();
   return v.startsWith('p-');
 }
+
+/// Build a display ticket from MOM point payload when GET tickets is empty.
+GovernanceTicketModel? ticketFromMomPointFields({
+  required String pointId,
+  required String point,
+  required String department,
+  required String targetDate,
+  String activityId = '',
+  String? issueId,
+  String? momTicketId,
+  bool raiseTicket = false,
+  bool internalSaved = false,
+  String? ticketStatus,
+  String? ticketApiStatus,
+  String? ticketRaisedAt,
+  String? ticketNumber,
+  String? reason,
+}) {
+  String? nonEmpty(String? value) {
+    final raw = (value ?? '').trim();
+    if (raw.isEmpty || raw.toLowerCase() == 'null') return null;
+    return raw;
+  }
+
+  final resolvedId = nonEmpty(momTicketId) ?? nonEmpty(issueId);
+  final statusRaw = (ticketStatus ?? '').trim();
+  final hasTicket = raiseTicket ||
+      internalSaved ||
+      resolvedId != null ||
+      (ticketRaisedAt ?? '').trim().isNotEmpty ||
+      statusRaw.isNotEmpty;
+  if (!hasTicket) return null;
+
+  final internal = internalSaved || statusRaw.toUpperCase() == 'INTERNAL';
+  return GovernanceTicketModel(
+    id: resolvedId ?? pointId,
+    activityId: activityId,
+    company: '',
+    zone: '',
+    cluster: '',
+    department: department,
+    issueDescription: point,
+    targetDate: targetDate,
+    ticketStatus: statusRaw.isNotEmpty
+        ? statusRaw.toUpperCase()
+        : (internal ? 'INTERNAL' : (raiseTicket ? 'CREATED' : '')),
+    status: nonEmpty(ticketApiStatus),
+    ticketNumber: nonEmpty(ticketNumber),
+    reason: nonEmpty(reason),
+    createdAt: nonEmpty(ticketRaisedAt),
+    pointId: pointId,
+    momTicketId: resolvedId,
+    internal: internal,
+    raiseTicket: raiseTicket || internal,
+    internalSaved: internalSaved || internal,
+  );
+}
