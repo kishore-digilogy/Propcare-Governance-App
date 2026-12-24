@@ -148,6 +148,7 @@ void main() {
       nextActivityTitle: 'Field Executive Visit',
       contractAwardDate: '2026-10-30',
       actualStartDate: '2026-10-30',
+      contractEndDate: '2026-12-31',
     ),
     activities: [
       SiteActivityModel(
@@ -168,6 +169,7 @@ void main() {
       final site = sampleDetail.site;
       expect(site.formattedBillingPm, '₹7.40L');
       expect(site.formattedContractAwardDate, '30 Oct 2026');
+      expect(site.formattedContractEndDate, '31 Dec 2026');
       expect(site.formattedActualStartDate, '30 Oct 2026');
       expect(site.formattedNextActivityDay, '6 Nov');
       expect(site.zoneAndClusterBreadcrumb, 'Karnataka Zone  >  City & ORR');
@@ -324,6 +326,8 @@ void main() {
 
       // Site Master Card
       expect(find.text('Site Master'), findsOneWidget);
+      expect(find.text('Contract ends'), findsOneWidget);
+      expect(find.textContaining('31 Dec 2026'), findsWidgets);
       expect(find.text('Kishore'), findsOneWidget);
       expect(find.text('9087654321'), findsOneWidget);
       expect(find.text('kishore@gmail.com'), findsOneWidget);

@@ -14,6 +14,7 @@ import '../../data/mom_departments.dart';
 import '../bloc/mom_bloc.dart';
 import '../bloc/mom_event.dart';
 import '../bloc/mom_state.dart';
+import '../checklist_no_mom_points.dart';
 import '../mom_list_refresh.dart';
 import 'mom_ticket_widgets.dart';
 import 'multi_email_chip_input.dart';
@@ -235,6 +236,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     _points.clear();
     // Anyone on this page can view points / tickets / status.
     _addMomPoints(act);
+    _seedChecklistNoPoints(act);
     _hydrateTicketsFromMomPoints();
     _loadTickets();
   }
@@ -265,6 +267,26 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           point: mp.point,
           department: momDepartmentLabel(mp.department),
           targetDate: mp.targetDate,
+        ),
+      );
+    }
+  }
+
+  /// Pending MOM: load checklist "No" rows into Points Discussed.
+  void _seedChecklistNoPoints(MomActivityModel act) {
+    if (act.isSent) return;
+    final existing = {
+      for (final point in _points) point.pointController.text.trim().toLowerCase(),
+    };
+    final today = DateTime.now().toIso8601String().split('T').first;
+    for (final item in checklistNoMomPointsFromAnswers(act.answers)) {
+      if (!existing.add(item.text.toLowerCase())) continue;
+      _points.add(
+        _EditableMomPoint(
+          id: 'p-checklist-${item.key.isNotEmpty ? item.key : _points.length}',
+          point: item.text,
+          department: '',
+          targetDate: today,
         ),
       );
     }
@@ -327,6 +349,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           }
         } else {
           if (_points.isEmpty) _addMomPoints(widget.activity);
+          _seedChecklistNoPoints(widget.activity);
           _linkTicketsToExistingPoints();
           _seedPointsFromTickets();
           _hydrateTicketsFromMomPoints();
@@ -340,6 +363,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         if (_points.isEmpty) {
           _addMomPoints(widget.activity);
         }
+        _seedChecklistNoPoints(widget.activity);
         _hydrateTicketsFromMomPoints();
       });
     }

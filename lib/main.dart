@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'core/config/app_config.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
@@ -37,6 +40,23 @@ Future<void> main() async {
 
     // Keep native splash visible until Flutter splash mounts
     FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+
+    LicenseRegistry.addLicense(() async* {
+      final license = await rootBundle.loadString('google_fonts/OFL.txt');
+      yield LicenseEntryWithLineBreaks(<String>['google_fonts'], license);
+    });
+
+    try {
+      // Load Outfit before first paint so hints/labels use the app font.
+      await GoogleFonts.pendingFonts([
+        GoogleFonts.outfit(),
+        GoogleFonts.outfit(fontWeight: FontWeight.w500),
+        GoogleFonts.outfit(fontWeight: FontWeight.w600),
+        GoogleFonts.outfit(fontWeight: FontWeight.w700),
+        GoogleFonts.outfit(fontWeight: FontWeight.w800),
+        GoogleFonts.outfit(fontWeight: FontWeight.w900),
+      ]);
+    } catch (_) {}
 
     try {
       // Load gitignored `.env` (Maps API key and other secrets)
@@ -115,6 +135,12 @@ class PropCareApp extends StatelessWidget {
         darkTheme: AppTheme.darkTheme,
         themeMode: ThemeMode.light,
         routerConfig: appRouter,
+        builder: (context, child) {
+          return DefaultTextStyle.merge(
+            style: GoogleFonts.outfit(),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
       ),
     );
   }

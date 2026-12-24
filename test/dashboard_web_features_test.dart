@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:propcare_governance/features/dashboard/data/models/dashboard_model.dart';
 import 'package:propcare_governance/features/dashboard/presentation/pages/dashboard_page.dart';
 
@@ -213,7 +214,7 @@ void main() {
                     selectedZoneId: null,
                     selectedClusterId: null,
                     selectedRole: null,
-                    onFilterChanged: (_, __, ___) {},
+                    onFilterChanged: (_, __, ___, [____, _____, ______ = false]) {},
                   ),
                   WebTopStatCards(data: sampleDashboard),
                   WebSurveysCard(surveys: sampleDashboard.overview.surveys),
@@ -357,7 +358,7 @@ void main() {
               selectedZoneId: null,
               selectedClusterId: null,
               selectedRole: 'COO',
-              onFilterChanged: (_, __, ___) {},
+              onFilterChanged: (_, __, ___, [____, _____, ______ = false]) {},
             ),
           ),
         ),
@@ -558,4 +559,73 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Dashboard Reset stays disabled until a filter is applied', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final now = DateTime.now();
+    String api(DateTime d) {
+      final y = d.year.toString().padLeft(4, '0');
+      final m = d.month.toString().padLeft(2, '0');
+      final day = d.day.toString().padLeft(2, '0');
+      return '$y-$m-$day';
+    }
+
+    await tester.runAsync(() async {
+      await GoogleFonts.pendingFonts([
+        GoogleFonts.outfit(),
+        GoogleFonts.outfit(fontWeight: FontWeight.w500),
+        GoogleFonts.outfit(fontWeight: FontWeight.w600),
+        GoogleFonts.outfit(fontWeight: FontWeight.w700),
+      ]);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DashboardFilterBar(
+            data: sampleDashboard,
+            selectedZoneId: null,
+            selectedClusterId: null,
+            selectedRole: 'OVERALL',
+            selectedDueFrom: api(DateTime(now.year, now.month, 1)),
+            selectedDueTo: api(DateTime(now.year, now.month + 1, 0)),
+            onFilterChanged: (_, __, ___, [____, _____, ______ = false]) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Dashboard Filters'), findsOneWidget);
+    final resetButton = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'Reset'),
+    );
+    expect(resetButton.onPressed, isNull);
+
+    await tester.tap(find.text('Andra Pradesh'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final enabledReset = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'Reset'),
+    );
+    expect(enabledReset.onPressed, isNotNull);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
 }

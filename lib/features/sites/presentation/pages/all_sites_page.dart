@@ -825,6 +825,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
               DataColumn(label: _tableHeader('Manpower')),
               DataColumn(label: _tableHeader('SPOC (Lead)')),
               DataColumn(label: _tableHeader('Status')),
+              DataColumn(label: _tableHeader('Contract Ends')),
               DataColumn(label: _tableHeader('Actions')),
             ],
             rows: items.map((site) {
@@ -945,6 +946,9 @@ class _AllSitesViewState extends State<_AllSitesView> {
 
                   // Status
                   DataCell(_buildStatusBadge(site.cardStatusKey)),
+
+                  // Contract Ends
+                  DataCell(_buildContractEndsCell(site)),
 
                   // Actions
                   DataCell(
@@ -1263,6 +1267,9 @@ class _AllSitesViewState extends State<_AllSitesView> {
                       ),
                     ),
 
+                    const SizedBox(height: 10),
+                    _buildCardContractEnds(site),
+
                     const SizedBox(height: 12),
 
                     // Bottom Row: Client Tier Pill ("Norwood 2" style) + Lead SPOC + Chevron
@@ -1341,6 +1348,93 @@ class _AllSitesViewState extends State<_AllSitesView> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildContractEndsCell(SiteItemModel site) {
+    final soon = site.isContractEndingSoon;
+    final color = soon ? _kRed : const Color(0xFF0F172A);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          site.formattedContractEndDate,
+          style: GoogleFonts.outfit(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+        if (site.contractEndsLeftLabel.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            site.contractEndsLeftLabel,
+            style: GoogleFonts.outfit(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: soon ? _kRed : _kSlate,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCardContractEnds(SiteItemModel site) {
+    final soon = site.isContractEndingSoon;
+    final color = soon ? const Color(0xFFDC2626) : const Color(0xFF1E293B);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: soon ? const Color(0xFFFEF2F2) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: soon ? const Color(0xFFFECACA) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.event_outlined,
+            size: 16,
+            color: soon ? const Color(0xFFDC2626) : _kSlate,
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'Contract ends',
+            style: GoogleFonts.outfit(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: _kSlate,
+            ),
+          ),
+          const Spacer(),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                site.formattedContractEndDate,
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+              if (site.contractEndsLeftLabel.isNotEmpty)
+                Text(
+                  site.contractEndsLeftLabel,
+                  style: GoogleFonts.outfit(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: soon ? const Color(0xFFDC2626) : _kSlate,
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -4307,6 +4307,39 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
     return '${d.day} ${months[d.month - 1]} ${d.year}';
   }
 
+  bool _isDefaultRole(String? role) {
+    if (role == null || role.trim().isEmpty) return true;
+    final u = role.trim().toUpperCase();
+    if (u == 'OVERALL' ||
+        u == 'ALL' ||
+        u == 'CRRM' ||
+        u == 'SUPER_ADMIN' ||
+        u == 'SUPERADMIN' ||
+        u == 'ADMIN') {
+      return true;
+    }
+    final baseline = widget.baselineRole?.trim().toUpperCase();
+    if (baseline != null &&
+        baseline.isNotEmpty &&
+        baseline != 'OVERALL' &&
+        u == baseline) {
+      return true;
+    }
+    final mine = HiveStorage.userRole?.trim().toUpperCase();
+    if (mine != null && mine.isNotEmpty && u == mine) return true;
+    return false;
+  }
+
+  /// Reset is useful only after a zone, cluster, role, or period leaves defaults.
+  bool get _canResetFilters {
+    if (_draftZones.isNotEmpty || _draftClusters.isNotEmpty) return true;
+    if (widget.hasRoleFilter &&
+        _draftRoles.any((role) => !_isDefaultRole(role))) {
+      return true;
+    }
+    return _periodKey != 'this_month';
+  }
+
   /// Defaults → Apply (API) → close sheet.
   void _resetFiltersAndApply() {
     _draftZones.clear();
@@ -4866,17 +4899,21 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                   ),
                 ),
                 TextButton.icon(
-                  onPressed: _resetFiltersAndApply,
-                  icon: const Icon(
+                  onPressed: _canResetFilters ? _resetFiltersAndApply : null,
+                  icon: Icon(
                     Icons.refresh_rounded,
                     size: 16,
-                    color: Color(0xFFEA580C),
+                    color: _canResetFilters
+                        ? const Color(0xFFEA580C)
+                        : const Color(0xFFCBD5E1),
                   ),
                   label: Text(
                     'Reset',
                     style: GoogleFonts.outfit(
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFFEA580C),
+                      color: _canResetFilters
+                          ? const Color(0xFFEA580C)
+                          : const Color(0xFFCBD5E1),
                     ),
                   ),
                 ),

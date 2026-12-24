@@ -309,6 +309,32 @@ class SiteItemModel extends Equatable {
     }
   }
 
+  /// Days until contract end. Uses API [daysRemaining] when present.
+  int? get contractDaysRemaining {
+    if (daysRemaining != null) return daysRemaining;
+    final raw = contractEndDate?.trim() ?? '';
+    if (raw.isEmpty) return null;
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return null;
+    final end = DateTime(parsed.year, parsed.month, parsed.day);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return end.difference(today).inDays;
+  }
+
+  String get contractEndsLeftLabel {
+    final days = contractDaysRemaining;
+    if (days == null) return '';
+    if (days < 0) return 'Expired';
+    if (days == 0) return 'Ends today';
+    return '${days}d Left';
+  }
+
+  bool get isContractEndingSoon {
+    final days = contractDaysRemaining;
+    return days != null && days <= 30;
+  }
+
   /// Formats raw billing string (e.g. "740000.00") to "₹7.40L".
   /// Always Lakh (`L`) — never `K`.
   String get formattedBillingPm {

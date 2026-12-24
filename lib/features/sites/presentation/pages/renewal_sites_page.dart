@@ -231,30 +231,24 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
   }
 
   Widget _buildBackButton(BuildContext context) {
-    return InkWell(
-      onTap: () => SafeNav.popIfCurrent(context),
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.arrow_back_rounded, size: 16, color: _kBlue),
-            const SizedBox(width: 4),
-            Text(
-              'Back',
-              style: GoogleFonts.outfit(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: _kBlue,
-              ),
-            ),
-          ],
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => SafeNav.popIfCurrent(context),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: _kBorder),
+          ),
+          child: const Icon(
+            Icons.arrow_back_rounded,
+            size: 20,
+            color: Color(0xFF0F172A),
+          ),
         ),
       ),
     );
@@ -267,89 +261,108 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
   ) {
     final activeCount = _activeRenewalFiltersCount(state);
     final canPop = SafeNav.canPopRoute(context);
+    final filterActive = activeCount > 0;
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (canPop) ...[
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: _buildBackButton(context),
-          ),
+          _buildBackButton(context),
+          const SizedBox(width: 12),
         ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // const SizedBox(height: 10),
               Text(
                 'Renewal Sites',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.outfit(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
                   color: const Color(0xFF0F172A),
+                  letterSpacing: -0.4,
+                  height: 1.15,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
-                'Site master · sistes nearing contract renewal window',
-                style: GoogleFonts.outfit(fontSize: 13, color: _kSlate),
+                'Sites nearing contract renewal',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  color: _kSlate,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 8),
-        InkWell(
-          onTap: () => _openRenewalFilterBottomSheet(context, state, meta),
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-              color: activeCount > 0 ? const Color(0xFFEFF6FF) : Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: activeCount > 0 ? _kBlue : const Color(0xFFCBD5E1),
+        const SizedBox(width: 10),
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _openRenewalFilterBottomSheet(context, state, meta),
+            borderRadius: BorderRadius.circular(12),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: filterActive ? _kBlue : Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: filterActive ? _kBlue : _kBorder,
+                ),
               ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.tune_rounded,
-                  size: 16,
-                  color: activeCount > 0 ? _kBlue : const Color(0xFF334155),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'Filter',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: activeCount > 0 ? _kBlue : const Color(0xFF334155),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.tune_rounded,
+                    size: 18,
+                    color: filterActive
+                        ? Colors.white
+                        : const Color(0xFF334155),
                   ),
-                ),
-                if (activeCount > 0) ...[
                   const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 1.5,
+                  Text(
+                    'Filter',
+                    style: GoogleFonts.outfit(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: filterActive
+                          ? Colors.white
+                          : const Color(0xFF334155),
                     ),
-                    decoration: BoxDecoration(
-                      color: _kBlue,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '$activeCount',
-                      style: GoogleFonts.outfit(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                  ),
+                  if (filterActive) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      constraints: const BoxConstraints(minWidth: 20),
+                      height: 20,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
                         color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '$activeCount',
+                        style: GoogleFonts.outfit(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: _kBlue,
+                          height: 1,
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

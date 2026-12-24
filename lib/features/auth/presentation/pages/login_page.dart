@@ -75,7 +75,14 @@ class _LoginPageState extends State<LoginPage> {
         } else if (state is AuthFailure) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(state.message),
+              content: Text(
+                state.message,
+                style: GoogleFonts.outfit(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
               backgroundColor: AppColors.error,
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(
@@ -87,7 +94,9 @@ class _LoginPageState extends State<LoginPage> {
       },
       child: Scaffold(
         backgroundColor: Colors.white,
-        body: Builder(
+        body: DefaultTextStyle.merge(
+          style: GoogleFonts.outfit(),
+          child: Builder(
           builder: (context) {
             final screenSize = MediaQuery.of(context).size;
             final isTabletScreen =
@@ -642,8 +651,13 @@ class _LoginPageState extends State<LoginPage> {
                               onTap: () {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: const Text(
+                                    content: Text(
                                       'Please contact your PropCare Governance Administrator for access.',
+                                      style: GoogleFonts.outfit(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                     ),
                                     backgroundColor: AppColors.secondary,
                                     behavior: SnackBarBehavior.floating,
@@ -749,10 +763,11 @@ class _LoginPageState extends State<LoginPage> {
             ),
           ],
         );
-      },
+          },
+        ),
+      ),
     ),
-  ),
-);
+  );
 }
 
   Widget _buildLabel(String text) {
@@ -786,10 +801,18 @@ class _LoginPageState extends State<LoginPage> {
         fontWeight: FontWeight.w500,
       ),
       decoration: InputDecoration(
-        hintText: hintText,
+        hint: Text(
+          hintText,
+          style: GoogleFonts.outfit(
+            color: const Color(0xFF94A3B8),
+            fontSize: 15,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
         hintStyle: GoogleFonts.outfit(
           color: const Color(0xFF94A3B8),
           fontSize: 15,
+          fontWeight: FontWeight.w400,
         ),
         prefixIcon: Icon(prefixIcon, color: const Color(0xFF64748B), size: 20),
         suffixIcon: suffixIcon,

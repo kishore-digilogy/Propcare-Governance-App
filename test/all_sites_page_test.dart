@@ -145,6 +145,7 @@ void main() {
       leadName: 'Baskaran',
       head: 'Pandiyan',
       headName: 'Pandiyan',
+      contractEndDate: '2026-12-31',
     );
 
     const sampleResponse = SitesResponseModel(
@@ -189,6 +190,7 @@ void main() {
     // Verify Site Item row info
     expect(find.text('BPT'), findsOneWidget);
     expect(find.text('₹7.40L'), findsOneWidget);
+    expect(find.text('31 Dec 2026'), findsOneWidget);
   });
 
   testWidgets('AllSitesPage with initialStatus DRAFT queries with status=DRAFT', (tester) async {

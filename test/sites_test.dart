@@ -113,6 +113,8 @@ void main() {
       expect(bpt.clientType, 'A');
       expect(bpt.status, 'LIVE');
       expect(bpt.formattedBillingPm, '₹7.40L');
+      expect(bpt.contractEndDate, '2026-11-01');
+      expect(bpt.formattedContractEndDate, '1 Nov 2026');
       expect(bpt.sublineDisplay, 'BPT_0001 · HK');
       expect(bpt.leadName, 'Baskaran');
       expect(bpt.specialAttention, false);

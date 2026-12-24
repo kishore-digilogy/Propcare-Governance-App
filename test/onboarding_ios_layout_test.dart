@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:propcare_governance/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:propcare_governance/features/auth/presentation/bloc/auth_event.dart';
 import 'package:propcare_governance/features/auth/presentation/bloc/auth_state.dart';
@@ -146,6 +147,8 @@ void main() {
           ),
         ),
       );
+      await tester.runAsync(() => GoogleFonts.pendingFonts());
+      await tester.pump();
       await tester.pumpAndSettle();
 
       expect(find.text('Welcome back'), findsOneWidget);

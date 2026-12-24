@@ -350,6 +350,49 @@ class SiteDetailModel extends Equatable {
     }
   }
 
+  String get formattedContractEndDate {
+    if (contractEndDate == null || contractEndDate!.isEmpty) return '—';
+    try {
+      final parsed = DateTime.parse(contractEndDate!);
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}';
+    } catch (_) {
+      return contractEndDate!;
+    }
+  }
+
+  int? get contractDaysRemaining {
+    final raw = contractEndDate?.trim() ?? '';
+    if (raw.isEmpty) return null;
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return null;
+    final end = DateTime(parsed.year, parsed.month, parsed.day);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return end.difference(today).inDays;
+  }
+
+  String get contractEndsLeftLabel {
+    final days = contractDaysRemaining;
+    if (days == null) return '';
+    if (days < 0) return 'Expired';
+    if (days == 0) return 'Ends today';
+    return '${days}d Left';
+  }
+
+  String get contractEndsDetailValue {
+    final date = formattedContractEndDate;
+    final left = contractEndsLeftLabel;
+    if (date == '—') return '—';
+    if (left.isEmpty) return date;
+    return '$date · $left';
+  }
+
+  bool get isContractEndingSoon {
+    final days = contractDaysRemaining;
+    return days != null && days <= 30;
+  }
+
   String get formattedNextActivityDay {
     if (nextActivityDate == null || nextActivityDate!.isEmpty) return '—';
     try {

@@ -38,6 +38,8 @@ class AppTheme {
   static ThemeData get lightTheme {
     final base = ThemeData.light(useMaterial3: true);
     return base.copyWith(
+      textTheme: GoogleFonts.outfitTextTheme(base.textTheme),
+      primaryTextTheme: GoogleFonts.outfitTextTheme(base.primaryTextTheme),
       colorScheme: const ColorScheme.light(
         primary: AppColors.primary,
         onPrimary: AppColors.onPrimary,
@@ -47,7 +49,6 @@ class AppTheme {
         error: AppColors.error,
       ),
       scaffoldBackgroundColor: AppColors.background,
-      textTheme: GoogleFonts.outfitTextTheme(base.textTheme),
       appBarTheme: AppBarTheme(
         elevation: 0,
         centerTitle: true,
@@ -77,6 +78,29 @@ class AppTheme {
         filled: true,
         fillColor: Colors.white,
         contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        hintStyle: GoogleFonts.outfit(
+          color: const Color(0xFF94A3B8),
+          fontSize: 15,
+          fontWeight: FontWeight.w400,
+        ),
+        labelStyle: GoogleFonts.outfit(
+          color: AppColors.secondary,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+        floatingLabelStyle: GoogleFonts.outfit(
+          color: AppColors.primary,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+        helperStyle: GoogleFonts.outfit(
+          color: AppColors.grey,
+          fontSize: 12,
+        ),
+        errorStyle: GoogleFonts.outfit(
+          color: AppColors.error,
+          fontSize: 12,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: AppColors.greyLight),

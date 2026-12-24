@@ -16,6 +16,7 @@ import '../../../../core/widgets/app_snack_bar.dart';
 import '../../../mom/data/datasources/governance_tickets_remote_datasource.dart';
 import '../../../mom/data/models/governance_ticket_model.dart';
 import '../../../mom/data/mom_departments.dart';
+import '../../../mom/presentation/checklist_no_mom_points.dart';
 import '../../../mom/presentation/mom_list_refresh.dart';
 import '../../../mom/presentation/widgets/mom_ticket_widgets.dart';
 import '../../../mom/presentation/widgets/multi_email_chip_input.dart';
@@ -278,6 +279,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     _pointControllers.clear();
     _points = [];
     _addMomPoints(mom, act);
+    _seedChecklistNoPoints();
     _hydrateTicketsFromMomPoints();
     _syncPointControllers();
 
@@ -322,6 +324,83 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         }
       }
     }
+  }
+
+  String _titleForChecklistKey(String key) {
+    final act = widget.activityDetail.activity;
+    for (final item in act.template) {
+      if (item.key == key && item.title.trim().isNotEmpty) return item.title;
+    }
+    for (final row in MachineryPpmCatalog.expandAll(
+      widget.activityDetail.site.ppmMachinery,
+    )) {
+      if (row.key == key) return row.title;
+    }
+    for (final answer in act.answers) {
+      if (answer.key == key && answer.title.trim().isNotEmpty) {
+        return answer.title;
+      }
+    }
+    return key;
+  }
+
+  /// While MOM is still open, copy checklist "No" rows into Points Discussed.
+  void _seedChecklistNoPoints() {
+    final act = widget.activityDetail.activity;
+    if (!act.isCompleted || act.isMomSent) return;
+
+    final answers = <Map<String, dynamic>>[
+      for (final answer in act.answers) answer.toJson(),
+    ];
+
+    // Complete can open MOM before the refreshed answers payload lands.
+    void addLocalIssue(String key) {
+      if (!isChecklistNoStatus(_checklistStatus[key])) return;
+      final already = answers.any((a) => a['key']?.toString() == key);
+      if (already) return;
+      answers.add({
+        'key': key,
+        'title': _titleForChecklistKey(key),
+        'status': 'ISSUE',
+        'remarks': _remarksControllers[key]?.text.trim() ?? '',
+      });
+    }
+
+    for (final item in act.template) {
+      addLocalIssue(item.key);
+    }
+    if (act.isMachineTechnician) {
+      for (final row in MachineryPpmCatalog.expandAll(
+        widget.activityDetail.site.ppmMachinery,
+      )) {
+        addLocalIssue(row.key);
+      }
+    }
+
+    final existing = {
+      for (final point in _points)
+        (point['point'] ?? '').trim().toLowerCase(),
+    };
+    final today = DateTime.now().toIso8601String().split('T').first;
+    var added = false;
+    for (final item in checklistNoMomPointsFromAnswers(
+      answers,
+      titleForKey: _titleForChecklistKey,
+    )) {
+      if (!existing.add(item.text.toLowerCase())) continue;
+      _points.add({
+        'id': 'p-checklist-${item.key.isNotEmpty ? item.key : _points.length}',
+        'point': item.text,
+        'department': '',
+        'targetDate': today,
+        'status': 'OPEN',
+        'issueId': '',
+        'raiseTicket': 'false',
+        'ticketRaisedAt': '',
+      });
+      added = true;
+    }
+    if (added) _syncPointControllers();
   }
 
   void _hydrateTicketsFromMomPoints() {
@@ -378,6 +457,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     if (justCompleted && !newAct.isMomSent && _currentStep != 1) {
       _currentStep = 1;
     }
+    if (justCompleted && !newAct.isMomSent) {
+      _seedChecklistNoPoints();
+    }
     // After Complete, load ticket statuses for Points Discussed (CREATED/FAILED).
     if (justCompleted) {
       _loadTickets();
@@ -417,6 +499,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         for (final mp in newAct.momPoints) {
           _points.add(_pointMapFromMomPoint(mp));
         }
+        _seedChecklistNoPoints();
         _hydrateTicketsFromMomPoints();
         _syncPointControllers();
         _loadTickets();
@@ -479,6 +562,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           if (_points.isEmpty) {
             _addMomPoints(act.mom, act);
           }
+          _seedChecklistNoPoints();
           _linkTicketsToExistingPoints();
           _seedPointsFromTickets();
           _hydrateTicketsFromMomPoints();
@@ -491,8 +575,9 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         _ticketsLoading = false;
         if (_points.isEmpty) {
           _addMomPoints(act.mom, act);
-          _syncPointControllers();
         }
+        _seedChecklistNoPoints();
+        _syncPointControllers();
         _hydrateTicketsFromMomPoints();
       });
     }

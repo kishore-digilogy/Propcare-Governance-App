@@ -367,6 +367,13 @@ class _SiteDetailView extends StatelessWidget {
 
             // Start Date
             _buildInfoChip('Start-up ${site.formattedActualStartDate}'),
+
+            // Contract end
+            _buildInfoChip(
+              site.formattedContractEndDate == '—'
+                  ? 'Contract ends —'
+                  : 'Ends ${site.formattedContractEndDate}',
+            ),
           ],
         ),
       ],
@@ -1168,12 +1175,19 @@ class _SiteDetailView extends StatelessWidget {
           _buildMasterRow('Field executive', site.fieldExecutive),
           _buildMasterRow('Contract award', site.formattedContractAwardDate),
           _buildMasterRow('Actual start-up', site.formattedActualStartDate),
+          _buildMasterRow(
+            'Contract ends',
+            site.contractEndsDetailValue,
+            valueColor: site.isContractEndingSoon
+                ? const Color(0xFFDC2626)
+                : null,
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildMasterRow(String label, String value) {
+  Widget _buildMasterRow(String label, String value, {Color? valueColor}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6.5),
       child: Row(
@@ -1194,7 +1208,7 @@ class _SiteDetailView extends StatelessWidget {
               style: GoogleFonts.outfit(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: _kDark,
+                color: valueColor ?? _kDark,
               ),
               textAlign: TextAlign.right,
             ),

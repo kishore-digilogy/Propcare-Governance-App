@@ -149,6 +149,7 @@ flutter:
     - assets/icons/
     - assets/icons/states/
     - assets/icons/dashboard/
+    - google_fonts/
 
 
   # An image asset can refer to one or more resolution-specific "variants", see
