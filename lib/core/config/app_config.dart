@@ -14,7 +14,7 @@ enum AppEnvironment { stage, live }
 class AppConfig {
   AppConfig._();
 
-  /// The active environment. Defaults to **stage** (or `--dart-define=ENV=live` for production).
+  /// The active environment. Defaults to **live** (or `--dart-define=ENV=stage` for UAT).
   static AppEnvironment currentEnvironment = _resolveDefaultEnvironment();
 
   /// Loads gitignored `.env` (safe if missing — falls back to dart-define / empty).
@@ -150,13 +150,13 @@ class AppConfig {
   }
 
   /// Resolves the default environment from compile-time `--dart-define=ENV=live|stage`.
-  /// Defaults to **stage**. Pass `--dart-define=ENV=live` for production.
+  /// Defaults to **live**. Pass `--dart-define=ENV=stage` for UAT.
   static AppEnvironment _resolveDefaultEnvironment() {
-    const envArg = String.fromEnvironment('ENV', defaultValue: 'stage');
-    if (envArg.toLowerCase() == 'live' || envArg.toLowerCase() == 'prod') {
-      return AppEnvironment.live;
+    const envArg = String.fromEnvironment('ENV', defaultValue: 'live');
+    if (envArg.toLowerCase() == 'stage' || envArg.toLowerCase() == 'uat') {
+      return AppEnvironment.stage;
     }
-    return AppEnvironment.stage;
+    return AppEnvironment.live;
   } 
 }
 
