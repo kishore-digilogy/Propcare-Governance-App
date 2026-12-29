@@ -386,9 +386,9 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
       if (data is Map && data['id'] != null) {
         return MomActivityModel.fromJson(Map<String, dynamic>.from(data));
       }
-      throw Exception('Invalid response format for sendMomEmail');
+      throw Exception('Invalid Response Format For Send MOM Email');
     }
-    throw Exception('Failed to send MOM email (HTTP ${response.statusCode})');
+    throw Exception('Failed To Send MOM Email (HTTP ${response.statusCode})');
   }
 
   @override
@@ -409,9 +409,9 @@ class MomRemoteDataSourceImpl implements MomRemoteDataSource {
       } else if (data is Map) {
         return MomActivityModel.fromJson(Map<String, dynamic>.from(data));
       }
-      throw Exception('Invalid response format for updateMomPointStatus');
+      throw Exception('Invalid Response Format For Update MOM Point Status');
     } else {
-      throw Exception('Failed to update action point (HTTP ${response.statusCode})');
+      throw Exception('Failed To Update Action Point (HTTP ${response.statusCode})');
     }
   }
 }

@@ -71,7 +71,7 @@ class _TrainingReportsPageState extends State<TrainingReportsPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Failed to load training reports.';
+        _error = 'Failed To Load Training Reports.';
         _loading = false;
       });
     }
@@ -222,7 +222,7 @@ class _TrainingReportsPageState extends State<TrainingReportsPage> {
           style: GoogleFonts.outfit(fontWeight: FontWeight.w700),
         ),
         content: Text(
-          'Delete the report for "${report.siteName}" (${report.trainingDate})?',
+          'Delete The Report For "${report.siteName}" (${report.trainingDate})?',
           style: GoogleFonts.outfit(fontSize: 13.5),
         ),
         actions: [
@@ -252,7 +252,7 @@ class _TrainingReportsPageState extends State<TrainingReportsPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Delete failed: $e'),
+          content: Text('Delete Failed: $e'),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -425,7 +425,7 @@ class _TrainingReportsPageState extends State<TrainingReportsPage> {
                                     selectedValue: safeZone,
                                     placeholder: 'All Zones',
                                     enableSearch: true,
-                                    searchHint: 'Search zone...',
+                                    searchHint: 'Search Zone...',
                                     onSelect: (v) {
                                       setState(() {
                                         _selectedZone = v ?? 'All';
@@ -448,7 +448,7 @@ class _TrainingReportsPageState extends State<TrainingReportsPage> {
                                     selectedValue: safeCluster,
                                     placeholder: 'All Clusters',
                                     enableSearch: true,
-                                    searchHint: 'Search cluster...',
+                                    searchHint: 'Search Cluster...',
                                     onSelect: (v) {
                                       setState(() {
                                         _selectedCluster = v ?? 'All';
@@ -748,7 +748,7 @@ class _TrainingReportsPageState extends State<TrainingReportsPage> {
                     size: 19,
                     color: kObsSlate,
                   ),
-                  tooltip: 'View details',
+                  tooltip: 'View Details',
                   visualDensity: VisualDensity.compact,
                 ),
                 OutlinedButton.icon(
@@ -804,7 +804,7 @@ class _TrainingReportsPageState extends State<TrainingReportsPage> {
                     size: 19,
                     color: Colors.red.shade600,
                   ),
-                  tooltip: 'Delete report',
+                  tooltip: 'Delete Report',
                   visualDensity: VisualDensity.compact,
                 ),
               ],

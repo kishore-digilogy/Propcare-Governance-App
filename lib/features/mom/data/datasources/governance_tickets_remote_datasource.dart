@@ -103,23 +103,7 @@ class GovernanceTicketsRemoteDataSourceImpl
     if (id.isEmpty) return const [];
 
     final response = await _dio.get<dynamic>('/activities/$id/mom/tickets');
-    dynamic data = response.data;
-    if (data is Map && data['data'] is Map) {
-      data = data['data'];
-    }
-    final raw = data is Map
-        ? (data['records'] ?? data['local'] ?? data['items'] ?? data['tickets'])
-        : (data is List ? data : null);
-    if (raw is! List) return const [];
-
-    return raw
-        .whereType<Map>()
-        .map(
-          (e) => GovernanceTicketModel.fromJson(
-            Map<String, dynamic>.from(e),
-          ),
-        )
-        .toList();
+    return parseActivityMomTickets(response.data);
   }
 
   @override
@@ -171,7 +155,7 @@ class GovernanceTicketsRemoteDataSourceImpl
     );
     final ticket = raised.data;
     if (ticket is! Map) {
-      throw Exception('Unexpected raise-ticket response');
+      throw Exception('Unexpected Raise-Ticket Response');
     }
 
     final stored = await _dio.post<dynamic>(
@@ -278,7 +262,7 @@ class GovernanceTicketsRemoteDataSourceImpl
     );
     final ticket = raised.data;
     if (ticket is! Map) {
-      throw Exception('Unexpected raise-ticket response');
+      throw Exception('Unexpected Raise-Ticket Response');
     }
 
     final stored = await _dio.post<dynamic>(
@@ -347,7 +331,7 @@ class GovernanceTicketsRemoteDataSourceImpl
     );
     final ticket = raised.data;
     if (ticket is! Map) {
-      throw Exception('Unexpected raise-ticket response');
+      throw Exception('Unexpected Raise-Ticket Response');
     }
 
     final stored = await _dio.post<dynamic>(
@@ -378,6 +362,6 @@ class GovernanceTicketsRemoteDataSourceImpl
         Map<String, dynamic>.from(fallback),
       );
     }
-    throw Exception('Unexpected ticket response');
+    throw Exception('Unexpected Ticket Response');
   }
 }

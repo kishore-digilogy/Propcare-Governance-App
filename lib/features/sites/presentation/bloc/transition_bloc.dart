@@ -55,7 +55,7 @@ class TransitionBloc extends Bloc<TransitionEvent, TransitionState> {
         countTransitionComplete: countTransitionComplete,
       ));
     } catch (e) {
-      emit(TransitionError('Failed to load transition sites: $e'));
+      emit(TransitionError('Failed To Load Transition Sites: $e'));
     }
   }
 

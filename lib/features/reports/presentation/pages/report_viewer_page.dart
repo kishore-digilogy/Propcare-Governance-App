@@ -356,7 +356,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Report data copied to clipboard!',
+          'Report Data Copied To Clipboard!',
           style: GoogleFonts.outfit(),
         ),
         backgroundColor: _kBlue,
@@ -417,7 +417,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
               const SizedBox(height: 14),
               Text(
                 _errorTitle ??
-                    (_accessDenied ? 'Access Restricted' : 'Unable to Load'),
+                    (_accessDenied ? 'Access Restricted' : 'Unable To Load'),
                 textAlign: TextAlign.center,
                 style: GoogleFonts.outfit(
                   fontSize: 16,
@@ -463,7 +463,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
             child: _headers.isEmpty
                 ? Center(
                     child: Text(
-                      'No data returned for this report.',
+                      'No Data Returned For This Report.',
                       style: GoogleFonts.outfit(
                         fontSize: 14,
                         color: _kSlate,
@@ -482,7 +482,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              'No matching rows found',
+                              'No Matching Rows Found',
                               style: GoogleFonts.outfit(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
@@ -491,7 +491,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Try clearing search or filters',
+                              'Try Clearing Search Or Filters',
                               style: GoogleFonts.outfit(
                                 fontSize: 12,
                                 color: _kSlate,
@@ -538,7 +538,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
               controller: _searchController,
               style: GoogleFonts.outfit(fontSize: 13, color: AppColors.secondary),
               decoration: InputDecoration(
-                hintText: 'Search records...',
+                hintText: 'Search Records...',
                 hintStyle: GoogleFonts.outfit(
                   fontSize: 13,
                   color: const Color(0xFF94A3B8),
@@ -575,8 +575,8 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
                   _searchController.text.isNotEmpty ||
                           _selectedStatus != null ||
                           _selectedZone != null
-                      ? 'Showing $displayCount of ${_allRows.length} records'
-                      : '$searchCount records in scope',
+                      ? 'Showing $displayCount Of ${_allRows.length} Records'
+                      : '$searchCount Records In Scope',
                   style: GoogleFonts.outfit(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -598,7 +598,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
                       border: Border.all(color: const Color(0xFFDBEAFE)),
                     ),
                     child: Text(
-                      '${_headers.length} columns',
+                      '${_headers.length} Columns',
                       style: GoogleFonts.outfit(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -608,7 +608,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    tooltip: 'Copy data as CSV',
+                    tooltip: 'Copy Data As CSV',
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
@@ -740,8 +740,8 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
           Flexible(
             child: Text(
               visible == 0
-                  ? 'Showing 0 of $total'
-                  : 'Showing $start–$end of $total',
+                  ? 'Showing 0 Of $total'
+                  : 'Showing $start–$end Of $total',
               style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
               overflow: TextOverflow.ellipsis,
             ),
@@ -753,10 +753,10 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
                 onPressed: page > 1
                     ? () => setState(() => _currentPage = page - 1)
                     : null,
-                tooltip: 'Previous page',
+                tooltip: 'Previous Page',
               ),
               Text(
-                'Page $page of $totalPages',
+                'Page $page Of $totalPages',
                 style: GoogleFonts.outfit(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -768,7 +768,7 @@ class _ReportViewerPageState extends State<ReportViewerPage> {
                 onPressed: page < totalPages
                     ? () => setState(() => _currentPage = page + 1)
                     : null,
-                tooltip: 'Next page',
+                tooltip: 'Next Page',
               ),
             ],
           ),
@@ -1029,7 +1029,7 @@ class _StatusBreakdownChart extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                '$total total',
+                '$total Total',
                 style: GoogleFonts.outfit(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
@@ -1139,7 +1139,7 @@ class _RecordsSummaryStrip extends StatelessWidget {
         border: Border.all(color: _kBorder),
       ),
       child: Text(
-        '$count records',
+        '$count Records',
         style: GoogleFonts.outfit(
           fontSize: 13,
           fontWeight: FontWeight.w700,

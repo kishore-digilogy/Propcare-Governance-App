@@ -1117,7 +1117,7 @@ class _BodyState extends State<_Body> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Executive overview view is not permitted for your account role',
+                      'Executive Overview View Is Not Permitted For Your Account Role',
                       style: GoogleFonts.outfit(
                         fontSize: 12,
                         color: const Color(0xFF64748B),
@@ -1130,7 +1130,7 @@ class _BodyState extends State<_Body> {
           ),
           const SizedBox(height: 14),
           Text(
-            'Your account does not have permission to view executive analytics. You can still manage all your assigned activities, attendance, and sites below:',
+            'Your Account Does Not Have Permission To View Executive Analytics. You Can Still Manage All Your Assigned Activities, Attendance, And Sites Below:',
             style: GoogleFonts.outfit(
               fontSize: 13,
               color: const Color(0xFF334155),
@@ -1208,7 +1208,7 @@ class _BodyState extends State<_Body> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Unable to Load Governance Analytics',
+                      'Unable To Load Governance Analytics',
                       style: GoogleFonts.outfit(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -1217,7 +1217,7 @@ class _BodyState extends State<_Body> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Temporary server issue loading this category',
+                      'Temporary Server Issue Loading This Category',
                       style: GoogleFonts.outfit(
                         fontSize: 12,
                         color: const Color(0xFF64748B),
@@ -1230,7 +1230,7 @@ class _BodyState extends State<_Body> {
           ),
           const SizedBox(height: 12),
           Text(
-            'We could not load the governance overview charts from the server. Your other categories, quick actions, and assigned visits are still available.',
+            'We Could Not Load The Governance Overview Charts From The Server. Your Other Categories, Quick Actions, And Assigned Visits Are Still Available.',
             style: GoogleFonts.outfit(
               fontSize: 13,
               color: const Color(0xFF475569),
@@ -1281,7 +1281,7 @@ class _BodyState extends State<_Body> {
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
-                child: const Text('Go to Quick Actions'),
+                child: const Text('Go To Quick Actions'),
               ),
             ],
           ),
@@ -1436,7 +1436,7 @@ class _QuickActionsGridView extends StatelessWidget {
 
   static const _mmrItem = (
     title: 'MMR / MIS',
-    subtitle: 'Monthly review & MIS preparation governance',
+    subtitle: 'Monthly Review & MIS Preparation Governance',
     icon: Icons.fact_check_outlined,
     iconColor: Color(0xFF2563EB),
     bgColor: Color(0xFFEFF6FF),
@@ -1444,7 +1444,7 @@ class _QuickActionsGridView extends StatelessWidget {
 
   static const _rrItem = (
     title: 'R&R',
-    subtitle: 'Recognition and reward governance visits',
+    subtitle: 'Recognition And Reward Governance Visits',
     icon: Icons.workspace_premium_outlined,
     iconColor: Color(0xFF2563EB),
     bgColor: Color(0xFFEFF6FF),
@@ -1491,14 +1491,14 @@ class _QuickActionsGridView extends StatelessWidget {
       items = [
         (
           title: 'Reports',
-          subtitle: 'Governance visits, metrics & performance exports',
+          subtitle: 'Governance Visits, Metrics & Performance Exports',
           icon: Icons.bar_chart_rounded,
           iconColor: const Color(0xFF059669),
           bgColor: const Color(0xFFECFDF5),
         ),
         (
           title: 'Issues',
-          subtitle: 'Site incidents, complaints & escalations',
+          subtitle: 'Site Incidents, Complaints & Escalations',
           icon: Icons.warning_amber_rounded,
           iconColor: const Color(0xFFEF4444),
           bgColor: const Color(0xFFFEF2F2),
@@ -1506,14 +1506,14 @@ class _QuickActionsGridView extends StatelessWidget {
         if (HiveStorage.ldTrainingAccess)
           (
             title: 'Training',
-            subtitle: 'Training modules, sessions & certifications',
+            subtitle: 'Training Modules, Sessions & Certifications',
             icon: Icons.school_outlined,
             iconColor: const Color(0xFF2563EB),
             bgColor: const Color(0xFFEFF6FF),
           ),
         (
           title: 'Role & Access',
-          subtitle: 'User roles, permissions & site scope',
+          subtitle: 'User Roles, Permissions & Site Scope',
           icon: Icons.badge_outlined,
           iconColor: const Color(0xFF7C3AED),
           bgColor: const Color(0xFFF5F3FF),
@@ -1525,14 +1525,14 @@ class _QuickActionsGridView extends StatelessWidget {
       items = [
         (
           title: 'Reports',
-          subtitle: 'Governance visits, metrics & performance exports',
+          subtitle: 'Governance Visits, Metrics & Performance Exports',
           icon: Icons.bar_chart_rounded,
           iconColor: const Color(0xFF059669),
           bgColor: const Color(0xFFECFDF5),
         ),
         (
           title: 'Checklist Report',
-          subtitle: 'Update walkaround pending lines to completed',
+          subtitle: 'Update Walkaround Pending Lines To Completed',
           icon: Icons.assignment_turned_in_outlined,
           iconColor: const Color(0xFF2563EB),
           bgColor: const Color(0xFFEFF6FF),
@@ -1541,7 +1541,7 @@ class _QuickActionsGridView extends StatelessWidget {
         if (showRr) _rrItem,
         (
           title: 'Issues',
-          subtitle: 'Site incidents, complaints & escalations',
+          subtitle: 'Site Incidents, Complaints & Escalations',
           icon: Icons.warning_amber_rounded,
           iconColor: const Color(0xFFEF4444),
           bgColor: const Color(0xFFFEF2F2),
@@ -1551,14 +1551,14 @@ class _QuickActionsGridView extends StatelessWidget {
       items = [
         (
           title: 'Reports',
-          subtitle: 'Governance visits, metrics & performance exports',
+          subtitle: 'Governance Visits, Metrics & Performance Exports',
           icon: Icons.bar_chart_rounded,
           iconColor: const Color(0xFF059669),
           bgColor: const Color(0xFFECFDF5),
         ),
         (
           title: 'Checklist Report',
-          subtitle: 'Update walkaround pending lines to completed',
+          subtitle: 'Update Walkaround Pending Lines To Completed',
           icon: Icons.assignment_turned_in_outlined,
           iconColor: const Color(0xFF2563EB),
           bgColor: const Color(0xFFEFF6FF),
@@ -1567,14 +1567,14 @@ class _QuickActionsGridView extends StatelessWidget {
         if (showRr) _rrItem,
         (
           title: 'Issues',
-          subtitle: 'Site incidents, complaints & escalations',
+          subtitle: 'Site Incidents, Complaints & Escalations',
           icon: Icons.warning_amber_rounded,
           iconColor: const Color(0xFFEF4444),
           bgColor: const Color(0xFFFEF2F2),
         ),
         (
           title: 'Governance Matrix',
-          subtitle: 'Compliance matrix, standards & audit rules',
+          subtitle: 'Compliance Matrix, Standards & Audit Rules',
           icon: Icons.grid_view_rounded,
           iconColor: const Color(0xFF7C3AED),
           bgColor: const Color(0xFFF5F3FF),
@@ -1586,14 +1586,14 @@ class _QuickActionsGridView extends StatelessWidget {
       items = [
         (
           title: 'Reports',
-          subtitle: 'Governance visits, metrics & performance exports',
+          subtitle: 'Governance Visits, Metrics & Performance Exports',
           icon: Icons.bar_chart_rounded,
           iconColor: const Color(0xFF059669),
           bgColor: const Color(0xFFECFDF5),
         ),
         (
           title: 'Checklist Report',
-          subtitle: 'Update walkaround pending lines to completed',
+          subtitle: 'Update Walkaround Pending Lines To Completed',
           icon: Icons.assignment_turned_in_outlined,
           iconColor: const Color(0xFF2563EB),
           bgColor: const Color(0xFFEFF6FF),
@@ -1602,7 +1602,7 @@ class _QuickActionsGridView extends StatelessWidget {
         if (showRr) _rrItem,
         (
           title: 'Issues',
-          subtitle: 'Site incidents, complaints & escalations',
+          subtitle: 'Site Incidents, Complaints & Escalations',
           icon: Icons.warning_amber_rounded,
           iconColor: const Color(0xFFEF4444),
           bgColor: const Color(0xFFFEF2F2),
@@ -1741,7 +1741,7 @@ class _QuickActionsGridView extends StatelessWidget {
         MaterialPageRoute(
           builder: (_) => const PlaceholderPageView(
             title: 'Training',
-            parentTitle: 'Training module is coming soon',
+            parentTitle: 'Training Module Is Coming Soon',
             icon: Icons.school_outlined,
           ),
         ),
@@ -1810,7 +1810,7 @@ class _QuickActionsGridView extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                '$title module is available for Super Admin management.',
+                '$title Module Is Available For Super Admin Management.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.outfit(
                   fontSize: 13,
@@ -3626,7 +3626,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
                               color: const Color(0xFF0F172A),
                             ),
                             decoration: InputDecoration(
-                              hintText: 'Search zone...',
+                              hintText: 'Search Zone...',
                               hintStyle: GoogleFonts.outfit(
                                 fontSize: 14,
                                 color: const Color(0xFF94A3B8),
@@ -3816,7 +3816,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
                               color: const Color(0xFF0F172A),
                             ),
                             decoration: InputDecoration(
-                              hintText: 'Search cluster...',
+                              hintText: 'Search Cluster...',
                               hintStyle: GoogleFonts.outfit(
                                 fontSize: 14,
                                 color: const Color(0xFF94A3B8),
@@ -4076,7 +4076,7 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Site overview',
+                'Site Overview',
                 style: GoogleFonts.outfit(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
@@ -4085,8 +4085,8 @@ class _DashboardFilterBarState extends State<_DashboardFilterBar> {
               ),
               Text(
                 hasRoleFilter
-                    ? 'Zone, cluster, role & period'
-                    : 'Zone, cluster & period',
+                    ? 'Zone, Cluster, Role & Period'
+                    : 'Zone, Cluster & Period',
                 style: GoogleFonts.outfit(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w500,
@@ -4583,9 +4583,9 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
       if (_draftZones.isEmpty) return 'All Zones';
       if (_draftZones.length == 1) {
         return zones.where((z) => z.id == _draftZones.first).firstOrNull?.name ??
-            '1 zone';
+            '1 Zone';
       }
-      return '${_draftZones.length} zones selected';
+      return '${_draftZones.length} Zones Selected';
     }
 
     String clusterLabel() {
@@ -4595,9 +4595,9 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                 .where((c) => c.id == _draftClusters.first)
                 .firstOrNull
                 ?.name ??
-            '1 cluster';
+            '1 Cluster';
       }
-      return '${_draftClusters.length} clusters selected';
+      return '${_draftClusters.length} Clusters Selected';
     }
 
     String roleLabel() {
@@ -4607,7 +4607,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
         final match = roles.where((r) => r.role == code).firstOrNull;
         return match?.label ?? (HiveStorage.knownRoles[code] ?? code);
       }
-      return '${_draftRoles.length} roles selected';
+      return '${_draftRoles.length} Roles Selected';
     }
 
     Widget searchField({
@@ -4888,7 +4888,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                         ),
                       ),
                       Text(
-                        'Choose filters, then Apply',
+                        'Choose Filters, Then Apply',
                         style: GoogleFonts.outfit(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
@@ -4994,7 +4994,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                       onToggle: () =>
                           setState(() => _expandZone = !_expandZone),
                       search: searchField(
-                        hint: 'Search zones',
+                        hint: 'Search Zones',
                         controller: _zoneSearchCtrl,
                       ),
                       children: [
@@ -5011,7 +5011,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                           Padding(
                             padding: const EdgeInsets.all(12),
                             child: Text(
-                              'No zones found',
+                              'No Zones Found',
                               style: GoogleFonts.outfit(
                                 fontSize: 13,
                                 color: const Color(0xFF94A3B8),
@@ -5043,7 +5043,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                       onToggle: () =>
                           setState(() => _expandCluster = !_expandCluster),
                       search: searchField(
-                        hint: 'Search clusters',
+                        hint: 'Search Clusters',
                         controller: _clusterSearchCtrl,
                       ),
                       children: [
@@ -5059,7 +5059,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                           Padding(
                             padding: const EdgeInsets.all(12),
                             child: Text(
-                              'No clusters found',
+                              'No Clusters Found',
                               style: GoogleFonts.outfit(
                                 fontSize: 13,
                                 color: const Color(0xFF94A3B8),
@@ -5092,7 +5092,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                         onToggle: () =>
                             setState(() => _expandRole = !_expandRole),
                         search: searchField(
-                          hint: 'Search roles',
+                          hint: 'Search Roles',
                           controller: _roleSearchCtrl,
                         ),
                         children: [
@@ -5100,7 +5100,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                             Padding(
                               padding: const EdgeInsets.all(12),
                               child: Text(
-                                'No roles found',
+                                'No Roles Found',
                                 style: GoogleFonts.outfit(
                                   fontSize: 13,
                                   color: const Color(0xFF94A3B8),
@@ -5280,7 +5280,7 @@ class _DashboardFiltersSheetState extends State<_DashboardFiltersSheet> {
                           ] else ...[
                             const SizedBox(height: 10),
                             Text(
-                              'No date filter — showing overall data.',
+                              'No Date Filter — Showing Overall Data.',
                               style: GoogleFonts.outfit(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -5733,9 +5733,9 @@ class _WebSurveysCard extends StatelessWidget {
         onTap: () {
           AppSnackBar.info(
             context,
-            title: 'Mobile view',
+            title: 'Mobile View',
             message:
-                'On mobile we show counts only. Open the web app for a better detailed view.',
+                'On Mobile We Show Counts Only. Open The Web App For A Better Detailed View.',
           );
         },
         borderRadius: BorderRadius.circular(18),
@@ -5982,7 +5982,7 @@ class _WebGovernanceParamsGrid extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Site visit performance dashboard - department',
+              'Site Visit Performance Dashboard - Department',
               style: GoogleFonts.outfit(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
@@ -7196,7 +7196,7 @@ class _DueSitesBarState extends State<_DueSitesBar> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Clients under Renewal',
+                      'Clients Under Renewal',
                       softWrap: true,
                       style: GoogleFonts.outfit(
                         fontSize: 14,
@@ -7403,7 +7403,7 @@ class _RenewalDetailsList extends StatelessWidget {
   String get _title {
     final n = totalCount > 0 ? totalCount : items.length;
     if (bucket == 'pending') return 'Renewal Pending ($n)';
-    return 'Due in $bucket Days ($n)';
+    return 'Due In $bucket Days ($n)';
   }
 
   void _openRenewalsPage(BuildContext context) {
@@ -7455,7 +7455,7 @@ class _RenewalDetailsList extends StatelessWidget {
           const SizedBox(height: 8),
           if (items.isEmpty)
             Text(
-              'No sites in this interval.',
+              'No Sites In This Interval.',
               style: GoogleFonts.outfit(fontSize: 11, color: _kSlate),
             )
           else
@@ -7515,7 +7515,7 @@ class _RenewalDetailsList extends StatelessWidget {
                           border: Border.all(color: const Color(0xFFE2E8F0)),
                         ),
                         child: Text(
-                          '${item.daysRemaining}d left',
+                          '${item.daysRemaining}D Left',
                           style: GoogleFonts.outfit(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -7630,7 +7630,7 @@ class SitesByZoneCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'No sites allocated yet',
+                    'No Sites Allocated Yet',
                     style: GoogleFonts.outfit(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -7639,7 +7639,7 @@ class SitesByZoneCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Sites allocated to your zones will appear here',
+                    'Sites Allocated To Your Zones Will Appear Here',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.outfit(
                       fontSize: 12,
@@ -8192,7 +8192,7 @@ class _GovernanceCardState extends State<GovernanceCard> {
                       border: Border.all(color: const Color(0xFFA7F3D0)),
                     ),
                     child: Text(
-                      '${compliancePct.round()}% on track',
+                      '${compliancePct.round()}% On Track',
                       style: GoogleFonts.outfit(
                         fontWeight: FontWeight.w700,
                         fontSize: 11.5,
@@ -8248,7 +8248,7 @@ class _GovernanceCardState extends State<GovernanceCard> {
                 padding: const EdgeInsets.symmetric(vertical: 20),
                 child: Center(
                   child: Text(
-                    'No governance activities yet',
+                    'No Governance Activities Yet',
                     style: GoogleFonts.outfit(
                       fontSize: 13,
                       color: const Color(0xFF94A3B8),
@@ -8801,7 +8801,7 @@ class _ZonesCardState extends State<ZonesCard> {
               padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
               child: Center(
                 child: Text(
-                  'No zones allocated yet',
+                  'No Zones Allocated Yet',
                   style: GoogleFonts.outfit(fontSize: 13, color: _kSlate),
                 ),
               ),
@@ -8839,8 +8839,8 @@ class _ZonesCardState extends State<ZonesCard> {
                   children: [
                     Text(
                       _expanded
-                          ? 'Show less'
-                          : 'View all zones (${widget.zones.length})',
+                          ? 'Show Less'
+                          : 'View All Zones (${widget.zones.length})',
                       style: GoogleFonts.outfit(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -9021,7 +9021,7 @@ class _ClustersCardState extends State<ClustersCard> {
               padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
               child: Center(
                 child: Text(
-                  'No clusters allocated yet',
+                  'No Clusters Allocated Yet',
                   style: GoogleFonts.outfit(fontSize: 13, color: _kSlate),
                 ),
               ),
@@ -9060,8 +9060,8 @@ class _ClustersCardState extends State<ClustersCard> {
                   children: [
                     Text(
                       _expanded
-                          ? 'Show less'
-                          : 'View all clusters (${widget.clusters.length})',
+                          ? 'Show Less'
+                          : 'View All Clusters (${widget.clusters.length})',
                       style: GoogleFonts.outfit(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -9269,7 +9269,7 @@ class RecentGovernanceCard extends StatelessWidget {
               padding: const EdgeInsets.all(20),
               child: Center(
                 child: Text(
-                  isLd ? 'No upcoming L&D work' : 'No recent activities',
+                  isLd ? 'No Upcoming L&D Work' : 'No Recent Activities',
                   style: GoogleFonts.outfit(fontSize: 13, color: _kSlate),
                 ),
               ),

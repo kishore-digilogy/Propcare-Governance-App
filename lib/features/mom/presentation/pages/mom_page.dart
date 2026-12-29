@@ -367,7 +367,7 @@ class _MomViewState extends State<_MomView> {
             ),
             const SizedBox(height: 16),
             Text(
-              'Failed to Load MOM Data',
+              'Failed To Load MOM Data',
               style: GoogleFonts.outfit(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
@@ -426,7 +426,7 @@ class _MomViewState extends State<_MomView> {
             const CircularProgressIndicator(color: _kBlue, strokeWidth: 2.5),
             const SizedBox(height: 16),
             Text(
-              'Loading MOM activities for ${site.siteName}...',
+              'Loading MOM Activities For ${site.siteName}...',
               style: GoogleFonts.outfit(fontSize: 13, color: _kSlate),
             ),
           ],
@@ -455,7 +455,7 @@ class _MomViewState extends State<_MomView> {
                   const Icon(Icons.arrow_back_rounded, size: 16, color: _kBlue),
                   const SizedBox(width: 6),
                   Text(
-                    'All sites',
+                    'All Sites',
                     style: GoogleFonts.outfit(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -496,7 +496,7 @@ class _MomViewState extends State<_MomView> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'No governance visits are available for ${site.siteName}.',
+                  'No Governance Visits Are Available For ${site.siteName}.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
                 ),
@@ -642,7 +642,7 @@ class _MomViewState extends State<_MomView> {
                           color: _kDarkText,
                         ),
                         decoration: InputDecoration(
-                          hintText: 'Search site, activity, cluster or zone...',
+                          hintText: 'Search Site, Activity, Cluster Or Zone...',
                           hintStyle: GoogleFonts.outfit(
                             fontSize: 13,
                             color: _kSlate.withValues(alpha: 0.7),
@@ -814,8 +814,8 @@ class _MomViewState extends State<_MomView> {
           Flexible(
             child: Text(
               visible == 0
-                  ? 'Showing 0 of $total'
-                  : 'Showing $start–$end of $total',
+                  ? 'Showing 0 Of $total'
+                  : 'Showing $start–$end Of $total',
               style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
               overflow: TextOverflow.ellipsis,
             ),
@@ -829,10 +829,10 @@ class _MomViewState extends State<_MomView> {
                         .read<MomBloc>()
                         .add(ChangeMomPage(current - 1))
                     : null,
-                tooltip: 'Previous page',
+                tooltip: 'Previous Page',
               ),
               Text(
-                'Page $current of $totalPages',
+                'Page $current Of $totalPages',
                 style: GoogleFonts.outfit(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -846,7 +846,7 @@ class _MomViewState extends State<_MomView> {
                         .read<MomBloc>()
                         .add(ChangeMomPage(current + 1))
                     : null,
-                tooltip: 'Next page',
+                tooltip: 'Next Page',
               ),
             ],
           ),
@@ -1864,8 +1864,8 @@ class _MomViewState extends State<_MomView> {
           const SizedBox(height: 16),
           Text(
             (isSearchActive || hasFilters)
-                ? 'No matching activities found'
-                : 'No Activities in this view',
+                ? 'No Matching Activities Found'
+                : 'No Activities In This View',
             style: GoogleFonts.outfit(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -1875,8 +1875,8 @@ class _MomViewState extends State<_MomView> {
           const SizedBox(height: 6),
           Text(
             (isSearchActive || hasFilters)
-                ? 'Try adjusting your search or filter selections.'
-                : 'Governance visits will appear here.',
+                ? 'Try Adjusting Your Search Or Filter Selections.'
+                : 'Governance Visits Will Appear Here.',
             textAlign: TextAlign.center,
             style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
           ),

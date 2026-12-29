@@ -343,7 +343,7 @@ class MomBloc extends Bloc<MomEvent, MomState> {
       final msg = e.response?.data is Map
           ? (e.response?.data['message'] ?? e.response?.data['error'] ?? e.message)
           : e.message;
-      emit(MomError(msg?.toString() ?? 'Unable to connect to server.'));
+      emit(MomError(msg?.toString() ?? 'Unable To Connect To Server.'));
     } catch (e) {
       emit(MomError(e.toString()));
     }
@@ -458,7 +458,7 @@ class MomBloc extends Bloc<MomEvent, MomState> {
       if (latest is MomLoaded) {
         emit(latest.copyWith(
           isFiltering: false,
-          actionError: () => 'Failed to load filtered MOM activities.',
+          actionError: () => 'Failed To Load Filtered MOM Activities.',
         ));
       } else {
         emit(MomError(e.toString()));
@@ -553,7 +553,7 @@ class MomBloc extends Bloc<MomEvent, MomState> {
         emit((state as MomLoaded).copyWith(
           isLoadingPage: false,
           isFiltering: false,
-          actionError: () => 'Failed to load page.',
+          actionError: () => 'Failed To Load Page.',
         ));
       }
     }
@@ -812,7 +812,7 @@ class MomBloc extends Bloc<MomEvent, MomState> {
         emit(latest.copyWith(
           isSendingMom: false,
           momSendSuccess: true,
-          actionMessage: () => 'MOM and Email sent successfully',
+          actionMessage: () => 'MOM And Email Sent Successfully',
           siteActivities: updatedActivities,
           allActivities: updatedAll,
           selectedActivity: () => updatedSelected,
@@ -829,7 +829,7 @@ class MomBloc extends Bloc<MomEvent, MomState> {
         final latest = state as MomLoaded;
         final parsed = AppErrorHandler.parse(
           e,
-          defaultTitle: 'Unable to Send MOM',
+          defaultTitle: 'Unable To Send MOM',
         );
         final clean = parsed.message
             .split('\n')
@@ -841,7 +841,7 @@ class MomBloc extends Bloc<MomEvent, MomState> {
           momSendSuccess: false,
           actionError: () => clean.isNotEmpty
               ? clean
-              : 'Unable to send MOM. Please try again.',
+              : 'Unable To Send MOM. Please Try Again.',
         ));
       }
     }
@@ -957,7 +957,7 @@ class MomBloc extends Bloc<MomEvent, MomState> {
         final latest = state as MomLoaded;
         emit(latest.copyWith(
           updatingMomPointId: () => null,
-          actionError: () => 'Failed to update action point status',
+          actionError: () => 'Failed To Update Action Point Status',
         ));
       }
     }

@@ -524,7 +524,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
   }
 
   Future<bool> _ensureLocationPermissionsForDuty({
-    String actionLabel = 'check in',
+    String actionLabel = 'Check In',
     bool checkAlways = true,
   }) {
     // Hard gate: GPS on + Always + notifications before check-in/out API.
@@ -610,7 +610,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
       AppSnackBar.success(
         context,
         title: 'Checked In',
-        message: 'Successfully checked in for duty. Location tracking started.',
+        message: 'Successfully Checked In For Duty. Location Tracking Started.',
       );
     }
   }
@@ -629,7 +629,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
             style: GoogleFonts.outfit(fontWeight: FontWeight.w700),
           ),
           content: Text(
-            'You are currently clocked in at "${active?.siteName ?? 'a site'}". Please complete or clock out of the site visit first before ending your overall duty.',
+            'You Are Currently Clocked In At "${active?.siteName ?? 'A Site'}". Please Complete Or Clock Out Of The Site Visit First Before Ending Your Overall Duty.',
             style: GoogleFonts.outfit(
               fontSize: 13.5,
               color: const Color(0xFF475569),
@@ -656,7 +656,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
                 _openTrackingPage();
               },
               child: Text(
-                'Go to Site & Clock Out',
+                'Go To Site & Clock Out',
                 style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
               ),
             ),
@@ -667,7 +667,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
     }
 
     final hasGps = await _ensureLocationPermissionsForDuty(
-      actionLabel: 'check out',
+      actionLabel: 'Check Out',
       checkAlways: false,
     );
     if (!hasGps || !mounted) return;
@@ -687,7 +687,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
           if (_controller.isMobile &&
               !(await Geolocator.isLocationServiceEnabled())) {
             throw Exception(
-              'Location services are disabled on your device. Please turn on GPS.',
+              'Location Services Are Disabled On Your Device. Please Turn On GPS.',
             );
           }
           final loc = await LocationService.getCurrentLocation();
@@ -739,7 +739,7 @@ class _DashboardTrackingHeaderState extends State<DashboardTrackingHeader> {
       AppSnackBar.success(
         context,
         title: 'Checked Out',
-        message: 'Duty finished. Location tracking stopped.',
+        message: 'Duty Finished. Location Tracking Stopped.',
       );
     }
   }
@@ -834,10 +834,10 @@ class _WelcomeCheckInCard extends StatelessWidget {
         ? 'Syncing...'
         : isCheckedIn
             ? 'Open'
-            : 'Check in';
+            : 'Check In';
     final prompt = isCheckedIn
-        ? (isLive ? 'Duty tracking is live' : 'You are on duty')
-        : 'Ready to start your day?';
+        ? (isLive ? 'Duty Tracking Is Live' : 'You Are On Duty')
+        : 'Ready To Start Your Day?';
 
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
@@ -876,8 +876,8 @@ class _WelcomeCheckInCard extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       isCheckedIn
-                          ? 'Stay productive — your field duty session is active.'
-                          : 'Have a great day with full of productivity and good vibes!',
+                          ? 'Stay Productive — Your Field Duty Session Is Active.'
+                          : 'Have A Great Day With Full Of Productivity And Good Vibes!',
                       style: GoogleFonts.outfit(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w400,
@@ -1184,7 +1184,7 @@ class _LocationFieldTileState extends State<_LocationFieldTile> {
     try {
       final granted = await ensureDutyPermissionsForApi(
         context,
-        actionLabel: 'use location',
+        actionLabel: 'Use Location',
         requireAlways: false,
         requireNotifications: false,
       );
@@ -1267,7 +1267,7 @@ class _LocationFieldTileState extends State<_LocationFieldTile> {
                     ),
                     const SizedBox(height: 1),
                     Text(
-                      'Tap to allow GPS and fetch your field address',
+                      'Tap To Allow GPS And Fetch Your Field Address',
                       style: GoogleFonts.outfit(
                         fontSize: 10,
                         fontWeight: FontWeight.w500,
@@ -1306,10 +1306,10 @@ class _LocationFieldTileState extends State<_LocationFieldTile> {
         : (widget.insideOffice
               ? 'Inside Office Geofence'
               : widget.distanceToOffice != null
-              ? '${Fmt.distance(widget.distanceToOffice!)} from Base Office'
+              ? '${Fmt.distance(widget.distanceToOffice!)} From Base Office'
               : isLocating
-              ? 'Locating field position...'
-              : 'Tap to locate field position');
+              ? 'Locating Field Position...'
+              : 'Tap To Locate Field Position');
 
     return InkWell(
       onTap: () {
@@ -1563,7 +1563,7 @@ class ConfirmDutyCheckInDialogState extends State<ConfirmDutyCheckInDialog> {
       context,
       title: 'Select Governance Activity',
       subtitle:
-          'Optional — pick a site visit, or leave empty for daily duty check-in.',
+          'Optional — Pick A Site Visit, Or Leave Empty For Daily Duty Check-In.',
       activities: _activities,
       selectedActivity: _selectedActivity,
       allowCompletedSelection: false,
@@ -1587,11 +1587,11 @@ class ConfirmDutyCheckInDialogState extends State<ConfirmDutyCheckInDialog> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          'No activity selected',
+          'No Activity Selected',
           style: GoogleFonts.outfit(fontWeight: FontWeight.w700, fontSize: 16),
         ),
         content: Text(
-          'Check in for daily duty without an assigned site activity? You can still track location.',
+          'Check In For Daily Duty Without An Assigned Site Activity? You Can Still Track Location.',
           style: GoogleFonts.outfit(
             fontSize: 13.5,
             color: const Color(0xFF475569),
@@ -1714,13 +1714,13 @@ class ConfirmDutyCheckInDialogState extends State<ConfirmDutyCheckInDialog> {
                 'Inside Office Geofence (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
           } else if (distToOffice != null) {
             locationText =
-                '${Fmt.distance(distToOffice)} from Office (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
+                '${Fmt.distance(distToOffice)} From Office (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
           } else {
             locationText =
                 '${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}';
           }
         } else if (isLocating) {
-          locationText = 'Locating current GPS position...';
+          locationText = 'Locating Current GPS Position...';
         } else {
           locationText = 'Current Field Position';
         }
@@ -1767,7 +1767,7 @@ class ConfirmDutyCheckInDialogState extends State<ConfirmDutyCheckInDialog> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Select your destination activity and verify GPS location to start tracking.',
+                  'Select Your Destination Activity And Verify GPS Location To Start Tracking.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.outfit(
                     fontSize: 12.5,
@@ -1833,8 +1833,8 @@ class ConfirmDutyCheckInDialogState extends State<ConfirmDutyCheckInDialog> {
                                   _selectedActivity != null
                                       ? '${_selectedActivity!.siteName} — ${_selectedActivity!.title}'
                                       : (_loadingActivities
-                                          ? 'Loading activities...'
-                                          : 'Optional — for daily duty leave empty'),
+                                          ? 'Loading Activities...'
+                                          : 'Optional — For Daily Duty Leave Empty'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.outfit(
@@ -1851,7 +1851,7 @@ class ConfirmDutyCheckInDialogState extends State<ConfirmDutyCheckInDialog> {
                                 Text(
                                   _selectedActivity != null
                                       ? '${_selectedActivity!.code} · ${_selectedActivity!.roleLabel}'
-                                      : 'Tap to pick a site visit if needed',
+                                      : 'Tap To Pick A Site Visit If Needed',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.outfit(
@@ -1886,7 +1886,7 @@ class ConfirmDutyCheckInDialogState extends State<ConfirmDutyCheckInDialog> {
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Clear activity',
+                              tooltip: 'Clear Activity',
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
@@ -1986,7 +1986,7 @@ class ConfirmDutyCheckInDialogState extends State<ConfirmDutyCheckInDialog> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'Locating field position...',
+                                  'Locating Field Position...',
                                   style: GoogleFonts.outfit(
                                     fontSize: 13,
                                     color: const Color(0xFF64748B),
@@ -2292,7 +2292,7 @@ class ConfirmDutyCheckOutDialogState
           context,
           title: 'Check-Out Failed',
           error: e,
-          actionLabel: 'check out',
+          actionLabel: 'Check Out',
         );
       }
     }
@@ -2321,13 +2321,13 @@ class ConfirmDutyCheckOutDialogState
                 'Inside Office Geofence (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
           } else if (distToOffice != null) {
             locationText =
-                '${Fmt.distance(distToOffice)} from Office (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
+                '${Fmt.distance(distToOffice)} From Office (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
           } else {
             locationText =
                 '${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}';
           }
         } else if (isLocating) {
-          locationText = 'Locating current GPS position...';
+          locationText = 'Locating Current GPS Position...';
         } else {
           locationText = 'Current Field Position';
         }
@@ -2374,7 +2374,7 @@ class ConfirmDutyCheckOutDialogState
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Verify GPS location to complete duty departure.',
+                  'Verify GPS Location To Complete Duty Departure.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.outfit(
                     fontSize: 12.5,
@@ -2437,7 +2437,7 @@ class ConfirmDutyCheckOutDialogState
                                 _selectedActivity != null
                                     ? '${_selectedActivity!.siteName} — ${_selectedActivity!.title}'
                                     : (_loadingActivities
-                                        ? 'Loading checked-in activity...'
+                                        ? 'Loading Checked-In Activity...'
                                         : 'Current Duty Activity'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -2451,7 +2451,7 @@ class ConfirmDutyCheckOutDialogState
                               Text(
                                 _selectedActivity != null
                                     ? '${_selectedActivity!.code} · ${_selectedActivity!.roleLabel.isNotEmpty ? _selectedActivity!.roleLabel : "Active Duty"}'
-                                    : 'Locked to current duty session',
+                                    : 'Locked To Current Duty Session',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.outfit(
@@ -2574,7 +2574,7 @@ class ConfirmDutyCheckOutDialogState
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'Locating field position...',
+                                  'Locating Field Position...',
                                   style: GoogleFonts.outfit(
                                     fontSize: 13,
                                     color: const Color(0xFF64748B),

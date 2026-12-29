@@ -142,7 +142,7 @@ class MomPointModel {
 
   /// Formatted target date e.g. "2 Nov 2026 MON" or "30 Oct 2026"
   String formattedTargetDate({bool includeWeekday = true}) {
-    if (targetDate.isEmpty) return 'Select date';
+    if (targetDate.isEmpty) return 'Select Date';
     try {
       final dt = DateTime.parse(targetDate);
       final monthName = _kMonths[dt.month - 1];
@@ -427,7 +427,7 @@ class MomActivityModel {
   /// Default generated subject string
   String generateDefaultSubject(String siteName) {
     final vDate = formattedVisitDate;
-    return 'Site walkaround MOM - $siteName - $vDate';
+    return 'Site Walkaround MOM - $siteName - $vDate';
   }
 
   MomActivityModel copyWith({

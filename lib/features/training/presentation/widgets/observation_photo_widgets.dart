@@ -579,7 +579,7 @@ class _ObservationAuthenticatedImageState
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Uploaded to server. Tap Download / Save to store or open locally.',
+                                  'Uploaded To Server. Tap Download / Save To Store Or Open Locally.',
                                   style: GoogleFonts.outfit(
                                     fontSize: 12,
                                     color: kObsSlate,
@@ -632,7 +632,7 @@ class _ObservationAuthenticatedImageState
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    'Saved document: ${file.path}',
+                                    'Saved Document: ${file.path}',
                                   ),
                                 ),
                               );
@@ -640,7 +640,7 @@ class _ObservationAuthenticatedImageState
                           } catch (e) {
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Unable to open: $e')),
+                              SnackBar(content: Text('Unable To Open: $e')),
                             );
                           }
                         },
@@ -804,7 +804,7 @@ class _ObservationAuthenticatedImageState
             ),
             const SizedBox(height: 6),
             Text(
-              _failed ? 'Unable to load image' : widget.emptyLabel,
+              _failed ? 'Unable To Load Image' : widget.emptyLabel,
               textAlign: TextAlign.center,
               style: GoogleFonts.outfit(
                 fontSize: 12,
@@ -856,7 +856,7 @@ class ObservationPhotoPickerBox extends StatelessWidget {
                   child: Icon(Icons.camera_alt_outlined, color: kObsOrange),
                 ),
                 title: Text(
-                  'Take Photo with Camera',
+                  'Take Photo With Camera',
                   style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
                 ),
                 onTap: () {
@@ -870,7 +870,7 @@ class ObservationPhotoPickerBox extends StatelessWidget {
                   child: Icon(Icons.photo_library_outlined, color: kObsOrange),
                 ),
                 title: Text(
-                  'Choose from Gallery',
+                  'Choose From Gallery',
                   style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
                 ),
                 onTap: () {
@@ -921,7 +921,7 @@ class ObservationPhotoPickerBox extends StatelessWidget {
                           color: kObsOrange,
                         ),
                         SizedBox(height: 8),
-                        Text('Uploading image...'),
+                        Text('Uploading Image...'),
                       ],
                     ),
                   ),
@@ -962,7 +962,7 @@ class ObservationPhotoPickerBox extends StatelessWidget {
                             ),
                             const SizedBox(width: 8),
                             IconButton(
-                              tooltip: 'Remove photo',
+                              tooltip: 'Remove Photo',
                               onPressed: onRemove,
                               icon: const Icon(
                                 Icons.delete_outline_rounded,

@@ -43,7 +43,7 @@ class NotificationsBloc extends Bloc<NotificationsEvent, NotificationsState> {
         limit: event.limit,
       ));
     } catch (e) {
-      emit(NotificationsError('Failed to load notifications: $e'));
+      emit(NotificationsError('Failed To Load Notifications: $e'));
     }
   }
 
@@ -159,7 +159,7 @@ class NotificationsBloc extends Bloc<NotificationsEvent, NotificationsState> {
     emit(s.copyWith(
       allItems: updatedList,
       unreadCount: 0,
-      actionMessage: 'All marked as read',
+      actionMessage: 'All Marked As Read',
     ));
 
     // Fire API for unread items in background

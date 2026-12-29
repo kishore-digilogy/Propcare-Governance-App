@@ -69,13 +69,13 @@ class Fmt {
   }
 
   static String relative(DateTime? value) {
-    if (value == null) return 'never';
+    if (value == null) return 'Never';
     final diff = DateTime.now().difference(value);
-    if (diff.inSeconds < 15) return 'just now';
-    if (diff.inMinutes < 1) return '${diff.inSeconds}s ago';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    return '${diff.inDays}d ago';
+    if (diff.inSeconds < 15) return 'Just Now';
+    if (diff.inMinutes < 1) return '${diff.inSeconds}s Ago';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m Ago';
+    if (diff.inHours < 24) return '${diff.inHours}h Ago';
+    return '${diff.inDays}d Ago';
   }
 
   static String initials(String name) {

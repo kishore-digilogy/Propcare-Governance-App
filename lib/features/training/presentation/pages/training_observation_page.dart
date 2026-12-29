@@ -71,7 +71,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.message ?? 'Failed to load observation reports';
+        _error = e.message ?? 'Failed To Load Observation Reports';
       });
     } catch (e) {
       if (!mounted) return;
@@ -162,7 +162,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
           style: GoogleFonts.outfit(fontWeight: FontWeight.w700),
         ),
         content: Text(
-          'Are you sure you want to delete the observation report for ${report.siteName}?',
+          'Are You Sure You Want To Delete The Observation Report For ${report.siteName}?',
           style: GoogleFonts.outfit(),
         ),
         actions: [
@@ -193,7 +193,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Report deleted', style: GoogleFonts.outfit()),
+          content: Text('Report Deleted', style: GoogleFonts.outfit()),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -202,7 +202,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
       setState(() => _deletingReportId = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Delete failed: $e', style: GoogleFonts.outfit()),
+          content: Text('Delete Failed: $e', style: GoogleFonts.outfit()),
           backgroundColor: const Color(0xFFDC2626),
           behavior: SnackBarBehavior.floating,
         ),
@@ -250,7 +250,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Track site findings and observation reports.',
+                              'Track Site Findings And Observation Reports.',
                               style: GoogleFonts.outfit(
                                 fontSize: 12.5,
                                 color: kObsSlate,
@@ -355,15 +355,15 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
                     const Padding(
                       padding: EdgeInsets.only(top: 70),
                       child: ConnectedNodesLoader(
-                        message: 'Loading reports...',
+                        message: 'Loading Reports...',
                         fullScreen: false,
                       ),
                     )
                   else if (_error != null)
                     _EmptyCard(
                       icon: Icons.error_outline_rounded,
-                      title: 'Unable to load',
-                      subtitle: _error ?? 'Something went wrong',
+                      title: 'Unable To Load',
+                      subtitle: _error ?? 'Something Went Wrong',
                       actionLabel: 'Retry',
                       onAction: _load,
                     )
@@ -372,7 +372,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
                       icon: Icons.find_in_page_outlined,
                       title: 'No Observation Reports',
                       subtitle:
-                          'Create your first site observation report to start tracking findings.',
+                          'Create Your First Site Observation Report To Start Tracking Findings.',
                       actionLabel: '+ Add Report',
                       onAction: () => _openCreateOrEditForm(),
                     )
@@ -381,7 +381,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
                       icon: Icons.filter_list_off_rounded,
                       title: 'No Matching Reports',
                       subtitle:
-                          'Try clearing your search or filter selections.',
+                          'Try Clearing Your Search Or Filter Selections.',
                       actionLabel: 'Clear Filters',
                       onAction: () {
                         setState(() {
@@ -841,7 +841,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
           color: const Color(0xFF475569),
           borderColor: kObsBorder,
           bgColor: const Color(0xFFF8FAFC),
-          tooltip: 'View report',
+          tooltip: 'View Report',
           onTap: () => _openDetail(report),
         ),
         const SizedBox(width: 6),
@@ -850,7 +850,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
           color: const Color(0xFFD97706),
           borderColor: const Color(0xFFFDE68A),
           bgColor: const Color(0xFFFFFBEB),
-          tooltip: 'Edit report',
+          tooltip: 'Edit Report',
           onTap: () => _openCreateOrEditForm(report),
         ),
         const SizedBox(width: 6),
@@ -859,7 +859,7 @@ class _TrainingObservationPageState extends State<TrainingObservationPage> {
           color: const Color(0xFFDC2626),
           borderColor: const Color(0xFFFECACA),
           bgColor: const Color(0xFFFEF2F2),
-          tooltip: 'Delete report',
+          tooltip: 'Delete Report',
           onTap: isDeleting ? null : () => _deleteReport(report),
         ),
       ],

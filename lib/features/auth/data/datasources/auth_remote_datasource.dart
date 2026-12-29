@@ -90,9 +90,9 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       if (data is Map<String, dynamic>) {
         return UserModel.fromJson(data, sessionCookie: sessionCookie);
       }
-      throw const ServerException(message: 'Invalid response from server');
+      throw const ServerException(message: 'Invalid Response From Server');
     } on DioException catch (e) {
-      String errorMessage = 'Login failed. Please check your credentials.';
+      String errorMessage = 'Login Failed. Please Check Your Credentials.';
 
       if (e.response?.data is Map<String, dynamic>) {
         final resp = e.response!.data as Map<String, dynamic>;
@@ -100,10 +100,10 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
             (resp['error'] ?? resp['message'] ?? errorMessage).toString();
       } else if (e.type == DioExceptionType.connectionTimeout ||
           e.type == DioExceptionType.receiveTimeout) {
-        errorMessage = 'Connection timed out. Please try again.';
+        errorMessage = 'Connection Timed Out. Please Try Again.';
       } else if (e.type == DioExceptionType.connectionError) {
         errorMessage =
-            'Unable to reach the server. Please check your internet connection.';
+            'Unable To Reach The Server. Please Check Your Internet Connection.';
       }
 
       throw ServerException(message: errorMessage);
@@ -127,10 +127,10 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     }
     if (e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.receiveTimeout) {
-      return 'Connection timed out. Please try again.';
+      return 'Connection Timed Out. Please Try Again.';
     }
     if (e.type == DioExceptionType.connectionError) {
-      return 'Unable to reach the server. Please check your internet connection.';
+      return 'Unable To Reach The Server. Please Check Your Internet Connection.';
     }
     return fallback;
   }
@@ -149,16 +149,16 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         final map = Map<String, dynamic>.from(data);
         return ForgotPasswordRequestResult(
           message: map['message']?.toString() ??
-              'A 4-digit code has been sent to your email.',
+              'A 4-Digit Code Has Been Sent To Your Email.',
           maskedEmail: map['maskedEmail']?.toString() ?? email.trim(),
         );
       }
-      throw const ServerException(message: 'Invalid response from server');
+      throw const ServerException(message: 'Invalid Response From Server');
     } on DioException catch (e) {
       throw ServerException(
         message: _dioErrorMessage(
           e,
-          'Unable to send reset code. Please try again.',
+          'Unable To Send Reset Code. Please Try Again.',
         ),
       );
     }
@@ -183,21 +183,21 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         final token = map['resetToken']?.toString() ?? '';
         if (token.isEmpty) {
           throw const ServerException(
-            message: 'Verification succeeded but reset token was missing.',
+            message: 'Verification Succeeded But Reset Token Was Missing.',
           );
         }
         return ForgotPasswordVerifyResult(
           resetToken: token,
           message: map['message']?.toString() ??
-              'Code verified. Set your new password.',
+              'Code Verified. Set Your New Password.',
         );
       }
-      throw const ServerException(message: 'Invalid response from server');
+      throw const ServerException(message: 'Invalid Response From Server');
     } on DioException catch (e) {
       throw ServerException(
         message: _dioErrorMessage(
           e,
-          'Invalid or expired code. Please try again.',
+          'Invalid Or Expired Code. Please Try Again.',
         ),
       );
     }
@@ -224,14 +224,14 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         return map['message']?.toString() ??
-            'Password updated. Sign in with your new password.';
+            'Password Updated. Sign In With Your New Password.';
       }
-      return 'Password updated. Sign in with your new password.';
+      return 'Password Updated. Sign In With Your New Password.';
     } on DioException catch (e) {
       throw ServerException(
         message: _dioErrorMessage(
           e,
-          'Unable to reset password. Please try again.',
+          'Unable To Reset Password. Please Try Again.',
         ),
       );
     }

@@ -235,7 +235,7 @@ class _SitesListView extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Sites in your allocation — check in / check out for governance visits',
+            'Sites In Your Allocation — Check In / Check Out For Governance Visits',
             style: GoogleFonts.outfit(
               fontSize: 12,
               color: _kSlate,
@@ -251,7 +251,7 @@ class _SitesListView extends StatelessWidget {
                 child: _SummaryMetricCard(
                   title: 'Pending',
                   count: state.data.pending,
-                  subtitle: 'Awaiting check-in / check-out',
+                  subtitle: 'Awaiting Check-In / Check-Out',
                   countColor: const Color(0xFFD97706),
                   bgColor: const Color(0xFFFFFBEB),
                   borderColor: const Color(0xFFFDE68A),
@@ -262,7 +262,7 @@ class _SitesListView extends StatelessWidget {
                 child: _SummaryMetricCard(
                   title: 'Completed',
                   count: state.data.completed,
-                  subtitle: 'Checked out · duration recorded',
+                  subtitle: 'Checked Out · Duration Recorded',
                   countColor: const Color(0xFF16A34A),
                   bgColor: const Color(0xFFF0FDF4),
                   borderColor: const Color(0xFFBBF7D0),
@@ -291,7 +291,7 @@ class _SitesListView extends StatelessWidget {
                 color: AppColors.secondary,
               ),
               decoration: InputDecoration(
-                hintText: 'Search site, code, cluster, or zone...',
+                hintText: 'Search Site, Code, Cluster, Or Zone...',
                 hintStyle: GoogleFonts.outfit(
                   fontSize: 13,
                   color: const Color(0xFF94A3B8),
@@ -334,11 +334,11 @@ class _SitesListView extends StatelessWidget {
           if (paginatedSites.isEmpty)
             _EmptyState(
               title: state.siteSearchQuery.isNotEmpty
-                  ? 'No matching sites found'
-                  : 'No sites allocated',
+                  ? 'No Matching Sites Found'
+                  : 'No Sites Allocated',
               subtitle: state.siteSearchQuery.isNotEmpty
-                  ? 'Try searching with a different term'
-                  : 'Check back later for attendance site assignments',
+                  ? 'Try Searching With A Different Term'
+                  : 'Check Back Later For Attendance Site Assignments',
             )
           else ...[
             for (final site in paginatedSites)
@@ -418,7 +418,7 @@ class _SiteActivitiesDetailView extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    'All sites',
+                    'All Sites',
                     style: GoogleFonts.outfit(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -443,7 +443,7 @@ class _SiteActivitiesDetailView extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Check in when you arrive · check out when you leave · duration is recorded',
+            'Check In When You Arrive · Check Out When You Leave · Duration Is Recorded',
             style: GoogleFonts.outfit(
               fontSize: 12,
               color: _kSlate,
@@ -459,7 +459,7 @@ class _SiteActivitiesDetailView extends StatelessWidget {
                 child: _SummaryMetricCard(
                   title: 'Pending',
                   count: pendingCount,
-                  subtitle: 'Need check-in or check-out',
+                  subtitle: 'Need Check-In Or Check-Out',
                   countColor: const Color(0xFFD97706),
                   bgColor: const Color(0xFFFFFBEB),
                   borderColor: const Color(0xFFFDE68A),
@@ -470,7 +470,7 @@ class _SiteActivitiesDetailView extends StatelessWidget {
                 child: _SummaryMetricCard(
                   title: 'Completed',
                   count: completedCount,
-                  subtitle: 'Checked out',
+                  subtitle: 'Checked Out',
                   countColor: const Color(0xFF16A34A),
                   bgColor: const Color(0xFFF0FDF4),
                   borderColor: const Color(0xFFBBF7D0),
@@ -499,7 +499,7 @@ class _SiteActivitiesDetailView extends StatelessWidget {
                 color: AppColors.secondary,
               ),
               decoration: InputDecoration(
-                hintText: 'Search activity, code, role, or due date...',
+                hintText: 'Search Activity, Code, Role, Or Due Date...',
                 hintStyle: GoogleFonts.outfit(
                   fontSize: 13,
                   color: const Color(0xFF94A3B8),
@@ -549,11 +549,11 @@ class _SiteActivitiesDetailView extends StatelessWidget {
           else if (paginatedActivities.isEmpty)
             _EmptyState(
               title: state.activitySearchQuery.isNotEmpty
-                  ? 'No matching activities found'
-                  : 'No activity visits found',
+                  ? 'No Matching Activities Found'
+                  : 'No Activity Visits Found',
               subtitle: state.activitySearchQuery.isNotEmpty
-                  ? 'Try searching with another keyword'
-                  : 'Activities scheduled for this site will show here',
+                  ? 'Try Searching With Another Keyword'
+                  : 'Activities Scheduled For This Site Will Show Here',
             )
           else ...[
             for (final activity in paginatedActivities)
@@ -619,7 +619,7 @@ class _SiteActivitiesDetailView extends StatelessWidget {
           ),
         ),
         content: Text(
-          'Record check-in time and verify GPS location for ${activity.title} (${activity.code.isNotEmpty ? activity.code : activity.roleLabel})?',
+          'Record Check-In Time And Verify GPS Location For ${activity.title} (${activity.code.isNotEmpty ? activity.code : activity.roleLabel})?',
           style: GoogleFonts.outfit(fontSize: 13, color: _kSlate),
         ),
         actions: [
@@ -669,7 +669,7 @@ class _SiteActivitiesDetailView extends StatelessWidget {
           ),
         ),
         content: Text(
-          'Complete visit and record total duration for ${activity.title} (${activity.code.isNotEmpty ? activity.code : activity.roleLabel})?',
+          'Complete Visit And Record Total Duration For ${activity.title} (${activity.code.isNotEmpty ? activity.code : activity.roleLabel})?',
           style: GoogleFonts.outfit(fontSize: 13, color: _kSlate),
         ),
         actions: [
@@ -712,7 +712,7 @@ class _SiteActivitiesDetailView extends StatelessWidget {
     final actionLabel = type == 'checkin' ? 'Check In' : 'Check Out';
     final allowed = await ensureDutyPermissionsForApi(
       context,
-      actionLabel: actionLabel.toLowerCase(),
+      actionLabel: actionLabel,
       requireAlways: type == 'checkin',
       requireNotifications: type == 'checkin',
     );
@@ -734,7 +734,7 @@ class _SiteActivitiesDetailView extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Text(
-              'Verifying GPS location for $actionLabel...',
+              'Verifying GPS Location For $actionLabel...',
               style: GoogleFonts.outfit(),
             ),
           ],
@@ -1366,7 +1366,7 @@ class _ActivityVisitCard extends StatelessWidget {
                             const SizedBox(width: 3),
                             Flexible(
                               child: Text(
-                                'Check-in',
+                                'Check-In',
                                 style: GoogleFonts.outfit(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w600,
@@ -1413,7 +1413,7 @@ class _ActivityVisitCard extends StatelessWidget {
                             const SizedBox(width: 3),
                             Flexible(
                               child: Text(
-                                'Check-out',
+                                'Check-Out',
                                 style: GoogleFonts.outfit(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w600,
@@ -1479,7 +1479,7 @@ class _ActivityVisitCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            '● On site',
+                            '● On Site',
                             style: GoogleFonts.outfit(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w700,
@@ -1784,7 +1784,7 @@ class _ActivityDetailSheet extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     _buildRequirementChip(
-                      label: 'Geo Check-in',
+                      label: 'Geo Check-In',
                       icon: Icons.location_on_rounded,
                       isRequired: activity.requirements['geo'] != false,
                     ),
@@ -1819,10 +1819,10 @@ class _ActivityDetailSheet extends StatelessWidget {
                           Expanded(
                             child: _buildTimingCell(
                               icon: Icons.login_rounded,
-                              label: 'Check-in Time',
+                              label: 'Check-In Time',
                               value: activity.formattedCheckIn,
                               verifiedDistance: activity.geo.checkIn?.distanceMeters != null
-                                  ? '${(activity.geo.checkIn!.distanceMeters! / 1000).toStringAsFixed(1)} km from site'
+                                  ? '${(activity.geo.checkIn!.distanceMeters! / 1000).toStringAsFixed(1)} km From Site'
                                   : null,
                             ),
                           ),
@@ -1830,10 +1830,10 @@ class _ActivityDetailSheet extends StatelessWidget {
                           Expanded(
                             child: _buildTimingCell(
                               icon: Icons.logout_rounded,
-                              label: 'Check-out Time',
+                              label: 'Check-Out Time',
                               value: activity.formattedCheckOut,
                               verifiedDistance: activity.geo.checkOut?.distanceMeters != null
-                                  ? '${(activity.geo.checkOut!.distanceMeters! / 1000).toStringAsFixed(1)} km from site'
+                                  ? '${(activity.geo.checkOut!.distanceMeters! / 1000).toStringAsFixed(1)} km From Site'
                                   : null,
                             ),
                           ),
@@ -1898,13 +1898,13 @@ class _ActivityDetailSheet extends StatelessWidget {
 
                 // ── Checklist Questions / Answers ──
                 if (isCompleted && activity.answers.isNotEmpty) ...[
-                  _buildSectionTitle('Checklist Results (${activity.answers.length} items)'),
+                  _buildSectionTitle('Checklist Results (${activity.answers.length} Items)'),
                   const SizedBox(height: 8),
                   for (final ans in activity.answers)
                     _buildAnswerTile(ans),
                   const SizedBox(height: 14),
                 ] else if (activity.template.isNotEmpty) ...[
-                  _buildSectionTitle('Checklist Questions (${activity.template.length} items)'),
+                  _buildSectionTitle('Checklist Questions (${activity.template.length} Items)'),
                   const SizedBox(height: 8),
                   for (final t in activity.template)
                     _buildTemplateTile(t),
@@ -1922,8 +1922,8 @@ class _ActivityDetailSheet extends StatelessWidget {
                     ),
                     child: Text(
                       isCompleted
-                          ? 'No checklist answers recorded for this visit.'
-                          : 'Checklist questions will be loaded and evaluated during site visit.',
+                          ? 'No Checklist Answers Recorded For This Visit.'
+                          : 'Checklist Questions Will Be Loaded And Evaluated During Site Visit.',
                       style: GoogleFonts.outfit(
                         fontSize: 12,
                         color: _kSlate,
@@ -2299,7 +2299,7 @@ class _PaginationBar extends StatelessWidget {
 
           // Page info
           Text(
-            'Page $currentPage of $totalPages ($totalItems items)',
+            'Page $currentPage Of $totalPages ($totalItems Items)',
             style: GoogleFonts.outfit(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -2393,7 +2393,7 @@ class _ErrorView extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppErrorView(
       error: message,
-      customTitle: 'Failed to Load Attendance',
+      customTitle: 'Failed To Load Attendance',
       onRetry: onRetry,
     );
   }

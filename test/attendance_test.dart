@@ -175,7 +175,7 @@ void main() {
       final checkedInActivity = ActivityVisitModel.fromJson(checkedInJson);
       expect(checkedInActivity.isOnSite, isTrue);
       expect(checkedInActivity.isCompleted, isFalse);
-      expect(checkedInActivity.formattedDuration, 'On site');
+      expect(checkedInActivity.formattedDuration, 'On Site');
       expect(checkedInActivity.formattedCheckIn.contains('In'), isTrue);
     });
   });
@@ -240,7 +240,7 @@ void main() {
           ),
           isA<AttendanceLoaded>()
               .having((s) => s.submittingActivityId, 'submittingActivityId', isNull)
-              .having((s) => s.attendanceActionMessage, 'msg', 'Checked in successfully')
+              .having((s) => s.attendanceActionMessage, 'msg', 'Checked In Successfully')
               .having(
                 (s) => s.activitiesData?.items.first.isOnSite,
                 'isOnSite',
@@ -271,7 +271,7 @@ void main() {
           ),
           isA<AttendanceLoaded>()
               .having((s) => s.submittingActivityId, 'submittingActivityId', isNull)
-              .having((s) => s.attendanceActionMessage, 'msg', 'Checked out successfully')
+              .having((s) => s.attendanceActionMessage, 'msg', 'Checked Out Successfully')
               .having(
                 (s) => s.activitiesData?.items.first.isCompleted,
                 'isCompleted',
@@ -454,7 +454,7 @@ void main() {
           isA<AttendanceLoaded>().having((s) => s.submittingActivityId, 'submitting', isNotNull),
           isA<AttendanceLoaded>()
               .having((s) => s.submittingActivityId, 'submitting', isNull)
-              .having((s) => s.attendanceActionMessage, 'msg', 'Checked in successfully'),
+              .having((s) => s.attendanceActionMessage, 'msg', 'Checked In Successfully'),
         ]),
       );
       bloc.add(const MarkActivityAttendance(

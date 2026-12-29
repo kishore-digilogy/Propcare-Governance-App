@@ -156,7 +156,7 @@ DIGIDE_0001,Digi-demo2,Digi Client,Bangalore,INACTIVE,Karnataka''';
       await tester.pumpAndSettle();
 
       // Chart + compact cards is default (no AppBar title row)
-      expect(find.text('2 records in scope'), findsOneWidget);
+      expect(find.text('2 Records In Scope'), findsOneWidget);
       expect(find.text('By Status'), findsOneWidget);
       expect(find.text('Zone'), findsOneWidget);
       expect(find.text('Cards'), findsOneWidget);

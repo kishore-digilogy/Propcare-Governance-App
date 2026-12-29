@@ -162,7 +162,7 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
         ),
       );
     } else {
-      throw Exception('Failed to load sites (HTTP ${response.statusCode})');
+      throw Exception('Failed To Load Sites (HTTP ${response.statusCode})');
     }
   }
 
@@ -218,7 +218,7 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
         ),
       );
     } else {
-      throw Exception('Failed to load renewal sites (HTTP ${response.statusCode})');
+      throw Exception('Failed To Load Renewal Sites (HTTP ${response.statusCode})');
     }
   }
 
@@ -234,9 +234,9 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
       } else if (data is Map) {
         return SiteDetailResponseModel.fromJson(Map<String, dynamic>.from(data));
       }
-      throw Exception('Malformed response for site $siteId');
+      throw Exception('Malformed Response For Site $siteId');
     } else {
-      throw Exception('Failed to load site details (HTTP ${response.statusCode})');
+      throw Exception('Failed To Load Site Details (HTTP ${response.statusCode})');
     }
   }
 
@@ -267,9 +267,9 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
       } else if (data is Map) {
         return TransitionSiteDetailResponseModel.fromJson(Map<String, dynamic>.from(data));
       }
-      throw Exception('Malformed transition response for site $siteId');
+      throw Exception('Malformed Transition Response For Site $siteId');
     } else {
-      throw Exception('Failed to load transition site details (HTTP ${response.statusCode})');
+      throw Exception('Failed To Load Transition Site Details (HTTP ${response.statusCode})');
     }
   }
 
@@ -295,7 +295,7 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
       }
       return getTransitionDetail(siteId);
     } else {
-      throw Exception('Failed to save transition ($action) (HTTP ${response.statusCode})');
+      throw Exception('Failed To Save Transition ($action) (HTTP ${response.statusCode})');
     }
   }
 
@@ -320,7 +320,7 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
       data: payload,
     );
     if (response.statusCode != 200 && response.statusCode != 201) {
-      throw Exception('Failed to raise issue (HTTP ${response.statusCode})');
+      throw Exception('Failed To Raise Issue (HTTP ${response.statusCode})');
     }
   }
 
@@ -341,7 +341,7 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
     };
     final response = await _dio.post(path, data: payload);
     if (response.statusCode != 200 && response.statusCode != 201) {
-      throw Exception('Failed to update special attention (HTTP ${response.statusCode})');
+      throw Exception('Failed To Update Special Attention (HTTP ${response.statusCode})');
     }
   }
 
@@ -360,7 +360,7 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
     };
     final response = await _dio.post(path, data: payload);
     if (response.statusCode != 200 && response.statusCode != 201) {
-      throw Exception('Failed to update client classification (HTTP ${response.statusCode})');
+      throw Exception('Failed To Update Client Classification (HTTP ${response.statusCode})');
     }
   }
 
@@ -377,7 +377,7 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
     };
     final response = await _dio.post(path, data: payload);
     if (response.statusCode != 200 && response.statusCode != 201) {
-      throw Exception('Failed to update lifecycle (HTTP ${response.statusCode})');
+      throw Exception('Failed To Update Lifecycle (HTTP ${response.statusCode})');
     }
   }
 
@@ -394,7 +394,7 @@ class SitesRemoteDataSourceImpl implements SitesRemoteDataSource {
     };
     final response = await _dio.patch(path, data: payload);
     if (response.statusCode != 200 && response.statusCode != 204) {
-      throw Exception('Failed to update manpower (HTTP ${response.statusCode})');
+      throw Exception('Failed To Update Manpower (HTTP ${response.statusCode})');
     }
   }
 }

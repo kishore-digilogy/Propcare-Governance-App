@@ -92,7 +92,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('VISIT'), findsOneWidget);
-      expect(find.text('Daily check-in'), findsOneWidget);
+      expect(find.text('Daily Check-In'), findsOneWidget);
       expect(find.text('Daily site check-in'), findsNothing);
       expect(find.text('Completed'), findsOneWidget);
       expect(find.text('CHECK-IN'), findsOneWidget);
@@ -114,7 +114,7 @@ void main() {
       expect(find.text('Punch Out'), findsOneWidget);
       expect(find.text('Halt'), findsNothing);
       expect(find.text('Outside fence'), findsNothing);
-      expect(find.text('4 GPS points'), findsOneWidget);
+      expect(find.text('4 GPS Points'), findsOneWidget);
       expect(find.textContaining('km'), findsWidgets);
       expect(find.textContaining('min'), findsWidgets);
     },
@@ -239,7 +239,7 @@ void main() {
       await tester.pump();
 
       expect(
-        find.text('Blue route shown · tap again for full route'),
+        find.text('Blue Route Shown · Tap Again For Full Route'),
         findsOneWidget,
       );
       expect(
@@ -253,7 +253,7 @@ void main() {
       await tester.pump();
 
       expect(
-        find.text('Blue route shown · tap again for full route'),
+        find.text('Blue Route Shown · Tap Again For Full Route'),
         findsNothing,
       );
       expect(find.text('Route', skipOffstage: false), findsOneWidget);
@@ -497,7 +497,7 @@ void main() {
       expect(find.text('Travel'), findsOneWidget);
       expect(find.text('Punch Out'), findsOneWidget);
       expect(find.textContaining('0.00 km'), findsNothing);
-      expect(find.text('3 events on this visit'), findsOneWidget);
+      expect(find.text('3 Events On This Visit'), findsOneWidget);
     },
   );
 
@@ -595,7 +595,7 @@ void main() {
       final liveItem = LiveTrackingItemModel(
         sessionId: 'sess-live-now',
         activityId: '',
-        title: 'Daily check-in',
+        title: 'Daily Check-In',
         status: 'LIVE',
         role: 'CLUSTER_EXECUTIVE',
         siteId: 'site-1',
@@ -637,11 +637,11 @@ void main() {
 
       expect(find.text('Live'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Current location'),
+        find.text('Current Location'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Current location'), findsOneWidget);
+      expect(find.text('Current Location'), findsOneWidget);
       expect(find.textContaining('latest point only'), findsOneWidget);
       expect(find.text('Punch In'), findsNothing);
       expect(find.text('Travel'), findsNothing);

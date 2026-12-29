@@ -270,7 +270,7 @@ void main() {
         bloc.stream,
         emitsThrough(predicate<AttendanceState>((s) =>
             s is AttendanceLoaded &&
-            s.attendanceActionMessage == 'Checked in successfully')),
+            s.attendanceActionMessage == 'Checked In Successfully')),
       );
 
       expect(LocationTrackingService.instance.isTracking, isTrue);
@@ -292,7 +292,7 @@ void main() {
         bloc.stream,
         emitsThrough(predicate<AttendanceState>((s) =>
             s is AttendanceLoaded &&
-            s.attendanceActionMessage == 'Checked out successfully')),
+            s.attendanceActionMessage == 'Checked Out Successfully')),
       );
 
       expect(LocationTrackingService.instance.isTracking, isFalse);
@@ -452,7 +452,7 @@ void main() {
           bloc.stream,
           emitsThrough(predicate<AttendanceState>((s) =>
               s is AttendanceLoaded &&
-              s.attendanceActionMessage == 'Checked in successfully')),
+              s.attendanceActionMessage == 'Checked In Successfully')),
         );
 
         // 2. Move before 5 min -> stored locally in SQLite
@@ -480,7 +480,7 @@ void main() {
           bloc.stream,
           emitsThrough(predicate<AttendanceState>((s) =>
               s is AttendanceLoaded &&
-              s.attendanceActionMessage == 'Checked out successfully')),
+              s.attendanceActionMessage == 'Checked Out Successfully')),
         );
 
         expect(callOrder, equals(['checkin', 'ping:12.9730', 'checkout']));
@@ -829,7 +829,7 @@ void main() {
           bloc.stream,
           emitsThrough(predicate<AttendanceState>((s) =>
               s is AttendanceLoaded &&
-              s.attendanceActionMessage == 'Checked in successfully')),
+              s.attendanceActionMessage == 'Checked In Successfully')),
         );
 
         // Buffer 2 offline moves
@@ -890,7 +890,7 @@ void main() {
           bloc.stream,
           emitsThrough(predicate<AttendanceState>((s) =>
               s is AttendanceLoaded &&
-              s.attendanceActionMessage == 'Checked out successfully')),
+              s.attendanceActionMessage == 'Checked Out Successfully')),
         );
 
         expect(callOrder, equals(['checkin', 'batch:2', 'checkout']));

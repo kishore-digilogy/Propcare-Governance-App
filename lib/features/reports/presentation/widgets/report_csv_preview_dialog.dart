@@ -60,7 +60,7 @@ class ReportCsvPreviewDialog extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${dataRows.length} record(s) exported successfully',
+                        '${dataRows.length} Record(s) Exported Successfully',
                         style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
                       ),
                     ],
@@ -83,7 +83,7 @@ class ReportCsvPreviewDialog extends StatelessWidget {
               child: lines.isEmpty
                   ? Center(
                       child: Text(
-                        'Empty report (0 rows)',
+                        'Empty Report (0 Rows)',
                         style: GoogleFonts.outfit(fontSize: 13, color: _kSlate),
                       ),
                     )
@@ -154,7 +154,7 @@ class ReportCsvPreviewDialog extends StatelessWidget {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          'CSV copied to clipboard!',
+                          'CSV Copied To Clipboard!',
                           style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
                         ),
                         backgroundColor: _kBlue,

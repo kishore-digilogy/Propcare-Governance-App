@@ -315,7 +315,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Site master · your geography scope',
+                    'Site Master · Your Geography Scope',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.outfit(
@@ -418,7 +418,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
             _MetricCardItem(
               title: 'All Sites',
               count: counts.all,
-              subtitle: 'In your allocation',
+              subtitle: 'In Your Allocation',
               icon: Icons.apartment_rounded,
               isSelected: state.selectedTab == 'All',
               activeColor: _kBlue,
@@ -431,7 +431,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
             _MetricCardItem(
               title: 'Live Sites',
               count: counts.live,
-              subtitle: 'Operational · live',
+              subtitle: 'Operational · Live',
               icon: Icons.check_circle_outline_rounded,
               isSelected: state.selectedTab == 'LIVE',
               activeColor: _kGreen,
@@ -442,9 +442,9 @@ class _AllSitesViewState extends State<_AllSitesView> {
           (
             'Special',
             _MetricCardItem(
-              title: 'Special attention',
+              title: 'Special Attention',
               count: counts.special,
-              subtitle: 'Needs attention',
+              subtitle: 'Needs Attention',
               icon: Icons.flag_outlined,
               isSelected: state.selectedTab == 'Special',
               activeColor: _kRed,
@@ -458,7 +458,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
             _MetricCardItem(
               title: 'Lost Sites',
               count: counts.lost,
-              subtitle: 'Inactive · lost',
+              subtitle: 'Inactive · Lost',
               icon: Icons.block_rounded,
               isSelected: state.selectedTab == 'Lost',
               activeColor: _kSlate,
@@ -542,7 +542,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
               style: GoogleFonts.outfit(fontSize: 13),
               decoration: InputDecoration(
                 isDense: true,
-                hintText: 'Search name, code, client, city...',
+                hintText: 'Search Name, Code, Client, City...',
                 hintStyle: GoogleFonts.outfit(fontSize: 12.5, color: const Color(0xFF94A3B8)),
                 prefixIcon: const Icon(Icons.search_rounded, size: 18, color: _kSlate),
                 prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 38),
@@ -702,7 +702,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               child: Text(
-                'Reset all',
+                'Reset All',
                 style: GoogleFonts.outfit(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -821,7 +821,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
               DataColumn(label: _tableHeader('Geography')),
               if (HiveStorage.canViewBillingPm)
                 DataColumn(label: _tableHeader('Billing PM')),
-              DataColumn(label: _tableHeader('Client type')),
+              DataColumn(label: _tableHeader('Client Type')),
               DataColumn(label: _tableHeader('Manpower')),
               DataColumn(label: _tableHeader('SPOC (Lead)')),
               DataColumn(label: _tableHeader('Status')),
@@ -957,7 +957,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
                       onPressed: () {
                         _openSiteDetail(site.id);
                       },
-                      tooltip: 'View details',
+                      tooltip: 'View Details',
                     ),
                   ),
                 ],
@@ -1288,7 +1288,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
                             ),
                           ),
                           child: Text(
-                            'Client type ${site.clientType}',
+                            'Client Type ${site.clientType}',
                             style: GoogleFonts.outfit(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -1404,7 +1404,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
           ),
           const SizedBox(width: 8),
           Text(
-            'Contract ends',
+            'Contract Ends',
             style: GoogleFonts.outfit(
               fontSize: 12,
               fontWeight: FontWeight.w500,
@@ -1541,8 +1541,8 @@ class _AllSitesViewState extends State<_AllSitesView> {
           Flexible(
             child: Text(
               visible == 0
-                  ? 'Showing 0 of $total Sites'
-                  : 'Showing $start–$end of $total Sites',
+                  ? 'Showing 0 Of $total Sites'
+                  : 'Showing $start–$end Of $total Sites',
               style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
               overflow: TextOverflow.ellipsis,
             ),
@@ -1556,10 +1556,10 @@ class _AllSitesViewState extends State<_AllSitesView> {
                         .read<SitesBloc>()
                         .add(ChangeSitesPage(current - 1))
                     : null,
-                tooltip: 'Previous page',
+                tooltip: 'Previous Page',
               ),
               Text(
-                'Page $current of $totalPages',
+                'Page $current Of $totalPages',
                 style: GoogleFonts.outfit(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -1573,7 +1573,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
                         .read<SitesBloc>()
                         .add(ChangeSitesPage(current + 1))
                     : null,
-                tooltip: 'Next page',
+                tooltip: 'Next Page',
               ),
             ],
           ),
@@ -1720,7 +1720,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Try adjusting your filters or search keywords.',
+            'Try Adjusting Your Filters Or Search Keywords.',
             style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
           ),
         ],
@@ -1731,7 +1731,7 @@ class _AllSitesViewState extends State<_AllSitesView> {
   Widget _buildErrorView(BuildContext context, String message) {
     return AppErrorView(
       error: message,
-      customTitle: 'Failed to Load Sites',
+      customTitle: 'Failed To Load Sites',
       onRetry: () {
         context.read<SitesBloc>().add(const LoadSites());
       },
@@ -1924,7 +1924,7 @@ class _SitesFilterSheetState extends State<_SitesFilterSheet> {
                         border: Border.all(color: const Color(0xFFBFDBFE)),
                       ),
                       child: Text(
-                        '$activeCount active',
+                        '$activeCount Active',
                         style: GoogleFonts.outfit(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -2013,7 +2013,7 @@ class _SitesFilterSheetState extends State<_SitesFilterSheet> {
                     selectedValue: _draft.mode,
                     options: modeOptions,
                     maxHeight: 260,
-                    placeholder: 'Client status',
+                    placeholder: 'Client Status',
                     enableSearch: true,
                     onSelect: (val) => setState(() => _draft.mode = val),
                   ),

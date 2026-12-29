@@ -117,7 +117,7 @@ class _SpecialAttentionDialogState extends State<SpecialAttentionDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Badge shows on this site only between the start and end dates. The Special filter on All Sites uses the same window.',
+                'Badge Shows On This Site Only Between The Start And End Dates. The Special Filter On All Sites Uses The Same Window.',
                 style: GoogleFonts.outfit(
                   fontSize: 13,
                   color: _kSlate,
@@ -169,9 +169,9 @@ class _SpecialAttentionDialogState extends State<SpecialAttentionDialog> {
                 maxLength: 500,
                 style: GoogleFonts.outfit(fontSize: 13),
                 decoration: InputDecoration(
-                  hintText: 'Repeat client escalation on manpower and payroll for two consecutive cycles.',
+                  hintText: 'Repeat Client Escalation On Manpower And Payroll For Two Consecutive Cycles.',
                   hintStyle: GoogleFonts.outfit(fontSize: 12, color: const Color(0xFF94A3B8)),
-                  helperText: 'Minimum 5 characters',
+                  helperText: 'Minimum 5 Characters',
                   helperStyle: GoogleFonts.outfit(
                     fontSize: 11,
                     color: const Color(0xFF94A3B8),
@@ -210,7 +210,7 @@ class _SpecialAttentionDialogState extends State<SpecialAttentionDialog> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
-                            'Reason must be at least 5 characters',
+                            'Reason Must Be At Least 5 Characters',
                           ),
                         ),
                       );
@@ -396,7 +396,7 @@ class _ClientTypeDialogState extends State<ClientTypeDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Mandatory — stored in audit trail',
+                'Mandatory — Stored In Audit Trail',
                 style: GoogleFonts.outfit(fontSize: 11.5, color: _kSlate),
               ),
               const SizedBox(height: 24),
@@ -416,7 +416,7 @@ class _ClientTypeDialogState extends State<ClientTypeDialog> {
                     final reason = _reasonController.text.trim();
                     if (reason.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please enter a reason')),
+                        const SnackBar(content: Text('Please Enter A Reason')),
                       );
                       return;
                     }
@@ -424,7 +424,7 @@ class _ClientTypeDialogState extends State<ClientTypeDialog> {
                     widget.onConfirm(_selectedType, reason);
                   },
                   child: Text(
-                    'Update client type',
+                    'Update Client Type',
                     style: GoogleFonts.outfit(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -512,8 +512,8 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
               const SizedBox(height: 12),
               Text(
                 widget.markActive
-                    ? 'Are you sure you want to mark ${widget.site.name} (${widget.site.code}) as active?'
-                    : 'Are you sure you want to mark ${widget.site.name} (${widget.site.code}) as inactive?',
+                    ? 'Are You Sure You Want To Mark ${widget.site.name} (${widget.site.code}) As Active?'
+                    : 'Are You Sure You Want To Mark ${widget.site.name} (${widget.site.code}) As Inactive?',
                 style: GoogleFonts.outfit(
                   fontSize: 13,
                   color: _kDark,
@@ -547,7 +547,7 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Mandatory — stored in audit trail',
+                'Mandatory — Stored In Audit Trail',
                 style: GoogleFonts.outfit(fontSize: 11.5, color: _kSlate),
               ),
               const SizedBox(height: 24),
@@ -569,7 +569,7 @@ class _MarkInactiveDialogState extends State<MarkInactiveDialog> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
-                            'Reason must be at least 5 characters',
+                            'Reason Must Be At Least 5 Characters',
                           ),
                         ),
                       );
@@ -693,7 +693,7 @@ class _ManpowerUpdateDialogState extends State<ManpowerUpdateDialog> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Update required and deployed headcount for this site.',
+                'Update Required And Deployed Headcount For This Site.',
                 style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
               ),
               const SizedBox(height: 18),
@@ -710,7 +710,7 @@ class _ManpowerUpdateDialogState extends State<ManpowerUpdateDialog> {
                 keyboardType: TextInputType.number,
                 style: GoogleFonts.outfit(fontSize: 13),
                 onChanged: (_) => setState(() {}),
-                decoration: _fieldDecoration('e.g. 23'),
+                decoration: _fieldDecoration('E.G. 23'),
               ),
               const SizedBox(height: 14),
               Text(
@@ -726,7 +726,7 @@ class _ManpowerUpdateDialogState extends State<ManpowerUpdateDialog> {
                 keyboardType: TextInputType.number,
                 style: GoogleFonts.outfit(fontSize: 13),
                 onChanged: (_) => setState(() {}),
-                decoration: _fieldDecoration('e.g. 20'),
+                decoration: _fieldDecoration('E.G. 20'),
               ),
               const SizedBox(height: 10),
               Text(
@@ -759,7 +759,7 @@ class _ManpowerUpdateDialogState extends State<ManpowerUpdateDialog> {
                     if (required < 0 || deployed < 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Values cannot be negative'),
+                          content: Text('Values Cannot Be Negative'),
                         ),
                       );
                       return;
@@ -768,7 +768,7 @@ class _ManpowerUpdateDialogState extends State<ManpowerUpdateDialog> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            'Deployed cannot exceed Required ($required)',
+                            'Deployed Cannot Exceed Required ($required)',
                           ),
                         ),
                       );

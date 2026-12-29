@@ -63,7 +63,7 @@ class _MultiEmailChipInputState extends State<MultiEmailChipInput> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Invalid email: $candidate'),
+              content: Text('Invalid Email: $candidate'),
               backgroundColor: const Color(0xFFD97706),
               duration: const Duration(seconds: 2),
             ),

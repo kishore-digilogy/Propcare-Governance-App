@@ -132,7 +132,7 @@ void main() {
     expect(find.textContaining('Matrix', findRichText: true), findsWidgets);
     expect(
       find.text(
-        'Client type × function × role × activity → frequency. Business users change this; developers never hard-code a frequency.',
+        'Client Type × Function × Role × Activity → Frequency. Business Users Change This; Developers Never Hard-Code A Frequency.',
       ),
       findsOneWidget,
     );
@@ -144,19 +144,19 @@ void main() {
     expect(find.text('HR & Compliance'), findsOneWidget);
 
     // Verify Section Header
-    expect(find.text('Operations frequency'), findsOneWidget);
+    expect(find.text('Operations Frequency'), findsOneWidget);
     expect(
-      find.text('Final frequency sheet is the authority'),
+      find.text('Final Frequency Sheet Is The Authority'),
       findsOneWidget,
     );
 
     // Verify View Mode Buttons
-    expect(find.byTooltip('Card view'), findsOneWidget);
-    expect(find.byTooltip('Table view'), findsOneWidget);
+    expect(find.byTooltip('Card View'), findsOneWidget);
+    expect(find.byTooltip('Table View'), findsOneWidget);
 
     // Verify cards rendered
-    expect(find.text('Client type A+'), findsOneWidget);
-    expect(find.text('Client type A'), findsOneWidget);
+    expect(find.text('Client Type A+'), findsOneWidget);
+    expect(find.text('Client Type A'), findsOneWidget);
     expect(find.text('Above ₹10L'), findsOneWidget);
     expect(find.text('₹5L - ₹10L'), findsOneWidget);
 
@@ -164,23 +164,23 @@ void main() {
     await tester.tap(find.text('L & D'));
     await tester.pumpAndSettle();
 
-    expect(find.text('L & D frequency'), findsOneWidget);
+    expect(find.text('L & D Frequency'), findsOneWidget);
     expect(find.text('Monthly Once / Twice'), findsOneWidget);
 
     // 3. Test View Switcher toggle to Table view
-    await tester.tap(find.byTooltip('Table view'));
+    await tester.tap(find.byTooltip('Table View'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Client type'), findsOneWidget);
+    expect(find.text('Client Type'), findsOneWidget);
     expect(find.text('Billing PM'), findsOneWidget);
 
     // Switch back to Operations tab and Card view
     await tester.tap(find.text('Operations'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Card view'));
+    await tester.tap(find.byTooltip('Card View'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Operations frequency'), findsOneWidget);
+    expect(find.text('Operations Frequency'), findsOneWidget);
 
     // 4. Tablet / iPad layout test (width: 820, height: 1180)
     tester.view.physicalSize = const Size(820, 1180);
@@ -188,7 +188,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     // Both cards should still be present in the 2-column masonry grid on tablet
-    expect(find.text('Client type A+'), findsOneWidget);
-    expect(find.text('Client type A'), findsOneWidget);
+    expect(find.text('Client Type A+'), findsOneWidget);
+    expect(find.text('Client Type A'), findsOneWidget);
   });
 }

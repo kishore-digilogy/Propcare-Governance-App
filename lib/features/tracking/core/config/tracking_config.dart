@@ -10,7 +10,7 @@ class AppConfig {
   const AppConfig._();
 
   static const String appName = 'PropCare Track';
-  static const String appTagline = 'Every stop, accounted for.';
+  static const String appTagline = 'Every Stop, Accounted For.';
   static const String version = '1.0.0 (Phase 1)';
 
   // ── Office ────────────────────────────────────────────────────────────────

@@ -74,11 +74,11 @@ class NotificationCardItem extends StatelessWidget {
       final now = DateTime.now();
       final diff = now.difference(dt);
 
-      if (diff.inMinutes < 1) return 'Just now';
-      if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-      if (diff.inHours < 24) return '${diff.inHours}h ago';
+      if (diff.inMinutes < 1) return 'Just Now';
+      if (diff.inMinutes < 60) return '${diff.inMinutes}m Ago';
+      if (diff.inHours < 24) return '${diff.inHours}H Ago';
       if (diff.inDays == 1) return 'Yesterday';
-      if (diff.inDays < 7) return '${diff.inDays}d ago';
+      if (diff.inDays < 7) return '${diff.inDays}D Ago';
 
       const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
       final month = months[dt.month - 1];
@@ -279,7 +279,7 @@ class NotificationCardItem extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'Mark as read',
+                                  'Mark As Read',
                                   style: GoogleFonts.outfit(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,

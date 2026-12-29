@@ -190,7 +190,7 @@ void main() {
       // Verify Header
       expect(find.text('Notifications'), findsOneWidget);
       expect(find.text('62 unread'), findsOneWidget);
-      expect(find.text('Mark all read'), findsOneWidget);
+      expect(find.text('Mark All Read'), findsOneWidget);
 
       // Verify Filter Tabs
       expect(find.text('All'), findsOneWidget);
@@ -204,9 +204,9 @@ void main() {
       expect(find.text('A governance activity has been assigned'), findsOneWidget);
       expect(find.text('CRRM Visit'), findsOneWidget);
 
-      // Tapping "Mark as read" updates item
-      expect(find.text('Mark as read'), findsWidgets);
-      await tester.tap(find.text('Mark as read').first);
+      // Tapping "Mark As Read" updates item
+      expect(find.text('Mark As Read'), findsWidgets);
+      await tester.tap(find.text('Mark As Read').first);
       await tester.pumpAndSettle();
 
       expect(ds.markedReadIds, contains('e157afd0-43de-4988-8dda-a81595503676'));
@@ -231,8 +231,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('No notifications found'), findsOneWidget);
-      expect(find.text('New governance activities, TAT alerts, and assignments will appear here.'), findsOneWidget);
+      expect(find.text('No Notifications Found'), findsOneWidget);
+      expect(find.text('You Have Read All Pending Notifications And Alerts.'), findsOneWidget);
     });
 
     testWidgets('Tapping notification redirects to respective screen', (tester) async {

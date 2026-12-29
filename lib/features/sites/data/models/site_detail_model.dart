@@ -376,7 +376,7 @@ class SiteDetailModel extends Equatable {
     final days = contractDaysRemaining;
     if (days == null) return '';
     if (days < 0) return 'Expired';
-    if (days == 0) return 'Ends today';
+    if (days == 0) return 'Ends Today';
     return '${days}d Left';
   }
 

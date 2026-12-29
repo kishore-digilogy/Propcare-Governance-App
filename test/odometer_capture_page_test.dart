@@ -23,14 +23,14 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Check In'), findsWidgets);
-        expect(find.textContaining('Quick check in'), findsOneWidget);
+        expect(find.textContaining('Quick Check In'), findsOneWidget);
         expect(find.text('Skip'), findsNothing);
         expect(find.byType(TextField), findsNWidgets(2));
-        expect(find.textContaining('Odometer reading'), findsOneWidget);
+        expect(find.textContaining('Odometer Reading'), findsOneWidget);
         expect(find.textContaining('Remarks'), findsWidgets);
         expect(find.text('Check In (Without Photo)'), findsOneWidget);
         expect(
-          find.textContaining('explain why'),
+          find.textContaining('Explain Why'),
           findsOneWidget,
         );
       },
@@ -62,7 +62,7 @@ void main() {
                   context,
                   title: 'Check-Out Failed',
                   error: Exception('Location services are disabled on your device. Please turn on GPS.'),
-                  actionLabel: 'check out',
+                  actionLabel: 'Check Out',
                 );
               },
               child: const Text('Trigger'),

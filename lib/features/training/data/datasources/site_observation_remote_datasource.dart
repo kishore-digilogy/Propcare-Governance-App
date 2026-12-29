@@ -108,7 +108,7 @@ class SiteObservationRemoteDataSourceImpl
         e.type == DioExceptionType.sendTimeout ||
         e.type == DioExceptionType.connectionTimeout) {
       return Exception(
-        'Server is taking longer than expected. Please check the list or try again.',
+        'Server Is Taking Longer Than Expected. Please Check The List Or Try Again.',
       );
     }
     final body = _decodeJsonIfString(e.response?.data);
@@ -118,7 +118,7 @@ class SiteObservationRemoteDataSourceImpl
         return Exception(msg.toString().trim());
       }
     }
-    return Exception(e.message ?? 'Request failed');
+    return Exception(e.message ?? 'Request Failed');
   }
 
   @override

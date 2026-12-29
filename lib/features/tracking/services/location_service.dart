@@ -47,11 +47,11 @@ class PermissionReport {
   List<String> get issues {
     if (simulated) return const [];
     final list = <String>[];
-    if (!locationServiceEnabled) list.add('Location services are switched off');
-    if (!foreground) list.add('Location permission is required');
-    if (!background) list.add('"Always allow" is required for background tracking');
-    if (!notifications) list.add('Notifications are required for the tracking service');
-    if (!precise) list.add('Precise location improves geofence accuracy');
+    if (!locationServiceEnabled) list.add('Location Services Are Switched Off');
+    if (!foreground) list.add('Location Permission Is Required');
+    if (!background) list.add('"Always Allow" Is Required For Background Tracking');
+    if (!notifications) list.add('Notifications Are Required For The Tracking Service');
+    if (!precise) list.add('Precise Location Improves Geofence Accuracy');
     return list;
   }
 
@@ -159,7 +159,7 @@ class LocationService {
 
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
-      throw AppException('Location services are switched off. Turn on GPS to continue.', code: 'gps_off');
+      throw AppException('Location Services Are Switched Off. Turn On GPS To Continue.', code: 'gps_off');
     }
 
     // Never trigger the OS permission prompt here — Play policy requires an
@@ -167,7 +167,7 @@ class LocationService {
     final permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
       throw AppException(
-        'Location permission is required to verify your attendance.',
+        'Location Permission Is Required To Verify Your Attendance.',
         code: 'permission_denied',
       );
     }
@@ -207,9 +207,9 @@ class LocationService {
         speed: position.speed,
       );
     } on LocationServiceDisabledException {
-      throw AppException('Location services are switched off. Turn on GPS to continue.', code: 'gps_off');
+      throw AppException('Location Services Are Switched Off. Turn On GPS To Continue.', code: 'gps_off');
     } on PermissionDeniedException {
-      throw AppException('Location permission was denied.', code: 'permission_denied');
+      throw AppException('Location Permission Was Denied.', code: 'permission_denied');
     } catch (error) {
       if (last != null) {
         return LocationFix(
@@ -228,7 +228,7 @@ class LocationService {
         );
       }
       throw AppException(
-        'Could not get a GPS fix. Move to an open area and try again.',
+        'Could Not Get A GPS Fix. Move To An Open Area And Try Again.',
         code: 'gps_timeout',
       );
     }

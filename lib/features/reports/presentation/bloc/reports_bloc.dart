@@ -79,7 +79,7 @@ class ReportsBloc extends Bloc<ReportsEvent, ReportsState> {
         emit((state as ReportsLoaded).copyWith(isFiltering: false));
       } else {
         emit(ReportsError(
-            msg?.toString() ?? 'Failed to load reports catalog.'));
+            msg?.toString() ?? 'Failed To Load Reports Catalog.'));
       }
     } catch (e) {
       developer.log('Failed to load reports catalog: $e', name: 'Reports');

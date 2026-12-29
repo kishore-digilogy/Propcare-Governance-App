@@ -136,7 +136,7 @@ void main() {
       await tester.tap(find.text('Select Department'));
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.widgetWithText(TextField, 'Search name or role...'),
+        find.widgetWithText(TextField, 'Search Name Or Role...'),
         'Operations',
       );
       await tester.pumpAndSettle();
@@ -178,11 +178,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Under Discussion'), findsOneWidget);
-    expect(find.textContaining('Stay tuned!'), findsOneWidget);
+    expect(find.textContaining('Stay Tuned!'), findsOneWidget);
     expect(find.text('Raise Ticket'), findsNothing);
     expect(find.text('No Points Yet - Add Manually, Or Seed From Checklist "No" Rows If Filled'), findsOneWidget);
 
-    await tester.tap(find.text('Got it'));
+    await tester.tap(find.text('Got It'));
     await tester.pumpAndSettle();
     expect(find.text('Under Discussion'), findsNothing);
   });

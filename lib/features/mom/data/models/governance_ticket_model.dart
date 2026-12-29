@@ -20,6 +20,8 @@ class GovernanceTicketModel {
   final bool internal;
   final bool raiseTicket;
   final bool internalSaved;
+  /// True when this row came from the tickets API `local` list (not raised).
+  final bool fromLocal;
 
   const GovernanceTicketModel({
     required this.id,
@@ -42,6 +44,7 @@ class GovernanceTicketModel {
     this.internal = false,
     this.raiseTicket = false,
     this.internalSaved = false,
+    this.fromLocal = false,
   });
 
   String get resolvedMomTicketId {
@@ -71,6 +74,21 @@ class GovernanceTicketModel {
   bool get isCompleted {
     final raw = (status ?? '').trim().toUpperCase();
     return raw == 'COMPLETED' || raw == 'DONE';
+  }
+
+  bool get looksRaised {
+    if (raiseTicket && !isInternal) return true;
+    if (isCreated) return true;
+    if ((ticketNumber ?? '').trim().isNotEmpty) return true;
+    final externalId = (ticketId ?? '').trim();
+    return externalId.isNotEmpty && externalId.toLowerCase() != 'null';
+  }
+
+  /// Raised tickets vs internally saved points that were not raised.
+  bool get showAsRaised {
+    if (looksRaised) return true;
+    if (fromLocal || isInternal) return false;
+    return true;
   }
 
   factory GovernanceTicketModel.fromJson(Map<String, dynamic> json) {
@@ -115,11 +133,13 @@ class GovernanceTicketModel {
       internal: json['internal'] == true,
       raiseTicket: json['raiseTicket'] == true,
       internalSaved: json['internalSaved'] == true,
+      fromLocal: json['_fromLocal'] == true || json['fromLocal'] == true,
     );
   }
 
   GovernanceTicketModel copyWith({
     String? status,
+    bool? fromLocal,
   }) {
     return GovernanceTicketModel(
       id: id,
@@ -142,6 +162,7 @@ class GovernanceTicketModel {
       internal: internal,
       raiseTicket: raiseTicket,
       internalSaved: internalSaved,
+      fromLocal: fromLocal ?? this.fromLocal,
     );
   }
 }
@@ -158,6 +179,83 @@ List<GovernanceTicketModel> uniqueGovernanceTickets(
     out.add(ticket);
   }
   return out;
+}
+
+List<GovernanceTicketModel> parseMomTicketMaps(
+  dynamic raw, {
+  required bool fromLocal,
+}) {
+  if (raw is! List) return const [];
+  return raw.whereType<Map>().map((e) {
+    final json = Map<String, dynamic>.from(e);
+    json['_fromLocal'] = fromLocal;
+    return GovernanceTicketModel.fromJson(json);
+  }).toList();
+}
+
+/// Read both `records` (raised) and `local` (not raised) from GET `/mom/tickets`.
+List<GovernanceTicketModel> parseActivityMomTickets(dynamic data) {
+  dynamic payload = data;
+  if (payload is Map && payload['data'] is Map) {
+    payload = payload['data'];
+  }
+  if (payload is List) {
+    return uniqueGovernanceTickets(parseMomTicketMaps(payload, fromLocal: false));
+  }
+  if (payload is! Map) return const [];
+
+  final records = parseMomTicketMaps(
+    payload['records'] ?? payload['items'] ?? payload['tickets'],
+    fromLocal: false,
+  );
+  final local = parseMomTicketMaps(payload['local'], fromLocal: true);
+  return mergeMomTicketBuckets(records: records, local: local);
+}
+
+/// Keep raised rows first, then internally saved rows. Duplicate ids appear once.
+List<GovernanceTicketModel> mergeMomTicketBuckets({
+  required List<GovernanceTicketModel> records,
+  required List<GovernanceTicketModel> local,
+}) {
+  final recordsById = <String, GovernanceTicketModel>{};
+  for (final ticket in uniqueGovernanceTickets(records)) {
+    recordsById[ticket.resolvedMomTicketId.trim()] = ticket.copyWith(
+      fromLocal: false,
+    );
+  }
+  final localById = <String, GovernanceTicketModel>{};
+  for (final ticket in uniqueGovernanceTickets(local)) {
+    localById[ticket.resolvedMomTicketId.trim()] = ticket.copyWith(
+      fromLocal: true,
+    );
+  }
+
+  final raised = <GovernanceTicketModel>[];
+  final saved = <GovernanceTicketModel>[];
+  final seen = <String>{};
+
+  void place(GovernanceTicketModel ticket) {
+    final id = ticket.resolvedMomTicketId.trim();
+    if (id.isEmpty || !seen.add(id)) return;
+    if (ticket.showAsRaised) {
+      raised.add(ticket.copyWith(fromLocal: false));
+    } else {
+      saved.add(ticket.copyWith(fromLocal: true));
+    }
+  }
+
+  for (final ticket in recordsById.values) {
+    final localCopy = localById[ticket.resolvedMomTicketId.trim()];
+    if (localCopy != null && !ticket.looksRaised && !localCopy.looksRaised) {
+      place(localCopy);
+    } else {
+      place(ticket);
+    }
+  }
+  for (final ticket in localById.values) {
+    place(ticket);
+  }
+  return [...raised, ...saved];
 }
 
 /// Strip optional `ticket-` prefix so MOM point ids match ticket records.

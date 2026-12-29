@@ -122,8 +122,74 @@ void main() {
       contains('/activities/95417f72-4171-48b6-9c9f-10f11ee71e9a/mom/tickets'),
     );
     expect(tickets.first.issueDescription, 'Test Test');
+    expect(tickets.first.showAsRaised, isFalse);
     expect(calls.single.contains('nexus'), isFalse);
     expect(calls.single.contains('/tickets/governance/activity'), isFalse);
+  });
+
+  test('GET MOM tickets reads records and local without duplicating ids', () {
+    final tickets = parseActivityMomTickets({
+      'activityId': 'ACT-AC221',
+      'records': [
+        {
+          'id': 'raised-1',
+          'momTicketId': 'raised-1',
+          'issue_description': 'Lobby light not working',
+          'ticket_status': 'CREATED',
+          'ticketStatus': 'CREATED',
+          'status': 'OPEN',
+          'raiseTicket': true,
+          'ticket_number': 'PC-1001',
+        },
+        {
+          'id': '3f2fe954-c077-4d05-82c6-6e42dc2ab99f',
+          'momTicketId': '3f2fe954-c077-4d05-82c6-6e42dc2ab99f',
+          'issue_description': 'Single Disc · Unit 1 · Pad holder - 1244',
+          'ticket_status': 'INTERNAL',
+          'ticketStatus': 'INTERNAL',
+          'status': 'COMPLETED',
+          'internal': true,
+          'internalSaved': true,
+          'raiseTicket': false,
+        },
+      ],
+      'local': [
+        {
+          'id': '3f2fe954-c077-4d05-82c6-6e42dc2ab99f',
+          'momTicketId': '3f2fe954-c077-4d05-82c6-6e42dc2ab99f',
+          'issue_description': 'Single Disc · Unit 1 · Pad holder - 1244',
+          'ticket_status': 'INTERNAL',
+          'ticketStatus': 'INTERNAL',
+          'status': 'COMPLETED',
+          'internal': true,
+          'internalSaved': true,
+          'raiseTicket': false,
+        },
+        {
+          'id': '792041fd-4b07-448d-8bf5-26c343e93957',
+          'momTicketId': '792041fd-4b07-448d-8bf5-26c343e93957',
+          'issue_description': 'Lawn Mower · Unit 2 · Lawn Mower - Test',
+          'ticket_status': 'INTERNAL',
+          'ticketStatus': 'INTERNAL',
+          'status': 'COMPLETED',
+          'internal': true,
+          'internalSaved': true,
+          'raiseTicket': false,
+        },
+      ],
+    });
+
+    expect(tickets, hasLength(3));
+    expect(tickets.where((t) => t.showAsRaised), hasLength(1));
+    expect(tickets.where((t) => !t.showAsRaised), hasLength(2));
+    expect(tickets.first.issueDescription, 'Lobby light not working');
+    expect(
+      tickets.map((t) => t.issueDescription),
+      containsAll([
+        'Single Disc · Unit 1 · Pad holder - 1244',
+        'Lawn Mower · Unit 2 · Lawn Mower - Test',
+      ]),
+    );
   });
 
   test('raise ticket posts PropCare governance then stores on MOM', () async {

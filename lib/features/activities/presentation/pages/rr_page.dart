@@ -207,7 +207,7 @@ class _RrPageState extends State<RrPage> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'R&R is not available for your role',
+                          'R&R Is Not Available For Your Role',
                           textAlign: TextAlign.center,
                           style: GoogleFonts.outfit(
                             fontSize: 16,
@@ -257,7 +257,7 @@ class _RrPageState extends State<RrPage> {
               const Icon(Icons.error_outline_rounded, size: 48, color: Colors.redAccent),
               const SizedBox(height: 12),
               Text(
-                'Failed to load R&R',
+                'Failed To Load R&R',
                 style: GoogleFonts.outfit(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -458,7 +458,7 @@ class _RrPageState extends State<RrPage> {
         final cardTotal = _buildCountCard(
           title: 'Total Activity',
           count: total,
-          subtitle: 'All activities',
+          subtitle: 'All Activities',
           icon: Icons.apartment_outlined,
           iconColor: const Color(0xFF475569),
           iconBgColor: const Color(0xFFF1F5F9),
@@ -477,7 +477,7 @@ class _RrPageState extends State<RrPage> {
         final cardCompleted = _buildCountCard(
           title: 'Completed',
           count: completed,
-          subtitle: 'MOM sent · closed',
+          subtitle: 'MOM Sent · Closed',
           icon: Icons.check_circle_outline_rounded,
           iconColor: const Color(0xFF16A34A),
           iconBgColor: const Color(0xFFDCFCE7),
@@ -491,7 +491,7 @@ class _RrPageState extends State<RrPage> {
         final cardPending = _buildCountCard(
           title: 'Pending',
           count: pending,
-          subtitle: 'Need visit / MOM',
+          subtitle: 'Need Visit / MOM',
           icon: Icons.access_time_rounded,
           iconColor: const Color(0xFF2563EB),
           iconBgColor: const Color(0xFFEFF6FF),
@@ -505,7 +505,7 @@ class _RrPageState extends State<RrPage> {
         final cardDue = _buildCountCard(
           title: 'Due',
           count: due,
-          subtitle: 'Past due date',
+          subtitle: 'Past Due Date',
           icon: Icons.error_outline_rounded,
           iconColor: const Color(0xFFDC2626),
           iconBgColor: const Color(0xFFFEE2E2),
@@ -691,7 +691,7 @@ class _RrPageState extends State<RrPage> {
         decoration: InputDecoration(
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          hintText: 'Search activity, site, role...',
+          hintText: 'Search Activity, Site, Role...',
           hintStyle: GoogleFonts.outfit(fontSize: 12.5, color: const Color(0xFF94A3B8)),
           prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF94A3B8)),
           suffixIcon: _searchController.text.isNotEmpty
@@ -771,7 +771,7 @@ class _RrPageState extends State<RrPage> {
       buttonHeight: 38,
       maxHeight: 260,
       enableSearch: true,
-      searchHint: 'Search site...',
+      searchHint: 'Search Site...',
       onSelect: (val) {
         _bloc.add(ChangeActivitiesSiteFilter(val));
       },
@@ -1114,7 +1114,7 @@ class _RrPageState extends State<RrPage> {
             ),
             const SizedBox(height: 14),
             Text(
-              'Loading R&R activities...',
+              'Loading R&R Activities...',
               style: GoogleFonts.outfit(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w500,
@@ -1152,7 +1152,7 @@ class _RrPageState extends State<RrPage> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Try adjusting your search or filters.',
+              'Try Adjusting Your Search Or Filters.',
               style: GoogleFonts.outfit(
                 fontSize: 13,
                 color: const Color(0xFF64748B),
@@ -1383,7 +1383,7 @@ class _RrPageState extends State<RrPage> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
-          'Showing ${offset + 1}–${(offset + limit) > total ? total : (offset + limit)} of $total',
+          'Showing ${offset + 1}–${(offset + limit) > total ? total : (offset + limit)} Of $total',
           style: GoogleFonts.outfit(
             fontSize: 12.5,
             color: const Color(0xFF64748B),

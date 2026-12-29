@@ -99,7 +99,7 @@ class _IssueDetailViewState extends State<IssueDetailView> {
             onPressed: () => _showUpdateDialog(context, issue),
             icon: const Icon(Icons.edit_outlined, size: 18),
             label: Text(
-              'Update issue',
+              'Update Issue',
               style: GoogleFonts.outfit(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
@@ -129,7 +129,7 @@ class _IssueDetailViewState extends State<IssueDetailView> {
         ),
         const SizedBox(height: 4),
         Text(
-          '${issue.formattedDepartment} · ${issue.formattedPriority} priority',
+          '${issue.formattedDepartment} · ${issue.formattedPriority} Priority',
           style: GoogleFonts.outfit(
             fontSize: 12.5,
             color: _kSlate,
@@ -200,16 +200,16 @@ class _IssueDetailViewState extends State<IssueDetailView> {
                           children: [
                             Expanded(
                               child: _buildMetaCol(
-                                label: 'Due date',
+                                label: 'Due Date',
                                 value: issue.formattedDueDate,
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: _buildMetaCol(
-                                label: 'Raised from',
+                                label: 'Raised From',
                                 value: issue.activityId != null
-                                    ? 'Open governance activity'
+                                    ? 'Open Governance Activity'
                                     : (issue.origin ?? 'Manual'),
                                 isLink: issue.activityId != null,
                               ),
@@ -237,15 +237,15 @@ class _IssueDetailViewState extends State<IssueDetailView> {
                       ),
                       Expanded(
                         child: _buildMetaCol(
-                          label: 'Due date',
+                          label: 'Due Date',
                           value: issue.formattedDueDate,
                         ),
                       ),
                       Expanded(
                         child: _buildMetaCol(
-                          label: 'Raised from',
+                          label: 'Raised From',
                           value: issue.activityId != null
-                              ? 'Open governance activity'
+                              ? 'Open Governance Activity'
                               : (issue.origin ?? 'Manual'),
                           isLink: issue.activityId != null,
                         ),
@@ -391,7 +391,7 @@ class _UpdateIssueDialogState extends State<_UpdateIssueDialog> {
 
     if (isResolvedOrClosed && resolution.length < 5) {
       setState(() {
-        _errorMessage = 'At least 5 characters required for Resolved or Closed.';
+        _errorMessage = 'At Least 5 Characters Required For Resolved Or Closed.';
       });
       return;
     }
@@ -534,7 +534,7 @@ class _UpdateIssueDialogState extends State<_UpdateIssueDialog> {
 
                 // Helper text (Screenshots 1 & 2)
                 Text(
-                  'At least 5 characters for Resolved or Closed. Finish all outstanding actions first.',
+                  'At Least 5 Characters For Resolved Or Closed. Finish All Outstanding Actions First.',
                   style: GoogleFonts.outfit(
                     fontSize: 11.5,
                     color: _errorMessage != null ? Colors.red.shade600 : _kSlate,
@@ -574,7 +574,7 @@ class _UpdateIssueDialogState extends State<_UpdateIssueDialog> {
                         elevation: 0,
                       ),
                       child: Text(
-                        'Save changes',
+                        'Save Changes',
                         style: GoogleFonts.outfit(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,

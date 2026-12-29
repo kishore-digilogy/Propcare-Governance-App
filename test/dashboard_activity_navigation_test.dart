@@ -218,8 +218,8 @@ void main() {
     );
 
     expect(find.text('Sites By Zone'), findsOneWidget);
-    expect(find.text('No sites allocated yet'), findsOneWidget);
-    expect(find.text('Sites allocated to your zones will appear here'), findsOneWidget);
+    expect(find.text('No Sites Allocated Yet'), findsOneWidget);
+    expect(find.text('Sites Allocated To Your Zones Will Appear Here'), findsOneWidget);
     expect(find.byIcon(Icons.domain_disabled_rounded), findsOneWidget);
   });
 
@@ -248,7 +248,7 @@ void main() {
     expect(find.text('Sites By Zone'), findsOneWidget);
     expect(find.text('Tamil Nadu'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
-    expect(find.text('No sites allocated yet'), findsNothing);
+    expect(find.text('No Sites Allocated Yet'), findsNothing);
   });
 
   testWidgets('GovernanceCard displays fallback UI "No governance" when total items is 0', (tester) async {

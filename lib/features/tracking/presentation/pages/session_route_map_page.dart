@@ -177,7 +177,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
         } else {
           type = SessionStepType.siteClockIn;
           title = 'Travel';
-          subtitle = '${Fmt.distance(distFromPrev)} moved';
+          subtitle = '${Fmt.distance(distFromPrev)} Moved';
         }
       }
 
@@ -560,7 +560,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
         infoWindow: InfoWindow(
           title: '🟢 Clock In · ${Fmt.time(att.checkInAt)}',
           snippet: GeoAddressService.instance.getCached(att.checkInLatitude, att.checkInLongitude) ??
-              'Duty started here',
+              'Duty Started Here',
         ),
       ),
     );
@@ -576,7 +576,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
           infoWindow: InfoWindow(
             title: '⏸️ Hold #${i + 1} (${Fmt.durationCompact(stop.duration)})',
             snippet: GeoAddressService.instance.getCached(stop.latitude, stop.longitude) ??
-                'Hold at ${Fmt.time(stop.startAt)}',
+                'Hold At ${Fmt.time(stop.startAt)}',
           ),
         ),
       );
@@ -623,7 +623,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
           infoWindow: InfoWindow(
             title: '🛑 Clock Out · ${Fmt.time(att.checkOutAt!)}',
             snippet: GeoAddressService.instance.getCached(att.checkOutLatitude!, att.checkOutLongitude!) ??
-                'Duty ended here · ${Fmt.duration(att.workedDuration)}',
+                'Duty Ended Here · ${Fmt.duration(att.workedDuration)}',
           ),
         ),
       );
@@ -1055,7 +1055,7 @@ class _SessionRouteMapPageState extends State<SessionRouteMapPage> {
                         ),
                         const Spacer(),
                         Text(
-                          'Tap stop to view on map',
+                          'Tap Stop To View On Map',
                           style: GoogleFonts.outfit(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w500,
@@ -1374,7 +1374,7 @@ class _MapFallbackCanvas extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                '${routePoints.length} tracking points · ${sessionSummary.steps.length} key session events',
+                '${routePoints.length} Tracking Points · ${sessionSummary.steps.length} Key Session Events',
                 style: GoogleFonts.outfit(
                   fontSize: 12.5,
                   color: const Color(0xFF94A3B8),

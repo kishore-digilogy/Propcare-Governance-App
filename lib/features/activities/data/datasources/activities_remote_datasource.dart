@@ -163,7 +163,7 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
         myRoleLabel: 'CRRM / Super Admin',
       );
     } else {
-      throw Exception('Failed to load activities by site (HTTP ${response.statusCode})');
+      throw Exception('Failed To Load Activities By Site (HTTP ${response.statusCode})');
     }
   }
 
@@ -299,7 +299,7 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
         myRoleLabel: '',
       );
     } else {
-      throw Exception('Failed to load activities (HTTP ${response.statusCode})');
+      throw Exception('Failed To Load Activities (HTTP ${response.statusCode})');
     }
   }
 
@@ -334,9 +334,9 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
       } else if (data is Map) {
         return ActivityDetailModel.fromJson(Map<String, dynamic>.from(data));
       }
-      throw Exception('Invalid response format for activity detail');
+      throw Exception('Invalid Response Format For Activity Detail');
     } else {
-      throw Exception('Failed to load activity detail (HTTP ${response.statusCode})');
+      throw Exception('Failed To Load Activity Detail (HTTP ${response.statusCode})');
     }
   }
 
@@ -392,10 +392,10 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
             Map<String, dynamic>.from(data),
           );
         }
-        throw Exception('Invalid response format for activity complete');
+        throw Exception('Invalid Response Format For Activity Complete');
       } else {
         throw Exception(
-          'Failed to complete activity (HTTP ${response.statusCode})',
+          'Failed To Complete Activity (HTTP ${response.statusCode})',
         );
       }
     } on DioException {
@@ -442,9 +442,9 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
           Map<String, dynamic>.from(data),
         );
       }
-      throw Exception('Invalid response format for sendMomEmail');
+      throw Exception('Invalid Response Format For Send MOM Email');
     } else {
-      throw Exception('Failed to send MOM email (HTTP ${response.statusCode})');
+      throw Exception('Failed To Send MOM Email (HTTP ${response.statusCode})');
     }
   }
 
@@ -464,9 +464,9 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
       } else if (data is Map) {
         return ActivityItemDetailModel.fromJson(Map<String, dynamic>.from(data));
       }
-      throw Exception('Invalid response format for updateMomPointStatus');
+      throw Exception('Invalid Response Format For Update MOM Point Status');
     } else {
-      throw Exception('Failed to update action point (HTTP ${response.statusCode})');
+      throw Exception('Failed To Update Action Point (HTTP ${response.statusCode})');
     }
   }
 
@@ -491,9 +491,9 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
       } else if (data is Map) {
         return ChecklistReportResponseModel.fromJson(Map<String, dynamic>.from(data));
       }
-      throw Exception('Invalid response format for checklist-by-site');
+      throw Exception('Invalid Response Format For Checklist-By-Site');
     } else {
-      throw Exception('Failed to load checklist-by-site (HTTP ${response.statusCode})');
+      throw Exception('Failed To Load Checklist-By-Site (HTTP ${response.statusCode})');
     }
   }
 
@@ -509,9 +509,9 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
       } else if (data is Map) {
         return SiteChecklistDetailResponseModel.fromJson(Map<String, dynamic>.from(data));
       }
-      throw Exception('Invalid response format for site checklist detail');
+      throw Exception('Invalid Response Format For Site Checklist Detail');
     } else {
-      throw Exception('Failed to load site checklist detail (HTTP ${response.statusCode})');
+      throw Exception('Failed To Load Site Checklist Detail (HTTP ${response.statusCode})');
     }
   }
 
@@ -531,7 +531,7 @@ class ActivitiesRemoteDataSourceImpl implements ActivitiesRemoteDataSource {
     if (response.statusCode == 200 || response.statusCode == 204) {
       return true;
     } else {
-      throw Exception('Failed to save checklist answers (HTTP ${response.statusCode})');
+      throw Exception('Failed To Save Checklist Answers (HTTP ${response.statusCode})');
     }
   }
 

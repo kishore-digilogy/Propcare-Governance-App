@@ -33,7 +33,7 @@ void main() {
       expect(activity.actionPending, 3);
       expect(activity.formattedVisitDate, '30 Oct 2026');
       expect(activity.generateDefaultSubject('Digi-demo2'),
-          'Site walkaround MOM — Digi-demo2 — 30 Oct 2026');
+          'Site Walkaround MOM - Digi-demo2 - 30 Oct 2026');
     });
 
     test('parses completed mom activity correctly', () {

@@ -199,7 +199,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Enter the point first.',
+        message: 'Enter The Point First.',
       );
       return;
     }
@@ -208,8 +208,8 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
         context,
         title: actionTitle,
         message: operations
-            ? 'Select Operations before saving.'
-            : 'Select a department.',
+            ? 'Select Operations Before Saving.'
+            : 'Select A Department.',
       );
       return;
     }
@@ -217,7 +217,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Select a target date.',
+        message: 'Select A Target Date.',
       );
       return;
     }
@@ -225,7 +225,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Training session id is missing.',
+        message: 'Training Session Id Is Missing.',
       );
       return;
     }
@@ -269,7 +269,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
         AppSnackBar.success(
           context,
           title: 'Saved',
-          message: 'Internal ticket saved.',
+          message: 'Internal Ticket Saved.',
         );
       } else if (created.isFailed) {
         AppSnackBar.error(
@@ -279,7 +279,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
               ? created.reason!
               : (created.ticketStatus.isNotEmpty
                   ? created.ticketStatus
-                  : 'Ticket could not be created.'),
+                  : 'Ticket Could Not Be Created.'),
         );
       } else {
         AppSnackBar.success(
@@ -287,7 +287,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
           title: 'Ticket Created',
           message: (created.ticketNumber ?? '').trim().isNotEmpty
               ? created.ticketNumber!
-              : 'Ticket raised successfully.',
+              : 'Ticket Raised Successfully.',
         );
       }
       MomListRefresh.request();
@@ -296,7 +296,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
       setState(() => point.raising = false);
       AppSnackBar.error(
         context,
-        title: operations ? 'Save failed' : 'Raise Ticket failed',
+        title: operations ? 'Save Failed' : 'Raise Ticket Failed',
         message: AppErrorHandler.apiErrorMessage(e),
       );
     }
@@ -327,7 +327,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
       setState(() => point.completing = false);
       AppSnackBar.error(
         context,
-        title: 'Status update failed',
+        title: 'Status Update Failed',
         message: AppErrorHandler.apiErrorMessage(e),
       );
     }
@@ -346,14 +346,14 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
             ),
           ),
           content: Text(
-            'Adding MOM points is under discussion. Stay tuned!',
+            'Adding MOM Points Is Under Discussion. Stay Tuned!',
             style: GoogleFonts.outfit(color: _kSlate, height: 1.35),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: Text(
-                'Got it',
+                'Got It',
                 style: GoogleFonts.outfit(
                   fontWeight: FontWeight.w700,
                   color: _kOrange,
@@ -393,15 +393,15 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
         : _defaultClosing();
 
     if (to.isEmpty) {
-      _toast('Please add at least one recipient in "To".', error: true);
+      _toast('Please Add At Least One Recipient In "To".', error: true);
       return;
     }
     if (subject.length < 3) {
-      _toast('Please enter a subject.', error: true);
+      _toast('Please Enter A Subject.', error: true);
       return;
     }
     if (body.isEmpty) {
-      _toast('Please enter MOM body text.', error: true);
+      _toast('Please Enter MOM Body Text.', error: true);
       return;
     }
 
@@ -410,7 +410,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
       final payload = p.toPayload();
       if (payload == null) continue;
       if ((payload['targetDate'] as String?)?.isEmpty ?? true) {
-        _toast('Each action point needs a target date.', error: true);
+        _toast('Each Action Point Needs A Target Date.', error: true);
         return;
       }
       points.add(payload);
@@ -434,7 +434,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
       await HiveStorage.saveRecipientEmails([...to, ...cc]);
       await _ds.sendMom(sessionId: widget.session.id, payload: payload);
       if (!mounted) return;
-      _toast('MOM sent successfully.');
+      _toast('MOM Sent Successfully.');
       MomListRefresh.request();
       Navigator.of(context).pop(true);
     } on DioException catch (e) {
@@ -445,7 +445,7 @@ class _LdTrainingMomComposePageState extends State<LdTrainingMomComposePage> {
                   e.message)
               ?.toString()
           : e.message;
-      _toast(msg ?? 'Failed to send MOM', error: true);
+      _toast(msg ?? 'Failed To Send MOM', error: true);
     } catch (e) {
       if (!mounted) return;
       _toast(e.toString(), error: true);

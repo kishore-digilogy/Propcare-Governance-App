@@ -48,7 +48,7 @@ class NativeVoiceInputService implements VoiceInputService {
           break;
         case 'onError':
           _isListening = false;
-          final err = (call.arguments ?? 'Voice input failed').toString();
+          final err = (call.arguments ?? 'Voice Input Failed').toString();
           _onError?.call(err);
           _onDone?.call();
           break;
@@ -70,7 +70,7 @@ class NativeVoiceInputService implements VoiceInputService {
     // Check only. Callers must show the in-app disclosure and request first.
     final micStatus = await Permission.microphone.status;
     if (!micStatus.isGranted) {
-      onError?.call('Microphone permission is required for voice input.');
+      onError?.call('Microphone Permission Is Required For Voice Input.');
       return false;
     }
 
@@ -78,16 +78,16 @@ class NativeVoiceInputService implements VoiceInputService {
       final started = await _channel.invokeMethod<bool>('startListening');
       _isListening = started ?? false;
       if (!_isListening) {
-        onError?.call('Speech recognition is unavailable on this device.');
+        onError?.call('Speech Recognition Is Unavailable On This Device.');
       }
       return _isListening;
     } on PlatformException catch (e) {
       _isListening = false;
-      onError?.call(e.message ?? 'Speech recognition is unavailable.');
+      onError?.call(e.message ?? 'Speech Recognition Is Unavailable.');
       return false;
     } on MissingPluginException {
       _isListening = false;
-      onError?.call('Voice input is supported only on mobile devices.');
+      onError?.call('Voice Input Is Supported Only On Mobile Devices.');
       return false;
     } catch (e) {
       _isListening = false;

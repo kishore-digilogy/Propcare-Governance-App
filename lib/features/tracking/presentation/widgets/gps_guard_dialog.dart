@@ -113,7 +113,7 @@ class _BackgroundLocationDisclosureDialog extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'PropCare Governance collects location data to verify attendance and track field duty. Please review this before the system permission prompt.',
+                  'PropCare Governance Collects Location Data To Verify Attendance And Track Field Duty. Please Review This Before The System Permission Prompt.',
                   style: GoogleFonts.outfit(
                     color: _body,
                     fontSize: 13.5,
@@ -244,7 +244,7 @@ class _DisclosurePoint extends StatelessWidget {
 /// Shows an alert asking the user to turn on device GPS and opens location settings.
 Future<void> showTurnOnGpsDialog(
   BuildContext context, {
-  String actionLabel = 'check in or check out',
+  String actionLabel = 'Check In Or Check Out',
 }) async {
   if (!context.mounted) return;
   await showDialog<void>(
@@ -271,7 +271,7 @@ Future<void> showTurnOnGpsDialog(
         ],
       ),
       content: Text(
-        'Device GPS is turned off. Please turn on GPS to $actionLabel. Users can only check in or check out while GPS is turned on.',
+        'Device GPS Is Turned Off. Please Turn On GPS To $actionLabel. Users Can Only Check In Or Check Out While GPS Is Turned On.',
         style: GoogleFonts.outfit(
           fontSize: 13.5,
           color: const Color(0xFF475569),
@@ -298,7 +298,7 @@ Future<void> showTurnOnGpsDialog(
 /// Shows an alert when location permission is denied or permanently denied.
 Future<void> showLocationPermissionDialog(
   BuildContext context, {
-  String actionLabel = 'record attendance',
+  String actionLabel = 'Record Attendance',
 }) async {
   if (!context.mounted) return;
   await showDialog<void>(
@@ -325,7 +325,7 @@ Future<void> showLocationPermissionDialog(
         ],
       ),
       content: Text(
-        'Location access is required to $actionLabel. Please allow location permission in Settings.',
+        'Location Access Is Required To $actionLabel. Please Allow Location Permission In Settings.',
         style: GoogleFonts.outfit(
           fontSize: 13.5,
           color: const Color(0xFF475569),
@@ -377,12 +377,12 @@ class DutyPermissionStatus {
 
   List<String> get pending {
     final items = <String>[];
-    if (!gpsOn) items.add('Turn on GPS / Location Services');
-    if (!locationGranted) items.add('Allow location access');
+    if (!gpsOn) items.add('Turn On GPS / Location Services');
+    if (!locationGranted) items.add('Allow Location Access');
     if (!alwaysAllow) {
-      items.add('Set location to “Allow all the time” / Always');
+      items.add('Set Location To “Allow All The Time” / Always');
     }
-    if (!notifications) items.add('Allow notifications');
+    if (!notifications) items.add('Allow Notifications');
     return items;
   }
 }
@@ -427,7 +427,7 @@ Future<void> showDutyPermissionsPendingDialog(
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Permissions required',
+              'Permissions Required',
               style: GoogleFonts.outfit(
                 fontWeight: FontWeight.w700,
                 fontSize: 16,
@@ -442,7 +442,7 @@ Future<void> showDutyPermissionsPendingDialog(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Before you can $actionLabel, PropCare needs these so we can verify attendance, keep your field route accurate when the phone is locked, and alert you while tracking is active.',
+              'Before You Can $actionLabel, PropCare Needs These So We Can Verify Attendance, Keep Your Field Route Accurate When The Phone Is Locked, And Alert You While Tracking Is Active.',
               style: GoogleFonts.outfit(
                 fontSize: 13.5,
                 color: const Color(0xFF475569),
@@ -451,7 +451,7 @@ Future<void> showDutyPermissionsPendingDialog(
             ),
             const SizedBox(height: 14),
             Text(
-              'Why we need them',
+              'Why We Need Them',
               style: GoogleFonts.outfit(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -461,27 +461,27 @@ Future<void> showDutyPermissionsPendingDialog(
             const SizedBox(height: 8),
             _PermissionWhyRow(
               icon: Icons.gps_fixed_rounded,
-              title: 'GPS on',
-              detail: 'Confirm you are at the site when you check in or out.',
+              title: 'GPS On',
+              detail: 'Confirm You Are At The Site When You Check In Or Out.',
             ),
             const SizedBox(height: 8),
             _PermissionWhyRow(
               icon: Icons.all_inclusive_rounded,
-              title: 'Allow all the time',
+              title: 'Allow All The Time',
               detail:
-                  'Continue route tracking in the background when the app is closed or the screen is off.',
+                  'Continue Route Tracking In The Background When The App Is Closed Or The Screen Is Off.',
             ),
             const SizedBox(height: 8),
             _PermissionWhyRow(
               icon: Icons.notifications_active_outlined,
               title: 'Notifications',
               detail:
-                  'Show the ongoing tracking notice and important duty alerts.',
+                  'Show The Ongoing Tracking Notice And Important Duty Alerts.',
             ),
             if (pending.isNotEmpty) ...[
               const SizedBox(height: 16),
               Text(
-                'Still pending',
+                'Still Pending',
                 style: GoogleFonts.outfit(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -722,7 +722,7 @@ Future<bool> showCameraDisclosureDialog(BuildContext context) async {
         style: GoogleFonts.outfit(fontWeight: FontWeight.w800, fontSize: 17),
       ),
       content: Text(
-        'PropCare Governance uses the camera to capture odometer photos at check-in/out and to attach site, issue, and training evidence. Photos are uploaded to your authorized PropCare workspace. Continue to allow camera access.',
+        'PropCare Governance Uses The Camera To Capture Odometer Photos At Check-In/Out And To Attach Site, Issue, And Training Evidence. Photos Are Uploaded To Your Authorized PropCare Workspace. Continue To Allow Camera Access.',
         style: GoogleFonts.outfit(
           fontSize: 13.5,
           color: const Color(0xFF475569),
@@ -757,7 +757,7 @@ Future<bool> showMicrophoneDisclosureDialog(BuildContext context) async {
         style: GoogleFonts.outfit(fontWeight: FontWeight.w800, fontSize: 17),
       ),
       content: Text(
-        'PropCare Governance uses the microphone only when you tap voice input, to convert speech into site observation or training notes. Audio is not recorded in the background. Continue to allow microphone access.',
+        'PropCare Governance Uses The Microphone Only When You Tap Voice Input, To Convert Speech Into Site Observation Or Training Notes. Audio Is Not Recorded In The Background. Continue To Allow Microphone Access.',
         style: GoogleFonts.outfit(
           fontSize: 13.5,
           color: const Color(0xFF475569),
@@ -791,7 +791,7 @@ Future<bool> showAlwaysLocationDisclosureDialog(BuildContext context) async {
         style: GoogleFonts.outfit(fontWeight: FontWeight.w800, fontSize: 17),
       ),
       content: Text(
-        'The next screen asks for “Allow all the time” / Always location. PropCare needs this so duty tracking can continue when the screen is locked or the app is in the background. Tracking starts only after check-in and stops when you check out.',
+        'The Next Screen Asks For “Allow All The Time” / Always Location. PropCare Needs This So Duty Tracking Can Continue When The Screen Is Locked Or The App Is In The Background. Tracking Starts Only After Check-In And Stops When You Check Out.',
         style: GoogleFonts.outfit(
           fontSize: 13.5,
           color: const Color(0xFF475569),
@@ -840,7 +840,7 @@ Future<void> showDutyActionErrorDialog(
   BuildContext context, {
   required String title,
   required Object error,
-  String actionLabel = 'continue',
+  String actionLabel = 'Continue',
 }) async {
   if (!context.mounted) return;
   if (LocationService.isGpsDisabledError(error)) {
@@ -853,7 +853,7 @@ Future<void> showDutyActionErrorDialog(
   }
 
   final raw = error.toString().replaceAll('Exception: ', '').trim();
-  final msg = raw.isEmpty ? 'Something went wrong. Please try again.' : raw;
+  final msg = raw.isEmpty ? 'Something Went Wrong. Please Try Again.' : raw;
 
   await showDialog<void>(
     context: context,

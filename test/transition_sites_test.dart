@@ -221,7 +221,7 @@ void main() {
       expect(sampleDraftSite.isSiteLive, isFalse);
       expect(sampleDraftSite.isTransitionComplete, isFalse);
       expect(sampleDraftSite.transitionStageLabel, '1. Site Creation');
-      expect(sampleDraftSite.transitionActionRequired, 'Save and go live from Create Site');
+      expect(sampleDraftSite.transitionActionRequired, 'Save And Go Live From Create Site');
       expect(sampleDraftSite.transitionWorkflowButtonLabel, 'Site Creation →');
     });
 
@@ -239,7 +239,7 @@ void main() {
       expect(sampleClosedTransitionSite.isSiteLive, isFalse);
       expect(sampleClosedTransitionSite.isTransitionComplete, isTrue);
       expect(sampleClosedTransitionSite.transitionStageLabel, 'Live · Transition Closed');
-      expect(sampleClosedTransitionSite.transitionActionRequired, 'Transition complete — governance active');
+      expect(sampleClosedTransitionSite.transitionActionRequired, 'Transition Complete — Governance Active');
       expect(sampleClosedTransitionSite.transitionWorkflowButtonLabel, 'View →');
     });
   });
@@ -358,7 +358,7 @@ void main() {
       expect(find.text('DIGILOGY-DEV'), findsOneWidget);
 
       // Switch to Table view
-      await tester.tap(find.byTooltip('Table view'));
+      await tester.tap(find.byTooltip('Table View'));
       await tester.pumpAndSettle();
 
       // Table columns
@@ -373,9 +373,9 @@ void main() {
       expect(find.text('Live · Transition Closed'), findsOneWidget);
 
       // Action required texts
-      expect(find.text('Save and go live from Create Site'), findsOneWidget);
+      expect(find.text('Save And Go Live From Create Site'), findsOneWidget);
       expect(find.text('Awaiting L&D Head Stability Verify'), findsOneWidget);
-      expect(find.text('Transition complete — governance active'), findsOneWidget);
+      expect(find.text('Transition Complete — Governance Active'), findsOneWidget);
 
       // Buttons
       expect(find.text('Site Creation →'), findsOneWidget);

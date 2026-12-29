@@ -60,14 +60,14 @@ void main() {
 
       // Verify Header & Count
       expect(find.text('Select Governance Activity'), findsOneWidget);
-      expect(find.text('12 visits'), findsOneWidget);
+      expect(find.text('12 Visits'), findsOneWidget);
 
       // Verify Search bar is present
       expect(find.byType(TextField), findsOneWidget);
-      expect(find.text('Search site, activity, code, or role...'), findsOneWidget);
+      expect(find.text('Search Site, Activity, Code, Or Role...'), findsOneWidget);
 
       // Verify Page 1 items (5 items)
-      expect(find.text('Showing 1–5 of 12 visits'), findsOneWidget);
+      expect(find.text('Showing 1–5 Of 12 Visits'), findsOneWidget);
       expect(find.text('1 / 3'), findsOneWidget);
       expect(find.text('Apple Campus 0 — Cluster Executive Visit 0'), findsOneWidget);
       expect(find.text('Googleplex 1 — Cluster Executive Visit 1'), findsOneWidget);
@@ -79,7 +79,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Page 2 (items 6–10)
-      expect(find.text('Showing 6–10 of 12 visits'), findsOneWidget);
+      expect(find.text('Showing 6–10 Of 12 Visits'), findsOneWidget);
       expect(find.text('2 / 3'), findsOneWidget);
       expect(find.text('Apple Campus 6 — Cluster Executive Visit 6'), findsOneWidget);
 
@@ -88,7 +88,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Page 3 (items 11–12)
-      expect(find.text('Showing 11–12 of 12 visits'), findsOneWidget);
+      expect(find.text('Showing 11–12 Of 12 Visits'), findsOneWidget);
       expect(find.text('3 / 3'), findsOneWidget);
 
       // Tap Prev page chevron
@@ -97,7 +97,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Back to Page 2
-      expect(find.text('Showing 6–10 of 12 visits'), findsOneWidget);
+      expect(find.text('Showing 6–10 Of 12 Visits'), findsOneWidget);
       expect(find.text('2 / 3'), findsOneWidget);
     });
 
@@ -132,8 +132,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Matches count badge
-      expect(find.text('6 matches'), findsOneWidget);
-      expect(find.text('Showing 1–5 of 6 visits'), findsOneWidget);
+      expect(find.text('6 Matches'), findsOneWidget);
+      expect(find.text('Showing 1–5 Of 6 Visits'), findsOneWidget);
       expect(find.text('1 / 2'), findsOneWidget);
 
       // Only Googleplex items visible
@@ -144,8 +144,8 @@ void main() {
       await tester.enterText(find.byType(TextField), 'ACT-005');
       await tester.pumpAndSettle();
 
-      expect(find.text('1 matches'), findsOneWidget);
-      expect(find.text('Showing 1–1 of 1 visits'), findsOneWidget);
+      expect(find.text('1 Matches'), findsOneWidget);
+      expect(find.text('Showing 1–1 Of 1 Visits'), findsOneWidget);
       expect(find.text('Googleplex 5 — Cluster Executive Visit 5'), findsOneWidget);
 
       // Tap clear search icon
@@ -153,8 +153,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Restores full list
-      expect(find.text('12 visits'), findsOneWidget);
-      expect(find.text('Showing 1–5 of 12 visits'), findsOneWidget);
+      expect(find.text('12 Visits'), findsOneWidget);
+      expect(find.text('Showing 1–5 Of 12 Visits'), findsOneWidget);
     });
 
     testWidgets('shows empty state when search finds no matches', (tester) async {
@@ -187,14 +187,14 @@ void main() {
       await tester.enterText(find.byType(TextField), 'NonExistentPlaceXYZ');
       await tester.pumpAndSettle();
 
-      expect(find.text('No governance visits match "nonexistentplacexyz"'), findsOneWidget);
+      expect(find.text('No Governance Visits Match "nonexistentplacexyz"'), findsOneWidget);
       expect(find.text('Clear Search'), findsOneWidget);
 
       // Tap Clear Search button
       await tester.tap(find.text('Clear Search'));
       await tester.pumpAndSettle();
 
-      expect(find.text('12 visits'), findsOneWidget);
+      expect(find.text('12 Visits'), findsOneWidget);
     });
   });
 }

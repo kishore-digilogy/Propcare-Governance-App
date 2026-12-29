@@ -285,7 +285,7 @@ class UpcomingActivitiesPaginationBar extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              'Showing $start–$end of $totalItems',
+              'Showing $start–$end Of $totalItems',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.outfit(
@@ -300,14 +300,14 @@ class UpcomingActivitiesPaginationBar extends StatelessWidget {
             children: [
               _PaginationIconButton(
                 icon: Icons.chevron_left_rounded,
-                tooltip: 'Previous page',
+                tooltip: 'Previous Page',
                 enabled: currentPage > 1,
                 onTap: () => onPageChanged(currentPage - 1),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
-                  'Page $currentPage of $totalPages',
+                  'Page $currentPage Of $totalPages',
                   style: GoogleFonts.outfit(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
@@ -317,7 +317,7 @@ class UpcomingActivitiesPaginationBar extends StatelessWidget {
               ),
               _PaginationIconButton(
                 icon: Icons.chevron_right_rounded,
-                tooltip: 'Next page',
+                tooltip: 'Next Page',
                 enabled: currentPage < totalPages,
                 onTap: () => onPageChanged(currentPage + 1),
               ),
@@ -501,7 +501,7 @@ class _UpcomingActivitiesPageState extends State<UpcomingActivitiesPage> {
                       color: const Color(0xFF0F172A),
                     ),
                     decoration: InputDecoration(
-                      hintText: 'Search activity or site...',
+                      hintText: 'Search Activity Or Site...',
                       hintStyle: GoogleFonts.outfit(
                         fontSize: 13,
                         color: const Color(0xFF94A3B8),
@@ -551,16 +551,16 @@ class _UpcomingActivitiesPageState extends State<UpcomingActivitiesPage> {
                 ),
                 const SizedBox(width: 8),
                 PopupMenuButton<int>(
-                  tooltip: 'Items per page',
+                  tooltip: 'Items Per Page',
                   initialValue: _pageSize,
                   onSelected: (size) => setState(() {
                     _pageSize = size;
                     _currentPage = 1;
                   }),
                   itemBuilder: (_) => const [
-                    PopupMenuItem(value: 10, child: Text('10 / page')),
-                    PopupMenuItem(value: 20, child: Text('20 / page')),
-                    PopupMenuItem(value: 50, child: Text('50 / page')),
+                    PopupMenuItem(value: 10, child: Text('10 / Page')),
+                    PopupMenuItem(value: 20, child: Text('20 / Page')),
+                    PopupMenuItem(value: 50, child: Text('50 / Page')),
                   ],
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -576,7 +576,7 @@ class _UpcomingActivitiesPageState extends State<UpcomingActivitiesPage> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '$_pageSize / pg',
+                          '$_pageSize / Pg',
                           style: GoogleFonts.outfit(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -603,8 +603,8 @@ class _UpcomingActivitiesPageState extends State<UpcomingActivitiesPage> {
                       padding: const EdgeInsets.all(24),
                       child: Text(
                         _query.isNotEmpty
-                            ? 'No matching upcoming activities found.'
-                            : 'No upcoming activities scheduled.',
+                            ? 'No Matching Upcoming Activities Found.'
+                            : 'No Upcoming Activities Scheduled.',
                         textAlign: TextAlign.center,
                         style: GoogleFonts.outfit(
                           fontSize: 13.5,

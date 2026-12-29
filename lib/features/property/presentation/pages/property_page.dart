@@ -29,7 +29,7 @@ class PropertyPage extends StatelessWidget {
           if (state is PropertyLoaded) {
             final properties = state.properties;
             if (properties.isEmpty) {
-              return const Center(child: Text('No properties found.'));
+              return const Center(child: Text('No Properties Found.'));
             }
             return ListView.builder(
               itemCount: properties.length,

@@ -577,7 +577,7 @@ class TransitionChecklistItemModel extends Equatable {
       return 'Completed';
     }
     if (upper == 'IN_PROGRESS' || upper == 'IN PROGRESS') {
-      return 'In progress';
+      return 'In Progress';
     }
     if (upper == 'PENDING') {
       return 'Pending';

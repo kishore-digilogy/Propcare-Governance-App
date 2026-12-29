@@ -14,7 +14,6 @@ import '../../data/mom_departments.dart';
 import '../bloc/mom_bloc.dart';
 import '../bloc/mom_event.dart';
 import '../bloc/mom_state.dart';
-import '../checklist_no_mom_points.dart';
 import '../mom_list_refresh.dart';
 import 'mom_ticket_widgets.dart';
 import 'multi_email_chip_input.dart';
@@ -179,8 +178,13 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         final sameText = p.pointController.text.trim().toLowerCase() ==
             mp.point.trim().toLowerCase();
         if (!sameId && !sameText) continue;
-        if (p.status != mp.status) {
-          p.status = mp.status;
+        // Ticket status is the source of truth for Completed / Pending.
+        final ticket = _ticketForPoint(p);
+        final nextStatus = ticket != null
+            ? (ticket.isCompleted ? 'DONE' : 'OPEN')
+            : mp.status;
+        if (p.status != nextStatus) {
+          p.status = nextStatus;
           changed = true;
         }
         if (isMomPointId(mp.id) && p.id != mp.id) {
@@ -234,10 +238,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       p.dispose();
     }
     _points.clear();
-    // Anyone on this page can view points / tickets / status.
-    _addMomPoints(act);
-    _seedChecklistNoPoints(act);
-    _hydrateTicketsFromMomPoints();
+    // Points Discussed come from GET `/activities/{id}/mom/tickets`.
     _loadTickets();
   }
 
@@ -255,72 +256,58 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
 
   bool get _canUpdateTicketStatus => _canEditActivity;
 
-  void _addMomPoints(MomActivityModel act) {
-    for (final mp in act.mom.points) {
-      _points.add(
-        _EditableMomPoint(
-          id: mp.id,
-          status: mp.status,
-          issueId: mp.resolvedTicketId,
-          raiseTicket: mp.hasRaisedTicket,
-          ticketRaisedAt: mp.ticketRaisedAt,
-          point: mp.point,
-          department: momDepartmentLabel(mp.department),
-          targetDate: mp.targetDate,
-        ),
-      );
+  bool _isDraftPoint(_EditableMomPoint p) {
+    if (p.raiseTicket) return false;
+    if ((p.issueId ?? '').trim().isNotEmpty) return false;
+    return _ticketForPoint(p) == null;
+  }
+
+  /// Displayed Points Discussed = tickets API rows, plus unsaved drafts while editing.
+  void _syncPointsFromTicketsApi() {
+    final drafts = _canEditMom
+        ? [for (final p in _points) if (_isDraftPoint(p)) p]
+        : <_EditableMomPoint>[];
+    for (final p in _points) {
+      if (!drafts.contains(p)) p.dispose();
+    }
+    _points
+      ..clear()
+      ..addAll(_pointsFromTickets());
+    for (final draft in drafts) {
+      final text = draft.pointController.text.trim().toLowerCase();
+      final already = text.isNotEmpty &&
+          _points.any(
+            (p) => p.pointController.text.trim().toLowerCase() == text,
+          );
+      if (already) {
+        draft.dispose();
+        continue;
+      }
+      _points.add(draft);
     }
   }
 
-  /// Pending MOM: load checklist "No" rows into Points Discussed.
-  void _seedChecklistNoPoints(MomActivityModel act) {
-    if (act.isSent) return;
-    final existing = {
-      for (final point in _points) point.pointController.text.trim().toLowerCase(),
-    };
-    final today = DateTime.now().toIso8601String().split('T').first;
-    for (final item in checklistNoMomPointsFromAnswers(act.answers)) {
-      if (!existing.add(item.text.toLowerCase())) continue;
-      _points.add(
+  List<_EditableMomPoint> _pointsFromTickets() {
+    final points = <_EditableMomPoint>[];
+    for (final ticket in _tickets) {
+      final description = ticket.issueDescription.trim();
+      if (description.isEmpty) continue;
+      points.add(
         _EditableMomPoint(
-          id: 'p-checklist-${item.key.isNotEmpty ? item.key : _points.length}',
-          point: item.text,
-          department: '',
-          targetDate: today,
+          id: (ticket.pointId ?? '').trim().isNotEmpty
+              ? ticket.pointId!.trim()
+              : ticket.resolvedMomTicketId,
+          status: ticket.isCompleted ? 'DONE' : 'OPEN',
+          issueId: ticket.resolvedMomTicketId,
+          raiseTicket: true,
+          ticketRaisedAt: ticket.createdAt,
+          point: description,
+          department: momDepartmentLabel(ticket.department),
+          targetDate: ticket.targetDate,
         ),
       );
     }
-  }
-
-  void _hydrateTicketsFromMomPoints() {
-    final extras = <GovernanceTicketModel>[];
-    for (final mp in widget.activity.mom.points) {
-      if (!mp.hasRaisedTicket) continue;
-      final existing = findTicketForPoint(
-        _tickets,
-        mp.id,
-        issueId: mp.resolvedTicketId,
-        issueDescription: mp.point,
-      );
-      if (existing != null) continue;
-      final stub = ticketFromMomPointFields(
-        pointId: mp.id,
-        point: mp.point,
-        department: mp.department,
-        targetDate: mp.targetDate,
-        activityId: widget.activity.id,
-        issueId: mp.issueId,
-        momTicketId: mp.momTicketId,
-        raiseTicket: mp.raiseTicket,
-        internalSaved: mp.internalSaved,
-        ticketStatus: mp.ticketStatus,
-        ticketApiStatus: mp.ticketApiStatus,
-        ticketRaisedAt: mp.ticketRaisedAt,
-      );
-      if (stub != null) extras.add(stub);
-    }
-    if (extras.isEmpty) return;
-    _tickets = uniqueGovernanceTickets([..._tickets, ...extras]);
+    return points;
   }
 
   Future<void> _loadTickets() async {
@@ -333,141 +320,21 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           await _ticketsDs.getActivityTickets(activityId: activityId);
       if (!mounted) return;
       setState(() {
-        _tickets = uniqueGovernanceTickets(list);
-        _hydrateTicketsFromMomPoints();
+        final unique = uniqueGovernanceTickets(list);
+        _tickets = [
+          ...unique.where((t) => t.showAsRaised),
+          ...unique.where((t) => !t.showAsRaised),
+        ];
         _ticketsLoading = false;
-        if (widget.activity.isSent) {
-          if (_tickets.isEmpty) {
-            if (_points.isEmpty) _addMomPoints(widget.activity);
-            _hydrateTicketsFromMomPoints();
-          } else {
-            _replacePointsFromTickets();
-            if (_points.isEmpty) {
-              _addMomPoints(widget.activity);
-              _hydrateTicketsFromMomPoints();
-            }
-          }
-        } else {
-          if (_points.isEmpty) _addMomPoints(widget.activity);
-          _seedChecklistNoPoints(widget.activity);
-          _linkTicketsToExistingPoints();
-          _seedPointsFromTickets();
-          _hydrateTicketsFromMomPoints();
-        }
+        _syncPointsFromTicketsApi();
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _tickets = [];
         _ticketsLoading = false;
-        if (_points.isEmpty) {
-          _addMomPoints(widget.activity);
-        }
-        _seedChecklistNoPoints(widget.activity);
-        _hydrateTicketsFromMomPoints();
+        _syncPointsFromTicketsApi();
       });
-    }
-  }
-
-  void _replacePointsFromTickets() {
-    for (final p in _points) {
-      p.dispose();
-    }
-    _points.clear();
-    for (final ticket in _tickets) {
-      final description = ticket.issueDescription.trim();
-      if (description.isEmpty) continue;
-      _points.add(
-        _EditableMomPoint(
-          id: (ticket.pointId ?? '').trim().isNotEmpty
-              ? ticket.pointId!.trim()
-              : ticket.resolvedMomTicketId,
-          status: ticket.isCompleted ? 'DONE' : 'OPEN',
-          issueId: ticket.resolvedMomTicketId,
-          raiseTicket: true,
-          ticketRaisedAt: ticket.createdAt,
-          point: description,
-          department: momDepartmentLabel(ticket.department),
-          targetDate: ticket.targetDate,
-        ),
-      );
-    }
-  }
-
-  /// Attach governance tickets onto existing MOM points.
-  void _linkTicketsToExistingPoints() {
-    if (_tickets.isEmpty || _points.isEmpty) return;
-
-    for (final p in _points) {
-      final byPoint = findTicketForPoint(_tickets, p.id);
-      if (byPoint != null) {
-        p.issueId = byPoint.resolvedMomTicketId;
-        p.raiseTicket = byPoint.raiseTicket || byPoint.isInternal;
-        p.ticketRaisedAt = byPoint.createdAt ?? p.ticketRaisedAt;
-        continue;
-      }
-      // Prefer explicit issueId link from MOM payload.
-      final byIssue = findTicketForPoint(
-        _tickets,
-        null,
-        issueId: p.issueId,
-      );
-      if (byIssue != null) {
-        p.issueId = byIssue.resolvedMomTicketId;
-        p.raiseTicket = byIssue.raiseTicket || byIssue.isInternal;
-        p.ticketRaisedAt = byIssue.createdAt ?? p.ticketRaisedAt;
-        continue;
-      }
-      // Only description-match when this MOM point already raised a ticket.
-      if (!p.raiseTicket) continue;
-      final byDesc = findTicketForPoint(
-        _tickets,
-        null,
-        issueDescription: p.pointController.text,
-      );
-      if (byDesc != null) {
-        p.issueId = byDesc.resolvedMomTicketId;
-        p.ticketRaisedAt = byDesc.createdAt ?? p.ticketRaisedAt;
-      }
-    }
-  }
-
-  /// Show tickets from GET `/activities/{id}/mom/tickets` even when MOM
-  /// points were not saved yet.
-  void _seedPointsFromTickets() {
-    if (_tickets.isEmpty) return;
-    for (final ticket in _tickets) {
-      final alreadyShown = _points.any((p) {
-        if ((ticket.pointId ?? '').isNotEmpty && p.id == ticket.pointId) {
-          return true;
-        }
-        if ((p.issueId ?? '').isNotEmpty &&
-            p.issueId == ticket.resolvedMomTicketId) {
-          return true;
-        }
-        final sameText = p.pointController.text.trim().toLowerCase() ==
-            ticket.issueDescription.trim().toLowerCase();
-        if (sameText && ticket.issueDescription.trim().isNotEmpty) return true;
-        return _ticketForPoint(p)?.resolvedMomTicketId ==
-            ticket.resolvedMomTicketId;
-      });
-      if (alreadyShown) continue;
-      final description = ticket.issueDescription.trim();
-      if (description.isEmpty) continue;
-      _points.add(
-        _EditableMomPoint(
-          id: (ticket.pointId ?? '').trim().isNotEmpty
-              ? ticket.pointId!.trim()
-              : ticket.resolvedMomTicketId,
-          status: ticket.isCompleted ? 'DONE' : 'OPEN',
-          issueId: ticket.resolvedMomTicketId,
-          raiseTicket: true,
-          ticketRaisedAt: ticket.createdAt,
-          point: description,
-          department: momDepartmentLabel(ticket.department),
-          targetDate: ticket.targetDate,
-        ),
-      );
     }
   }
 
@@ -483,6 +350,16 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       p.id,
       issueDescription: p.pointController.text,
     );
+  }
+
+  bool _pointShowsAsRaised(int index) {
+    if (index < 0 || index >= _points.length) return false;
+    return _ticketForPoint(_points[index])?.showAsRaised == true;
+  }
+
+  bool _showTicketGroupHeading(int index) {
+    if (index <= 0) return true;
+    return _pointShowsAsRaised(index) != _pointShowsAsRaised(index - 1);
   }
 
   /// Point already linked to a governance ticket — show read-only card.
@@ -627,42 +504,20 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     );
   }
 
-  MomPointModel? _momPointForEditable(_EditableMomPoint p) {
-    if (isMomPointId(p.id)) {
-      for (final mp in widget.activity.mom.points) {
-        if (mp.id == p.id) return mp;
-      }
-    }
-    final issueKey = normalizeGovernanceTicketKey(p.issueId);
-    if (issueKey.isNotEmpty) {
-      for (final mp in widget.activity.mom.points) {
-        if (normalizeGovernanceTicketKey(mp.issueId) == issueKey) return mp;
-      }
-    }
-    final text = p.pointController.text.trim().toLowerCase();
-    if (text.isEmpty) return null;
-    for (final mp in widget.activity.mom.points) {
-      if (mp.point.trim().toLowerCase() == text) return mp;
-    }
-    return null;
-  }
-
   /// Status column: ticket status only.
 
   Widget _buildPointStatusCell({required int index}) {
     final p = _points[index];
     final ticket = _ticketForPoint(p);
-    final momPoint = _momPointForEditable(p);
-    if (momPoint != null) {
-      p.status = momPoint.status;
-      if (momPoint.issueId != null && momPoint.issueId!.isNotEmpty) {
-        p.issueId = momPoint.issueId;
+    if (ticket != null) {
+      p.status = ticket.isCompleted ? 'DONE' : 'OPEN';
+      if (ticket.resolvedMomTicketId.isNotEmpty) {
+        p.issueId = ticket.resolvedMomTicketId;
       }
-      if (momPoint.raiseTicket) p.raiseTicket = true;
-      if ((momPoint.ticketRaisedAt ?? '').isNotEmpty) {
-        p.ticketRaisedAt = momPoint.ticketRaisedAt;
+      p.raiseTicket = true;
+      if ((ticket.createdAt ?? '').isNotEmpty) {
+        p.ticketRaisedAt = ticket.createdAt;
       }
-      if (isMomPointId(momPoint.id)) p.id = momPoint.id;
     }
 
     if (ticket?.isInternal == true) {
@@ -683,9 +538,9 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       );
     }
 
-    // Creation flow: no OPEN / Mark done until MOM is sent.
-    // Viewers still see ticket status on this page.
-    if (!widget.activity.isSent && _canEditMom) {
+    // Unsaved drafts stay blank until a ticket exists.
+    // Raised tickets show Completed / Pending from the tickets API.
+    if (ticket == null && !widget.activity.isSent && _canEditMom) {
       return const SizedBox.shrink();
     }
 
@@ -722,7 +577,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     if (to.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please add at least one recipient in "To".'),
+          content: Text('Please Add At Least One Recipient In "To".'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -731,7 +586,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     if (subject.length < 3) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please enter a subject.'),
+          content: Text('Please Enter A Subject.'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -740,7 +595,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
     if (body.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please enter MOM body text.'),
+          content: Text('Please Enter MOM Body Text.'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -767,7 +622,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       if (target.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Each action point needs a target date.'),
+            content: Text('Each Action Point Needs A Target Date.'),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -852,7 +707,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      'All sites',
+                      'All Sites',
                       style: GoogleFonts.outfit(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -1564,7 +1419,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                   children: [
                     Expanded(
                       child: _buildSummaryItem(
-                        'Visit date',
+                        'Visit Date',
                         act.formattedVisitDate,
                       ),
                     ),
@@ -1593,7 +1448,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
               Expanded(
                 flex: 2,
                 child: _buildSummaryItem(
-                  'Visit date',
+                  'Visit Date',
                   act.formattedVisitDate,
                 ),
               ),
@@ -1721,7 +1576,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         _readonlyOrEditableField(
           controller: _subjectController,
           isReadonly: formLocked,
-          hint: 'Subject line',
+          hint: 'Subject Line',
         ),
         const SizedBox(height: 14),
 
@@ -2081,8 +1936,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
               const SizedBox(height: 2),
               Text(
                 isSent
-                    ? '${_points.length} recorded point${_points.length == 1 ? '' : 's'}'
-                    : 'Capture actions, owners & target dates',
+                    ? '${_points.length} Recorded Point${_points.length == 1 ? '' : 's'}'
+                    : 'Capture Actions, Owners & Target Dates',
                 style: GoogleFonts.outfit(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w500,
@@ -2090,6 +1945,18 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                   height: 1.2,
                 ),
               ),
+              if (_tickets.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Completed ${_tickets.where((t) => t.isCompleted).length} · Pending ${_tickets.where((t) => !t.isCompleted).length}',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: _kSlate,
+                    height: 1.2,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -2135,7 +2002,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Enter the action point text first.',
+        message: 'Enter The Action Point Text First.',
       );
       return;
     }
@@ -2143,7 +2010,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Select a department.',
+        message: 'Select A Department.',
       );
       return;
     }
@@ -2151,7 +2018,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Select a target date.',
+        message: 'Select A Target Date.',
       );
       return;
     }
@@ -2159,7 +2026,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Activity id is missing.',
+        message: 'Activity Id Is Missing.',
       );
       return;
     }
@@ -2167,7 +2034,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Activity code is missing.',
+        message: 'Activity Code Is Missing.',
       );
       return;
     }
@@ -2226,7 +2093,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
         AppSnackBar.success(
           context,
           title: 'Saved',
-          message: 'Internal ticket saved.',
+          message: 'Internal Ticket Saved.',
         );
       } else if (created.isFailed) {
         AppSnackBar.error(
@@ -2236,7 +2103,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
               ? created.reason!
               : (created.ticketStatus.isNotEmpty
                   ? created.ticketStatus
-                  : 'Ticket could not be created.'),
+                  : 'Ticket Could Not Be Created.'),
         );
       } else {
         AppSnackBar.success(
@@ -2244,7 +2111,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           title: 'Ticket Created',
           message: created.ticketNumber?.trim().isNotEmpty == true
               ? created.ticketNumber!
-              : 'Ticket raised successfully.',
+              : 'Ticket Raised Successfully.',
         );
       }
       await _loadTickets();
@@ -2254,7 +2121,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       setState(() => _raisingTicket = false);
       AppSnackBar.error(
         context,
-        title: operations ? 'Save failed' : 'Raise Ticket failed',
+        title: operations ? 'Save Failed' : 'Raise Ticket Failed',
         message: AppErrorHandler.apiErrorMessage(e),
       );
     }
@@ -2289,7 +2156,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
       setState(() => _updatingInternalTicketId = null);
       AppSnackBar.error(
         context,
-        title: 'Status update failed',
+        title: 'Status Update Failed',
         message: AppErrorHandler.apiErrorMessage(e),
       );
     }
@@ -2341,8 +2208,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             const SizedBox(height: 12),
             Text(
               isSent || formLocked
-                  ? 'No points discussed were recorded.'
-                  : 'No points yet',
+                  ? 'No Points Discussed Were Recorded.'
+                  : 'No Points Yet',
               style: GoogleFonts.outfit(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
@@ -2352,8 +2219,8 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
             const SizedBox(height: 4),
             Text(
               isSent || formLocked
-                  ? 'Tickets and status appear here when discussion points are recorded.'
-                  : 'Tap Add Point to capture observations and actions.',
+                  ? 'Tickets And Status Appear Here When Discussion Points Are Recorded.'
+                  : 'Tap Add Point To Capture Observations And Actions.',
               textAlign: TextAlign.center,
               style: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
             ),
@@ -2371,7 +2238,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
               ? p.pointController.text.trim()
               : '—';
 
-          return Container(
+          final card = Container(
             margin: EdgeInsets.only(bottom: idx == _points.length - 1 ? 0 : 12),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -2591,6 +2458,14 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
               ],
             ),
           );
+          if (!_showTicketGroupHeading(idx)) return card;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MomTicketGroupHeading(raised: _pointShowsAsRaised(idx)),
+              card,
+            ],
+          );
         }),
       );
     }
@@ -2678,7 +2553,7 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
           ...List.generate(_points.length, (idx) {
             final p = _points[idx];
             final locked = formLocked || _isExistingTicketPoint(idx);
-            return Container(
+            final row = Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
                 border: Border(
@@ -2757,6 +2632,17 @@ class _MomActivityFormViewState extends State<MomActivityFormView> {
                     ),
                 ],
               ),
+            );
+            if (!_showTicketGroupHeading(idx)) return row;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                  child: MomTicketGroupHeading(raised: _pointShowsAsRaised(idx)),
+                ),
+                row,
+              ],
             );
           }),
         ],

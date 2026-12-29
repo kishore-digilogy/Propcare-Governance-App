@@ -22,10 +22,10 @@ enum AttendanceStatus {
 
   bool get isOpen => this == AttendanceStatus.active;
   String get label => switch (this) {
-        AttendanceStatus.active => 'On duty',
+        AttendanceStatus.active => 'On Duty',
         AttendanceStatus.completed => 'Completed',
         AttendanceStatus.interrupted => 'Interrupted',
-        AttendanceStatus.closedManually => 'Closed manually',
+        AttendanceStatus.closedManually => 'Closed Manually',
       };
 }
 
@@ -177,7 +177,7 @@ enum SessionStatus {
 
   bool get isActive => this == SessionStatus.active;
   String get label => switch (this) {
-        SessionStatus.active => 'Tracking live',
+        SessionStatus.active => 'Tracking Live',
         SessionStatus.completed => 'Completed',
         SessionStatus.interrupted => 'Interrupted',
       };

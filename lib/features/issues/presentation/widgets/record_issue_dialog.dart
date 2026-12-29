@@ -116,7 +116,7 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
   }
 
   String _formatDueDate(DateTime? dt) {
-    if (dt == null) return 'Select date';
+    if (dt == null) return 'Select Date';
     final monthName = _kMonths[dt.month - 1];
     final weekday = _kWeekdays[dt.weekday - 1];
     return '${dt.day} $monthName ${dt.year} · $weekday';
@@ -167,13 +167,13 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
     if (!_formKey.currentState!.validate()) return;
     if (_selectedSiteId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a site.')),
+        const SnackBar(content: Text('Please Select A Site.')),
       );
       return;
     }
     if (_selectedOwnerId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select an owner.')),
+        const SnackBar(content: Text('Please Select An Owner.')),
       );
       return;
     }
@@ -262,11 +262,11 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
                                       color: _kInk,
                                     ),
                                     decoration: _inputDecoration(
-                                      hint: 'Short title for this issue',
+                                      hint: 'Short Title For This Issue',
                                     ),
                                     validator: (val) {
                                       if (val == null || val.trim().isEmpty) {
-                                        return 'Title is required';
+                                        return 'Title Is Required';
                                       }
                                       return null;
                                     },
@@ -303,12 +303,12 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
                                                 color: _kInk,
                                               ),
                                               decoration: _inputDecoration(
-                                                hint: 'Short title',
+                                                hint: 'Short Title',
                                               ),
                                               validator: (val) {
                                                 if (val == null ||
                                                     val.trim().isEmpty) {
-                                                  return 'Title is required';
+                                                  return 'Title Is Required';
                                                 }
                                                 return null;
                                               },
@@ -330,11 +330,11 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
                                     color: _kInk,
                                   ),
                                   decoration: _inputDecoration(
-                                    hint: 'Describe what needs attention…',
+                                    hint: 'Describe What Needs Attention…',
                                   ),
                                   validator: (val) {
                                     if (val == null || val.trim().isEmpty) {
-                                      return 'Description is required';
+                                      return 'Description Is Required';
                                     }
                                     return null;
                                   },
@@ -363,11 +363,11 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
                                   const SizedBox(height: 8),
                                   CustomDropdownButton2<String>(
                                     selectedValue: _selectedOwnerId,
-                                    placeholder: 'Select owner',
+                                    placeholder: 'Select Owner',
                                     buttonHeight: 46,
                                     maxHeight: 260,
                                     enableSearch: true,
-                                    searchHint: 'Search user…',
+                                    searchHint: 'Search User…',
                                     options: users
                                         .map(
                                           (u) => DropdownItemOption<String>(
@@ -400,11 +400,11 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
                                             const SizedBox(height: 8),
                                             CustomDropdownButton2<String>(
                                               selectedValue: _selectedOwnerId,
-                                              placeholder: 'Select owner',
+                                              placeholder: 'Select Owner',
                                               buttonHeight: 46,
                                               maxHeight: 260,
                                               enableSearch: true,
-                                              searchHint: 'Search user…',
+                                              searchHint: 'Search User…',
                                               options: users
                                                   .map(
                                                     (u) => DropdownItemOption<
@@ -511,7 +511,7 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Capture details so the owner can act quickly.',
+                  'Capture Details So The Owner Can Act Quickly.',
                   style: GoogleFonts.outfit(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
@@ -602,7 +602,7 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
                         const Icon(Icons.check_rounded, size: 18),
                         const SizedBox(width: 6),
                         Text(
-                          'Record issue',
+                          'Record Issue',
                           style: GoogleFonts.outfit(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -757,7 +757,7 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                selectedSite?.name ?? 'Select site…',
+                selectedSite?.name ?? 'Select Site…',
                 style: GoogleFonts.outfit(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
@@ -820,7 +820,7 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
                       Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          'Select site',
+                          'Select Site',
                           style: GoogleFonts.outfit(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -843,7 +843,7 @@ class _RecordIssueDialogState extends State<RecordIssueDialog> {
                             setSheetState(() => query = val);
                           },
                           decoration: InputDecoration(
-                            hintText: 'Search site name…',
+                            hintText: 'Search Site Name…',
                             hintStyle:
                                 GoogleFonts.outfit(fontSize: 13, color: _kSlate),
                             prefixIcon: const Icon(

@@ -51,7 +51,7 @@ final List<_StoryData> _stories = [
     imagePath: AppAssets.onboarding1,
     title: 'About PropCare',
     subtitle:
-        'Casa Grande PropCare is one of the fastest growing integrated facility management (IFM) companies, offering comprehensive facility management services across industries. Our commitment to excellence is reflected in our extensive and satisfied clientele.',
+        'Casa Grande PropCare Is One Of The Fastest Growing Integrated Facility Management (IFM) Companies, Offering Comprehensive Facility Management Services Across Industries. Our Commitment To Excellence Is Reflected In Our Extensive And Satisfied Clientele.',
     accentColor: Color(0xFFFDB700), // PropCare logo yellow
     motion: _StoryMotion.jumpFromTop,
     isLogo: true,
@@ -60,7 +60,7 @@ final List<_StoryData> _stories = [
     imagePath: AppAssets.onboarding2,
     title: 'Our Vision',
     subtitle:
-        'We will provide our customers with the best facility management experience end to end — consistent quality service through a highly trained workforce & leading processes that enable customers to "DO WHAT THEY DO BEST".',
+        'We Will Provide Our Customers With The Best Facility Management Experience End To End — Consistent Quality Service Through A Highly Trained Workforce & Leading Processes That Enable Customers To "DO WHAT THEY DO BEST".',
     accentColor: Color(0xFFE67E51),
     motion: _StoryMotion.bikeFromRight,
     stats: [
@@ -74,7 +74,7 @@ final List<_StoryData> _stories = [
     imagePath: AppAssets.onboarding3,
     title: 'Our Mission',
     subtitle:
-        'To be a 1000 Cr turnover company by 2029. Creating a committed workforce through a culture that helps people evolve & grow. Benchmarking and evolving best processes for higher customer satisfaction.',
+        'To Be A 1000 Cr Turnover Company By 2029. Creating A Committed Workforce Through A Culture That Helps People Evolve & Grow. Benchmarking And Evolving Best Processes For Higher Customer Satisfaction.',
     accentColor: Color(0xFF1A73E8),
     motion: _StoryMotion.bikeFromRight,
   ),

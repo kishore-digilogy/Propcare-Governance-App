@@ -100,7 +100,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _showError('Unable to send reset code. Please try again.');
+      _showError('Unable To Send Reset Code. Please Try Again.');
     }
   }
 
@@ -132,7 +132,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _showError('Invalid or expired code. Please try again.');
+      _showError('Invalid Or Expired Code. Please Try Again.');
     }
   }
 
@@ -140,7 +140,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     if (_formKey.currentState?.validate() != true) return;
     final token = _resetToken;
     if (token == null || token.isEmpty) {
-      _showError('Reset session expired. Please request a new code.');
+      _showError('Reset Session Expired. Please Request A New Code.');
       setState(() => _step = _ForgotStep.request);
       return;
     }
@@ -166,7 +166,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _showError('Unable to reset password. Please try again.');
+      _showError('Unable To Reset Password. Please Try Again.');
     }
   }
 
@@ -192,29 +192,29 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   }
 
   String get _title => switch (_step) {
-        _ForgotStep.request => 'Forgot password',
-        _ForgotStep.verify => 'Enter verification code',
-        _ForgotStep.reset => 'Set new password',
-        _ForgotStep.success => 'Password updated',
+        _ForgotStep.request => 'Forgot Password',
+        _ForgotStep.verify => 'Enter Verification Code',
+        _ForgotStep.reset => 'Set New Password',
+        _ForgotStep.success => 'Password Updated',
       };
 
   String get _subtitle => switch (_step) {
         _ForgotStep.request =>
-          'Enter your work email and we\'ll send a 4-digit code.',
+          'Enter Your Work Email And We\'ll Send A 4-Digit Code.',
         _ForgotStep.verify =>
-          'We sent a code to ${_maskedEmail ?? _emailCtrl.text.trim()}.',
+          'We Sent A Code To ${_maskedEmail ?? _emailCtrl.text.trim()}.',
         _ForgotStep.reset =>
-          'Choose a new password for ${_emailCtrl.text.trim()}.',
+          'Choose A New Password For ${_emailCtrl.text.trim()}.',
         _ForgotStep.success =>
           _successMessage ??
-              'Password updated. Sign in with your new password.',
+              'Password Updated. Sign In With Your New Password.',
       };
 
   String get _buttonLabel => switch (_step) {
         _ForgotStep.request => 'Send Code',
         _ForgotStep.verify => 'Verify Code',
         _ForgotStep.reset => 'Update Password',
-        _ForgotStep.success => 'Back to Sign In',
+        _ForgotStep.success => 'Back To Sign In',
       };
 
   int get _stepIndex => switch (_step) {
@@ -297,7 +297,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                               label: Text(
                                 _step == _ForgotStep.request ||
                                         _step == _ForgotStep.success
-                                    ? 'Back to Sign In'
+                                    ? 'Back To Sign In'
                                     : 'Back',
                                 style: GoogleFonts.outfit(
                                   fontWeight: FontWeight.w600,
@@ -374,7 +374,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                               child: TextButton(
                                 onPressed: _loading ? null : _requestCode,
                                 child: Text(
-                                  'Resend code',
+                                  'Resend Code',
                                   style: GoogleFonts.outfit(
                                     color: AppColors.primaryDark,
                                     fontWeight: FontWeight.w600,
@@ -580,7 +580,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           ),
           child: Text(
             _successMessage ??
-                'Password updated. Sign in with your new password.',
+                'Password Updated. Sign In With Your New Password.',
             textAlign: TextAlign.center,
             style: GoogleFonts.outfit(
               fontSize: 13.5,
@@ -608,9 +608,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             keyboardType: TextInputType.emailAddress,
             validator: (v) {
               final value = v?.trim() ?? '';
-              if (value.isEmpty) return 'Please enter your email';
+              if (value.isEmpty) return 'Please Enter Your Email';
               if (!value.contains('@') || !value.contains('.')) {
-                return 'Enter a valid email address';
+                return 'Enter A Valid Email Address';
               }
               return null;
             },
@@ -618,7 +618,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         ];
       case _ForgotStep.verify:
         return [
-          _buildLabel('4-digit code'),
+          _buildLabel('4-Digit Code'),
           const SizedBox(height: 8),
           _buildTextField(
             controller: _otpCtrl,
@@ -634,7 +634,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             ],
             validator: (v) {
               final value = v?.trim() ?? '';
-              if (value.length != 4) return 'Enter the 4-digit code';
+              if (value.length != 4) return 'Enter The 4-Digit Code';
               return null;
             },
           ),
@@ -646,7 +646,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           _buildTextField(
             controller: _passwordCtrl,
             focusNode: _passwordFocus,
-            hintText: 'Enter new password',
+            hintText: 'Enter New Password',
             prefixIcon: Icons.lock_outline_rounded,
             obscureText: _obscurePassword,
             suffixIcon: IconButton(
@@ -661,8 +661,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               ),
             ),
             validator: (v) {
-              if (v == null || v.isEmpty) return 'Enter a new password';
-              if (v.length < 6) return 'Password must be at least 6 characters';
+              if (v == null || v.isEmpty) return 'Enter A New Password';
+              if (v.length < 6) return 'Password Must Be At Least 6 Characters';
               return null;
             },
           ),
@@ -671,7 +671,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           const SizedBox(height: 8),
           _buildTextField(
             controller: _confirmCtrl,
-            hintText: 'Re-enter new password',
+            hintText: 'Re-Enter New Password',
             prefixIcon: Icons.lock_outline_rounded,
             obscureText: _obscureConfirm,
             suffixIcon: IconButton(
@@ -686,8 +686,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               ),
             ),
             validator: (v) {
-              if (v == null || v.isEmpty) return 'Confirm your new password';
-              if (v != _passwordCtrl.text) return 'Passwords do not match';
+              if (v == null || v.isEmpty) return 'Confirm Your New Password';
+              if (v != _passwordCtrl.text) return 'Passwords Do Not Match';
               return null;
             },
           ),

@@ -121,7 +121,7 @@ class AuthInterceptor extends Interceptor {
 
   void _showTicketsUnauthorizedSnackBar(DioException err) {
     final data = err.response?.data;
-    var message = 'Invalid or missing governance token';
+    var message = 'Invalid Or Missing Governance Token';
     if (data is Map) {
       final m = data['message'] ?? data['error'];
       if (m != null && m.toString().trim().isNotEmpty) {

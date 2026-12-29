@@ -108,7 +108,7 @@ class _LdTrainingMomsPageState extends State<LdTrainingMomsPage> {
           : e.message;
       setState(() {
         _loading = false;
-        _error = msg ?? 'Failed to load MOM';
+        _error = msg ?? 'Failed To Load MOM';
       });
     } catch (e) {
       if (!mounted) return;
@@ -153,7 +153,7 @@ class _LdTrainingMomsPageState extends State<LdTrainingMomsPage> {
     if (id.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Missing site id', style: GoogleFonts.outfit()),
+          content: Text('Missing Site Id', style: GoogleFonts.outfit()),
           backgroundColor: const Color(0xFFDC2626),
         ),
       );
@@ -205,7 +205,7 @@ class _LdTrainingMomsPageState extends State<LdTrainingMomsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            msg ?? 'Failed to load site MOM',
+            msg ?? 'Failed To Load Site MOM',
             style: GoogleFonts.outfit(),
           ),
           backgroundColor: const Color(0xFFDC2626),
@@ -322,22 +322,22 @@ class _LdTrainingMomsPageState extends State<LdTrainingMomsPage> {
                       )
                     else if (_error != null)
                       _EmptyState(
-                        title: 'Unable to load',
+                        title: 'Unable To Load',
                         subtitle: _error!,
                         actionLabel: 'Retry',
                         onAction: _load,
                       )
                     else if (showPending && _data.pendingSites.isEmpty)
                       const _EmptyState(
-                        title: 'No pending MOM',
+                        title: 'No Pending MOM',
                         subtitle:
-                            'When a training session is open and MOM is not sent, it will appear here.',
+                            'When A Training Session Is Open And MOM Is Not Sent, It Will Appear Here.',
                       )
                     else if (!showPending && _data.completedRows.isEmpty)
                       const _EmptyState(
-                        title: 'No completed MOM',
+                        title: 'No Completed MOM',
                         subtitle:
-                            'Sent L&D Training MOM emails for your sites will appear here.',
+                            'Sent L&D Training MOM Emails For Your Sites Will Appear Here.',
                       )
                     else if (showPending)
                       ...pendingSites.map(
@@ -362,7 +362,7 @@ class _LdTrainingMomsPageState extends State<LdTrainingMomsPage> {
                           module: row.mom.module.isNotEmpty
                               ? row.mom.module
                               : 'L&D Training',
-                          status: row.mom.skipped ? 'Not delivered' : 'Sent',
+                          status: row.mom.skipped ? 'Not Delivered' : 'Sent',
                           statusColor:
                               row.mom.skipped ? _kOrange : _kGreen,
                           extra: row.mom.subject,
@@ -493,8 +493,8 @@ class _PaginationBar extends StatelessWidget {
           Expanded(
             child: Text(
               visible == 0
-                  ? 'Showing 0 of $total'
-                  : 'Showing $start–$end of $total',
+                  ? 'Showing 0 Of $total'
+                  : 'Showing $start–$end Of $total',
               style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
               overflow: TextOverflow.ellipsis,
             ),
@@ -502,10 +502,10 @@ class _PaginationBar extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.chevron_left_rounded, size: 20),
             onPressed: onPrev,
-            tooltip: 'Previous page',
+            tooltip: 'Previous Page',
           ),
           Text(
-            'Page $page of $totalPages',
+            'Page $page Of $totalPages',
             style: GoogleFonts.outfit(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -515,7 +515,7 @@ class _PaginationBar extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.chevron_right_rounded, size: 20),
             onPressed: onNext,
-            tooltip: 'Next page',
+            tooltip: 'Next Page',
           ),
         ],
       ),

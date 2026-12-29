@@ -115,7 +115,7 @@ class _NotificationsViewState extends State<_NotificationsView> {
                       border: Border.all(color: const Color(0xFFBFDBFE)),
                     ),
                     child: Text(
-                      '$unread unread',
+                      '$unread Unread',
                       style: GoogleFonts.outfit(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
@@ -142,7 +142,7 @@ class _NotificationsViewState extends State<_NotificationsView> {
                   ),
                   icon: const Icon(Icons.done_all_rounded, size: 15, color: _kBlue),
                   label: Text(
-                    'Mark all read',
+                    'Mark All Read',
                     style: GoogleFonts.outfit(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -356,7 +356,7 @@ class _NotificationsViewState extends State<_NotificationsView> {
           },
           icon: const Icon(Icons.arrow_downward_rounded, size: 16, color: _kBlue),
           label: Text(
-            'Load More (${state.allItems.length} loaded)',
+            'Load More (${state.allItems.length} Loaded)',
             style: GoogleFonts.outfit(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -396,7 +396,7 @@ class _NotificationsViewState extends State<_NotificationsView> {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  isUnreadFilter ? 'All caught up!' : 'No notifications found',
+                  isUnreadFilter ? 'All Caught Up!' : 'No Notifications Found',
                   style: GoogleFonts.outfit(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -406,8 +406,8 @@ class _NotificationsViewState extends State<_NotificationsView> {
                 const SizedBox(height: 6),
                 Text(
                   isUnreadFilter
-                      ? 'You have read all pending notifications and alerts.'
-                      : 'New governance activities, TAT alerts, and assignments will appear here.',
+                      ? 'You Have Read All Pending Notifications And Alerts.'
+                      : 'New Governance Activities, TAT Alerts, And Assignments Will Appear Here.',
                   style: GoogleFonts.outfit(
                     fontSize: 13,
                     color: _kSlate,
@@ -424,7 +424,7 @@ class _NotificationsViewState extends State<_NotificationsView> {
                     },
                     icon: const Icon(Icons.list_alt_rounded, size: 16),
                     label: Text(
-                      'View all notifications',
+                      'View All Notifications',
                       style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -451,7 +451,7 @@ class _NotificationsViewState extends State<_NotificationsView> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Could not load notifications',
+              'Could Not Load Notifications',
               style: GoogleFonts.outfit(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,

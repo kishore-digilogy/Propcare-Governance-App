@@ -167,7 +167,7 @@ class _LoginPageState extends State<LoginPage> {
                           child: Column(
                             children: [
                               Text(
-                                'Welcome back',
+                                'Welcome Back',
                                 textAlign: TextAlign.center,
                                 style: GoogleFonts.outfit(
                                   color: AppColors.secondary,
@@ -177,7 +177,7 @@ class _LoginPageState extends State<LoginPage> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'Sign in to continue',
+                                'Sign In To Continue',
                                 textAlign: TextAlign.center,
                                 style: GoogleFonts.outfit(
                                   color: const Color(0xFF64748B),
@@ -343,7 +343,7 @@ class _LoginPageState extends State<LoginPage> {
                           keyboardType: TextInputType.emailAddress,
                           suffixIcon: _recentEmails.isNotEmpty
                               ? PopupMenuButton<String>(
-                                  tooltip: 'Select from recent emails',
+                                  tooltip: 'Select From Recent Emails',
                                   icon: const Icon(
                                     Icons.arrow_drop_down_circle_outlined,
                                     color: Color(0xFF94A3B8),
@@ -459,10 +459,10 @@ class _LoginPageState extends State<LoginPage> {
                               : null,
                           validator: (v) {
                             if (v == null || v.isEmpty) {
-                              return 'Please enter your email';
+                              return 'Please Enter Your Email';
                             }
                             if (!v.contains('@')) {
-                              return 'Invalid email address';
+                              return 'Invalid Email Address';
                             }
                             return null;
                           },
@@ -492,10 +492,10 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                           validator: (v) {
                             if (v == null || v.isEmpty) {
-                              return 'Please enter your password';
+                              return 'Please Enter Your Password';
                             }
                             if (v.length < 6) {
-                              return 'Password must be at least 6 characters';
+                              return 'Password Must Be At Least 6 Characters';
                             }
                             return null;
                           },
@@ -533,7 +533,7 @@ class _LoginPageState extends State<LoginPage> {
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
-                                    'Remember me',
+                                    'Remember Me',
                                     style: GoogleFonts.outfit(
                                       color: const Color(0xFF64748B),
                                       fontSize: 13,
@@ -641,7 +641,7 @@ class _LoginPageState extends State<LoginPage> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              'Need portal access? ',
+                              'Need Portal Access? ',
                               style: GoogleFonts.outfit(
                                 color: const Color(0xFF64748B),
                                 fontSize: 13,
@@ -652,7 +652,7 @@ class _LoginPageState extends State<LoginPage> {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      'Please contact your PropCare Governance Administrator for access.',
+                                      'Please Contact Your PropCare Governance Administrator For Access.',
                                       style: GoogleFonts.outfit(
                                         color: Colors.white,
                                         fontSize: 13,

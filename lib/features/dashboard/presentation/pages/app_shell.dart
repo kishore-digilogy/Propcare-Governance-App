@@ -569,7 +569,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
             initialKind: 'TRAINING',
             titleOverride: 'Team Activities',
             subtitleOverride:
-                'Training activities for roles below you.',
+                'Training Activities For Roles Below You.',
           ),
           const TrainingModuleMomPage(), // 28
         ];
@@ -785,7 +785,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
                           color: Color(0xFF94A3B8),
                           size: 20,
                         ),
-                        tooltip: 'Collapse sidebar',
+                        tooltip: 'Collapse Sidebar',
                         onPressed: () {
                           setState(() {
                             _isSidebarCollapsed = true;

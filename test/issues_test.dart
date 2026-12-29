@@ -239,10 +239,10 @@ void main() {
       expect(find.byType(IssuesPage), findsOneWidget);
       expect(find.text('Back'), findsOneWidget);
       expect(find.text('Issues'), findsOneWidget);
-      expect(find.text('Record issue'), findsOneWidget);
+      expect(find.text('Record Issue'), findsOneWidget);
 
       // Tap Record issue to verify dialog opens without RenderBox layout assertion failure
-      await tester.tap(find.text('Record issue'));
+      await tester.tap(find.text('Record Issue'));
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('Record A Site Issue'), findsOneWidget);

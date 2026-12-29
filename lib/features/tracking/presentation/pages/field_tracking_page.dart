@@ -123,17 +123,17 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
   Future<void> _handleCompleteVisit() async {
     final activity = _selectedActivity;
     if (activity == null) {
-      AppSnackBar.error(context, message: 'Please select an activity visit to complete.');
+      AppSnackBar.error(context, message: 'Please Select An Activity Visit To Complete.');
       return;
     }
     if (activity.status.toUpperCase() == 'COMPLETED') {
-      AppSnackBar.info(context, message: 'This activity visit has already been completed.');
+      AppSnackBar.info(context, message: 'This Activity Visit Has Already Been Completed.');
       return;
     }
 
     final allowed = await ensureDutyPermissionsForApi(
       context,
-      actionLabel: 'complete this visit',
+      actionLabel: 'Complete This Visit',
       requireAlways: false,
       requireNotifications: false,
     );
@@ -158,7 +158,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
         AppSnackBar.success(
           context,
           title: 'Visit Completed',
-          message: 'Site visit for ${activity.siteName} (${activity.code}) completed successfully!',
+          message: 'Site Visit For ${activity.siteName} (${activity.code}) Completed Successfully!',
         );
         await _loadActivities();
       }
@@ -209,7 +209,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
                   ),
                 ),
                 Text(
-                  isLive ? 'Background GPS is actively streaming' : 'Tracking paused',
+                  isLive ? 'Background GPS Is Actively Streaming' : 'Tracking Paused',
                   style: GoogleFonts.outfit(
                     fontSize: 11,
                     color: isLive ? const Color(0xFF059669) : const Color(0xFF64748B),
@@ -363,7 +363,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
   Future<void> _handleOfficeCheckOut() async {
     final hasGps = await ensureDutyPermissionsForApi(
       context,
-      actionLabel: 'check out',
+      actionLabel: 'Check Out',
       requireMobile: _controller.isMobile,
       requireAlways: false,
       requireNotifications: false,
@@ -376,7 +376,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text('End Field Duty?', style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
         content: Text(
-          'This will stop background tracking and record your departure time.',
+          'This Will Stop Background Tracking And Record Your Departure Time.',
           style: GoogleFonts.outfit(fontSize: 13.5, color: const Color(0xFF475569)),
         ),
         actions: [
@@ -402,7 +402,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
         if (_controller.isMobile &&
             !(await Geolocator.isLocationServiceEnabled())) {
           throw Exception(
-            'Location services are disabled on your device. Please turn on GPS.',
+            'Location Services Are Disabled On Your Device. Please Turn On GPS.',
           );
         }
         await LocationService.getCurrentLocation();
@@ -419,7 +419,7 @@ class _FieldTrackingPageState extends State<FieldTrackingPage> {
             context,
             title: 'Check-Out Failed',
             error: e,
-            actionLabel: 'check out',
+            actionLabel: 'Check Out',
           );
         }
       }
@@ -724,7 +724,7 @@ class _DedicatedSiteClockCard extends StatelessWidget {
       context,
       title: 'Select Governance Activity',
       subtitle:
-          'Choose your destination site visit to perform GPS inspection and complete visit.',
+          'Choose Your Destination Site Visit To Perform GPS Inspection And Complete Visit.',
       activities: activities,
       selectedActivity: currentActivity,
       allowCompletedSelection: false,
@@ -787,7 +787,7 @@ class _SiteSelectorTile extends StatelessWidget {
                   Text(
                     activity != null
                         ? '${activity!.siteName} — ${activity!.title}'
-                        : (isLoading ? 'Loading activities...' : 'Select Target Site & Activity'),
+                        : (isLoading ? 'Loading Activities...' : 'Select Target Site & Activity'),
                     style: GoogleFonts.outfit(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -800,7 +800,7 @@ class _SiteSelectorTile extends StatelessWidget {
                   Text(
                     activity != null
                         ? '${activity!.code} · ${activity!.roleLabel} (${activity!.statusLabel})'
-                        : 'Tap to pick an assigned governance visit',
+                        : 'Tap To Pick An Assigned Governance Visit',
                     style: GoogleFonts.outfit(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
@@ -1099,7 +1099,7 @@ class _DedicatedLiveMapCardState extends State<_DedicatedLiveMapCard> {
                         ),
                         const Spacer(),
                         Text(
-                          'Tap to focus on map',
+                          'Tap To Focus On Map',
                           style: GoogleFonts.outfit(
                             fontSize: 9.5,
                             color: const Color(0xFF94A3B8),

@@ -148,7 +148,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
         if (mounted) {
           setState(() {
             _cameraError =
-                'Camera permission is needed for live odometer capture.';
+                'Camera Permission Is Needed For Live Odometer Capture.';
           });
         }
         return;
@@ -158,7 +158,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
       if (cameras.isEmpty) {
         if (mounted) {
           setState(() {
-            _cameraError = 'No camera found on this device.';
+            _cameraError = 'No Camera Found On This Device.';
           });
         }
         return;
@@ -189,7 +189,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
       if (mounted) {
         setState(() {
           _cameraError =
-              'Camera preview unavailable. Use System Camera or Retry.';
+              'Camera Preview Unavailable. Use System Camera Or Retry.';
         });
       }
     } finally {
@@ -221,7 +221,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
       if (mounted) {
         AppSnackBar.error(
           context,
-          title: 'Capture failed',
+          title: 'Capture Failed',
           message: e.toString().replaceAll('Exception: ', ''),
         );
       }
@@ -247,7 +247,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
       if (mounted) {
         AppSnackBar.error(
           context,
-          title: 'Camera error',
+          title: 'Camera Error',
           message: e.toString().replaceAll('Exception: ', ''),
         );
       }
@@ -271,8 +271,8 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
       if (reading == null) {
         AppSnackBar.error(
           context,
-          title: 'Invalid reading',
-          message: 'Enter a valid odometer number (km).',
+          title: 'Invalid Reading',
+          message: 'Enter A Valid Odometer Number (km).',
         );
         return;
       }
@@ -283,12 +283,12 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
     if (!_isCheckOut && _remarksRequired && remarks.isEmpty) {
       AppSnackBar.warning(
         context,
-        title: 'Remarks required',
+        title: 'Remarks Required',
         message: !_hasPhoto && reading == null
-            ? 'Add a short note why odometer km and photo are skipped.'
+            ? 'Add A Short Note Why Odometer km And Photo Are Skipped.'
             : !_hasPhoto
-                ? 'Add a short note why you are checking in without a photo.'
-                : 'Add a short note why odometer km is not entered.',
+                ? 'Add A Short Note Why You Are Checking In Without A Photo.'
+                : 'Add A Short Note Why Odometer km Is Not Entered.',
       );
       _remarksFocus.requestFocus();
       return;
@@ -306,15 +306,15 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
 
   String get _remarksHelper {
     if (_isCheckOut || !_remarksRequired) {
-      return 'Optional — add a note if needed';
+      return 'Optional — Add A Note If Needed';
     }
     if (!_hasPhoto && _parsedReading == null) {
-      return 'Required — explain why km & photo are skipped';
+      return 'Required — Explain Why km & Photo Are Skipped';
     }
     if (!_hasPhoto) {
-      return 'Required — explain why photo is skipped';
+      return 'Required — Explain Why Photo Is Skipped';
     }
-    return 'Required — explain why odometer km is skipped';
+    return 'Required — Explain Why Odometer km Is Skipped';
   }
 
   @override
@@ -466,7 +466,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Quick ${widget.actionLabel.toLowerCase()}',
+                  'Quick ${widget.actionLabel}',
                   style: GoogleFonts.outfit(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -475,7 +475,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Enter km + snap odometer photo. Skipping either? Add a short remark.',
+                  'Enter km + Snap Odometer Photo. Skipping Either? Add A Short Remark.',
                   style: GoogleFonts.outfit(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
@@ -504,13 +504,13 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
         color: const Color(0xFF0F172A),
       ),
       decoration: InputDecoration(
-        labelText: 'Odometer reading (km)',
+        labelText: 'Odometer Reading (km)',
         labelStyle: GoogleFonts.outfit(
           fontSize: 13,
           fontWeight: FontWeight.w600,
           color: const Color(0xFF64748B),
         ),
-        hintText: 'e.g. 45230.5',
+        hintText: 'E.G. 45230.5',
         hintStyle: GoogleFonts.outfit(color: const Color(0xFF94A3B8)),
         prefixIcon: Icon(Icons.pin_outlined, color: accent, size: 20),
         suffixText: 'km',
@@ -576,7 +576,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
                   ? const Color(0xFFDC2626)
                   : const Color(0xFF64748B),
             ),
-            hintText: 'e.g. Meter not visible / vehicle unavailable',
+            hintText: 'E.G. Meter Not Visible / Vehicle Unavailable',
             hintStyle: GoogleFonts.outfit(
               color: const Color(0xFF94A3B8),
               fontSize: 13,
@@ -635,7 +635,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
             Expanded(
               child: Text(
                 remarksMissing
-                    ? 'Please enter remarks to continue'
+                    ? 'Please Enter Remarks To Continue'
                     : _remarksHelper,
                 style: GoogleFonts.outfit(
                   fontSize: 11.5,
@@ -717,7 +717,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    'Photo ready',
+                    'Photo Ready',
                     style: GoogleFonts.outfit(
                       color: Colors.white,
                       fontSize: 12,
@@ -815,7 +815,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    'Tap shutter to capture photo',
+                    'Tap Shutter To Capture Photo',
                     style: GoogleFonts.outfit(
                       color: Colors.white,
                       fontSize: 11.5,
@@ -841,7 +841,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
             ),
             const SizedBox(height: 12),
             Text(
-              'Starting camera…',
+              'Starting Camera…',
               style: GoogleFonts.outfit(
                 color: Colors.white70,
                 fontSize: 13.5,
@@ -866,7 +866,7 @@ class _OdometerCapturePageState extends State<OdometerCapturePage>
             ),
             const SizedBox(height: 10),
             Text(
-              _cameraError ?? 'Tap below to capture your odometer photo.',
+              _cameraError ?? 'Tap Below To Capture Your Odometer Photo.',
               textAlign: TextAlign.center,
               style: GoogleFonts.outfit(
                 color: Colors.white70,

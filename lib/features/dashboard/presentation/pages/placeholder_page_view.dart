@@ -105,8 +105,8 @@ class PlaceholderPageView extends StatelessWidget {
                 parentTitle.isNotEmpty
                     ? (parentTitle.contains(' ')
                           ? parentTitle
-                          : 'Section under $parentTitle')
-                    : 'This module is currently under development.',
+                          : 'Section Under $parentTitle')
+                    : 'This Module Is Currently Under Development.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.outfit(
                   fontSize: 14,

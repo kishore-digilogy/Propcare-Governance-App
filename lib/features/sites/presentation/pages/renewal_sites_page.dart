@@ -115,7 +115,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
-                                  'Failed to load renewal sites',
+                                  'Failed To Load Renewal Sites',
                                   style: GoogleFonts.outfit(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w600,
@@ -288,7 +288,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
               ),
               const SizedBox(height: 2),
               Text(
-                'Sites nearing contract renewal',
+                'Sites Nearing Contract Renewal',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.outfit(
@@ -378,7 +378,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
         window: '30',
         title: '30 Days',
         count: counts.count30,
-        subtitle: 'Expiring ≤ 30 days',
+        subtitle: 'Expiring ≤ 30 Days',
         icon: Icons.warning_amber_rounded,
         iconColor: const Color(0xFFDC2626),
         isActive: state.selectedWindow == '30',
@@ -387,7 +387,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
         window: '60',
         title: '60 Days',
         count: counts.count60,
-        subtitle: 'Expiring ≤ 60 days',
+        subtitle: 'Expiring ≤ 60 Days',
         icon: Icons.calendar_month_outlined,
         iconColor: const Color(0xFFD97706),
         isActive: state.selectedWindow == '60',
@@ -396,7 +396,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
         window: '90',
         title: '90 Days',
         count: counts.count90,
-        subtitle: 'Expiring ≤ 90 days',
+        subtitle: 'Expiring ≤ 90 Days',
         icon: Icons.event_note_outlined,
         iconColor: const Color(0xFF2563EB),
         isActive: state.selectedWindow == '90',
@@ -405,7 +405,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
         window: 'pending',
         title: 'Pending',
         count: counts.countPending,
-        subtitle: 'Renewal pending',
+        subtitle: 'Renewal Pending',
         icon: Icons.pending_actions_rounded,
         iconColor: const Color(0xFF64748B),
         isActive: state.selectedWindow == 'pending',
@@ -546,7 +546,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
         style: GoogleFonts.outfit(fontSize: 13, color: const Color(0xFF1E293B)),
         decoration: InputDecoration(
           isDense: true,
-          hintText: 'Search site, code, client...',
+          hintText: 'Search Site, Code, Client...',
           hintStyle: GoogleFonts.outfit(
             fontSize: 13,
             color: const Color(0xFF94A3B8),
@@ -853,7 +853,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
             ),
             const SizedBox(width: 6),
             Text(
-              'Showing $itemsCount of $total sites in scope',
+              'Showing $itemsCount Of $total Sites In Scope',
               style: GoogleFonts.outfit(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1439,7 +1439,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'View site details',
+                      'View Site Details',
                       style: GoogleFonts.outfit(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
@@ -1540,7 +1540,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
         border: Border.all(color: border),
       ),
       child: Text(
-        days <= 0 ? 'Expired' : '$days days left',
+        days <= 0 ? 'Expired' : '$days Days Left',
         style: GoogleFonts.outfit(
           fontSize: 11,
           fontWeight: FontWeight.w700,
@@ -1604,7 +1604,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
           ),
           const SizedBox(height: 12),
           Text(
-            'No renewal sites found',
+            'No Renewal Sites Found',
             style: GoogleFonts.outfit(
               fontSize: 15,
               fontWeight: FontWeight.w600,
@@ -1613,7 +1613,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
           ),
           const SizedBox(height: 4),
           Text(
-            'There are no contracts expiring in this renewal window.',
+            'There Are No Contracts Expiring In This Renewal Window.',
             style: GoogleFonts.outfit(fontSize: 13, color: _kSlate),
           ),
         ],
@@ -1640,7 +1640,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
-          'Showing $start-$end of $total',
+          'Showing $start-$end Of $total',
           style: GoogleFonts.outfit(
             fontSize: 12,
             fontWeight: FontWeight.w500,
@@ -1659,7 +1659,7 @@ class _RenewalSitesPageState extends State<RenewalSitesPage> {
                   : null,
             ),
             Text(
-              'Page $currentPage of $totalPages',
+              'Page $currentPage Of $totalPages',
               style: GoogleFonts.outfit(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,

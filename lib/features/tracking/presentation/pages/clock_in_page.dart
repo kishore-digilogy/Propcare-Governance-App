@@ -224,7 +224,7 @@ class _ClockInPageState extends State<ClockInPage> {
           final match = _linkableVisits.where((v) => v.id == actId).toList();
           _selectedVisit = match.isNotEmpty
               ? match.first
-              : LinkableVisit(id: actId, title: 'Linked visit');
+              : LinkableVisit(id: actId, title: 'Linked Visit');
         } else {
           _selectedVisit = null;
         }
@@ -275,7 +275,7 @@ class _ClockInPageState extends State<ClockInPage> {
                 saved.isNotEmpty &&
                 saved != 'duty_tracking' &&
                 _selectedVisit == null) {
-              _selectedVisit = LinkableVisit(id: saved, title: 'Linked visit');
+              _selectedVisit = LinkableVisit(id: saved, title: 'Linked Visit');
             }
           });
         }
@@ -288,7 +288,7 @@ class _ClockInPageState extends State<ClockInPage> {
   }
 
   Future<bool> _ensureLocationPermissionsForDuty({
-    String actionLabel = 'check in',
+    String actionLabel = 'Check In',
     bool requireAlways = true,
   }) {
     // Check-in needs Always so duty tracking can continue in background.
@@ -323,9 +323,9 @@ class _ClockInPageState extends State<ClockInPage> {
   Future<LinkableVisit?> _showLinkableVisitSheet({
     required List<LinkableVisit> visits,
     LinkableVisit? selected,
-    String title = 'Link a site visit (optional)',
+    String title = 'Link A Site Visit (Optional)',
     String subtitle =
-        'Select a governance visit for this check-in, or skip for daily duty only.',
+        'Select A Governance Visit For This Check-In, Or Skip For Daily Duty Only.',
     bool requireSelection = false,
   }) async {
     if (visits.isEmpty) return null;
@@ -460,7 +460,7 @@ class _ClockInPageState extends State<ClockInPage> {
                     child: TextButton(
                       onPressed: () => Navigator.pop(ctx),
                       child: Text(
-                        'Skip — daily duty only',
+                        'Skip — Daily Duty Only',
                         style: GoogleFonts.outfit(
                           fontWeight: FontWeight.w600,
                           color: AppColors.grey,
@@ -553,7 +553,7 @@ class _ClockInPageState extends State<ClockInPage> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'What are you checking in for?',
+                    'What Are You Checking In For?',
                     style: GoogleFonts.outfit(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
@@ -562,7 +562,7 @@ class _ClockInPageState extends State<ClockInPage> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Choose Daily Duty or link this clock-in to a site visit activity.',
+                    'Choose Daily Duty Or Link This Clock-In To A Site Visit Activity.',
                     style: GoogleFonts.outfit(
                       fontSize: 12.5,
                       color: AppColors.grey,
@@ -572,14 +572,14 @@ class _ClockInPageState extends State<ClockInPage> {
                   _CheckInModeTile(
                     icon: Icons.work_outline_rounded,
                     title: 'Daily Duty',
-                    subtitle: 'General field duty — no site visit linked',
+                    subtitle: 'General Field Duty — No Site Visit Linked',
                     onTap: () => Navigator.pop(ctx, false),
                   ),
                   const SizedBox(height: 10),
                   _CheckInModeTile(
                     icon: Icons.assignment_outlined,
                     title: 'Activity',
-                    subtitle: 'Link check-in to a governance site visit',
+                    subtitle: 'Link Check-In To A Governance Site Visit',
                     onTap: () => Navigator.pop(ctx, true),
                   ),
                   const SizedBox(height: 8),
@@ -606,7 +606,7 @@ class _ClockInPageState extends State<ClockInPage> {
     if (_isBusy) return;
 
     final hasPermission = await _ensureLocationPermissionsForDuty(
-      actionLabel: 'check in',
+      actionLabel: 'Check In',
     );
     if (!hasPermission) return;
 
@@ -630,18 +630,18 @@ class _ClockInPageState extends State<ClockInPage> {
         if (visits.isEmpty) {
           AppSnackBar.info(
             context,
-            title: 'No activities',
+            title: 'No Activities',
             message:
-                'No linkable site visits found. Check in as Daily Duty instead, or try again later.',
+                'No Linkable Site Visits Found. Check In As Daily Duty Instead, Or Try Again Later.',
           );
           return;
         }
         selectedForCheckIn = await _showLinkableVisitSheet(
           visits: visits,
           selected: _selectedVisit,
-          title: 'Select activity',
+          title: 'Select Activity',
           subtitle:
-              'Pick the site visit for this check-in. Required for Activity mode.',
+              'Pick The Site Visit For This Check-In. Required For Activity Mode.',
           requireSelection: true,
         );
         if (selectedForCheckIn == null || !mounted) {
@@ -652,7 +652,7 @@ class _ClockInPageState extends State<ClockInPage> {
         if (mounted) {
           AppSnackBar.error(
             context,
-            title: 'Could not load activities',
+            title: 'Could Not Load Activities',
             message: e.toString().replaceAll('Exception: ', ''),
           );
         }
@@ -674,7 +674,7 @@ class _ClockInPageState extends State<ClockInPage> {
       if (_controller.isMobile &&
           !(await Geolocator.isLocationServiceEnabled())) {
         throw Exception(
-          'Location services are disabled on your device. Please turn on GPS.',
+          'Location Services Are Disabled On Your Device. Please Turn On GPS.',
         );
       }
 
@@ -689,7 +689,7 @@ class _ClockInPageState extends State<ClockInPage> {
           );
           return id;
         } catch (e) {
-          throw Exception('Odometer upload failed: $e');
+          throw Exception('Odometer Upload Failed: $e');
         }
       }();
       final locFuture = () async {
@@ -753,8 +753,8 @@ class _ClockInPageState extends State<ClockInPage> {
           if (mounted) {
             AppSnackBar.info(
               context,
-              title: 'Already checked in',
-              message: 'Restored your open attendance session.',
+              title: 'Already Checked In',
+              message: 'Restored Your Open Attendance Session.',
             );
           }
           return;
@@ -844,8 +844,8 @@ class _ClockInPageState extends State<ClockInPage> {
           context,
           title: 'Checked In',
           message: selectedForCheckIn != null
-              ? 'Checked in for ${selectedForCheckIn.title}. Location tracking started.'
-              : 'Successfully checked in for daily duty. Location tracking started.',
+              ? 'Checked In For ${selectedForCheckIn.title}. Location Tracking Started.'
+              : 'Successfully Checked In For Daily Duty. Location Tracking Started.',
         );
       }
 
@@ -856,7 +856,7 @@ class _ClockInPageState extends State<ClockInPage> {
         if (msg.contains('odometer upload failed') || msg.contains('/uploads')) {
           AppSnackBar.error(
             context,
-            title: 'Odometer upload failed',
+            title: 'Odometer Upload Failed',
             message: e.toString().replaceAll('Exception: ', ''),
           );
         } else {
@@ -864,7 +864,7 @@ class _ClockInPageState extends State<ClockInPage> {
             context,
             title: 'Check-In Failed',
             error: e,
-            actionLabel: 'check in',
+            actionLabel: 'Check In',
           );
         }
       }
@@ -888,7 +888,7 @@ class _ClockInPageState extends State<ClockInPage> {
             style: GoogleFonts.outfit(fontWeight: FontWeight.w700),
           ),
           content: Text(
-            'You are currently clocked in at "${active?.siteName ?? 'a site'}". Complete the site visit first.',
+            'You Are Currently Clocked In At "${active?.siteName ?? 'A Site'}". Complete The Site Visit First.',
             style: GoogleFonts.outfit(
               fontSize: 13.5,
               color: const Color(0xFF475569),
@@ -906,7 +906,7 @@ class _ClockInPageState extends State<ClockInPage> {
                   MaterialPageRoute(builder: (_) => const FieldTrackingPage()),
                 );
               },
-              child: const Text('Go to Site'),
+              child: const Text('Go To Site'),
             ),
           ],
         ),
@@ -915,7 +915,7 @@ class _ClockInPageState extends State<ClockInPage> {
     }
 
     final hasGps = await _ensureLocationPermissionsForDuty(
-      actionLabel: 'check out',
+      actionLabel: 'Check Out',
       requireAlways: false,
     );
     if (!hasGps || !mounted) return;
@@ -931,7 +931,7 @@ class _ClockInPageState extends State<ClockInPage> {
       if (_controller.isMobile &&
           !(await Geolocator.isLocationServiceEnabled())) {
         throw Exception(
-          'Location services are disabled on your device. Please turn on GPS.',
+          'Location Services Are Disabled On Your Device. Please Turn On GPS.',
         );
       }
 
@@ -946,7 +946,7 @@ class _ClockInPageState extends State<ClockInPage> {
           );
           return id;
         } catch (e) {
-          throw Exception('Odometer upload failed: $e');
+          throw Exception('Odometer Upload Failed: $e');
         }
       }();
       final locFuture = () async {
@@ -1055,7 +1055,7 @@ class _ClockInPageState extends State<ClockInPage> {
         AppSnackBar.success(
           context,
           title: 'Checked Out',
-          message: 'Duty finished. Location tracking stopped.',
+          message: 'Duty Finished. Location Tracking Stopped.',
         );
       }
     } catch (e) {
@@ -1064,7 +1064,7 @@ class _ClockInPageState extends State<ClockInPage> {
         if (msg.contains('odometer upload failed') || msg.contains('/uploads')) {
           AppSnackBar.error(
             context,
-            title: 'Odometer upload failed',
+            title: 'Odometer Upload Failed',
             message: e.toString().replaceAll('Exception: ', ''),
           );
         } else {
@@ -1072,7 +1072,7 @@ class _ClockInPageState extends State<ClockInPage> {
             context,
             title: 'Check-Out Failed',
             error: e,
-            actionLabel: 'check out',
+            actionLabel: 'Check Out',
           );
         }
       }
@@ -1226,10 +1226,10 @@ class _AttendanceHeroBannerState extends State<_AttendanceHeroBanner>
   @override
   Widget build(BuildContext context) {
     final isCheckedIn = widget.isCheckedIn;
-    final title = isCheckedIn ? "You're on the move" : 'Start strong today';
+    final title = isCheckedIn ? "You're On The Move" : 'Start Strong Today';
     final subtitle = isCheckedIn
-        ? 'Duty tracking is live — stay visible with your team.'
-        : 'Pick your visit, confirm location, and slide to check in.';
+        ? 'Duty Tracking Is Live — Stay Visible With Your Team.'
+        : 'Pick Your Visit, Confirm Location, And Slide To Check In.';
     final badgeColor = isCheckedIn ? _sage : AppColors.primary;
 
     return Container(
@@ -1630,7 +1630,7 @@ class _TodayAttendanceTab extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             child: _SlideToAction(
               key: ValueKey('slide_${isCheckedIn}_$isLoading'),
-              label: isCheckedIn ? 'Slide to Check Out' : 'Slide to Check In',
+              label: isCheckedIn ? 'Slide To Check Out' : 'Slide To Check In',
               accent: isCheckedIn ? AppColors.error : AppColors.success,
               icon: Icons.fingerprint_rounded,
               enabled: !isLoading,
@@ -1756,7 +1756,7 @@ class _LiveLocationMap extends StatelessWidget {
                               const SizedBox(height: 8),
                               Text(
                                 pos == null
-                                    ? 'Waiting for GPS…'
+                                    ? 'Waiting For GPS…'
                                     : '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}',
                                 style: GoogleFonts.outfit(
                                   fontSize: 12,
@@ -1907,7 +1907,7 @@ class _SlideToActionState extends State<_SlideToAction>
                     children: [
                       const SizedBox(width: 28),
                       Text(
-                        widget.isLoading ? 'Please wait…' : widget.label,
+                        widget.isLoading ? 'Please Wait…' : widget.label,
                         style: GoogleFonts.outfit(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,

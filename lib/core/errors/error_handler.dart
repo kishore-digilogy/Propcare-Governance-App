@@ -43,7 +43,7 @@ class AppErrorHandler {
   /// Server `error` / `message` from a failed API response, if present.
   static String apiErrorMessage(
     dynamic error, {
-    String fallback = 'Something went wrong. Please try again.',
+    String fallback = 'Something Went Wrong. Please Try Again.',
   }) {
     dynamic data;
     if (error is DioException) {
@@ -87,7 +87,7 @@ class AppErrorHandler {
     if (error == null) {
       return UserFriendlyError(
         title: defaultTitle ?? 'Something Went Wrong',
-        message: 'An unexpected issue occurred. Please try again.',
+        message: 'An Unexpected Issue Occurred. Please Try Again.',
       );
     }
 
@@ -106,7 +106,7 @@ class AppErrorHandler {
       return UserFriendlyError(
         title: defaultTitle ?? 'Server Temporarily Unavailable',
         message:
-            'The server abruptly closed the connection while loading. Your internet connection is working, but the server is currently restarting or experiencing high traffic. Please tap Retry.',
+            'The Server Abruptly Closed The Connection While Loading. Your Internet Connection Is Working, But The Server Is Currently Restarting Or Experiencing High Traffic. Please Tap Retry.',
         technicalDetails: rawString,
         icon: Icons.cloud_off_rounded,
         iconColor: const Color(0xFFD97706),
@@ -122,9 +122,9 @@ class AppErrorHandler {
         lower.contains('connection refused') ||
         lower.contains('clientexception')) {
       return UserFriendlyError(
-        title: defaultTitle ?? 'Unable to Connect',
+        title: defaultTitle ?? 'Unable To Connect',
         message:
-            'Could not reach the server. Please check your internet connection or try again shortly.',
+            'Could Not Reach The Server. Please Check Your Internet Connection Or Try Again Shortly.',
         technicalDetails: rawString,
         icon: Icons.wifi_off_rounded,
         iconColor: const Color(0xFFD97706),
@@ -140,7 +140,7 @@ class AppErrorHandler {
       return UserFriendlyError(
         title: defaultTitle ?? 'Connection Timed Out',
         message:
-            'The server is taking too long to respond. Please check your network and try again.',
+            'The Server Is Taking Too Long To Respond. Please Check Your Network And Try Again.',
         technicalDetails: rawString,
         icon: Icons.timer_outlined,
         iconColor: const Color(0xFFD97706),
@@ -155,7 +155,7 @@ class AppErrorHandler {
         lower.contains('token expired')) {
       return UserFriendlyError(
         title: defaultTitle ?? 'Session Expired',
-        message: 'Your session has expired. Please sign in again to continue.',
+        message: 'Your Session Has Expired. Please Sign In Again To Continue.',
         technicalDetails: rawString,
         icon: Icons.lock_outline_rounded,
         iconColor: const Color(0xFF2563EB),
@@ -167,7 +167,7 @@ class AppErrorHandler {
       return UserFriendlyError(
         title: defaultTitle ?? 'Access Restricted',
         message:
-            'You do not have permission to perform this action or view this data.',
+            'You Do Not Have Permission To Perform This Action Or View This Data.',
         technicalDetails: rawString,
         icon: Icons.gpp_bad_outlined,
         iconColor: const Color(0xFFDC2626),
@@ -178,7 +178,7 @@ class AppErrorHandler {
     if (lower.contains('404') || lower.contains('not found')) {
       return UserFriendlyError(
         title: defaultTitle ?? 'Not Found',
-        message: 'The requested data or endpoint could not be found.',
+        message: 'The Requested Data Or Endpoint Could Not Be Found.',
         technicalDetails: rawString,
         icon: Icons.search_off_rounded,
         iconColor: const Color(0xFF64748B),
@@ -196,7 +196,7 @@ class AppErrorHandler {
       return UserFriendlyError(
         title: defaultTitle ?? 'Server Temporarily Unavailable',
         message:
-            'Our servers are experiencing temporary difficulties. Please try again in a few moments.',
+            'Our Servers Are Experiencing Temporary Difficulties. Please Try Again In A Few Moments.',
         technicalDetails: rawString,
         icon: Icons.cloud_off_rounded,
         iconColor: const Color(0xFFDC2626),
@@ -212,14 +212,14 @@ class AppErrorHandler {
 
     if (cleanMsg.length > 120 || cleanMsg.contains('{') || cleanMsg.contains('http')) {
       cleanMsg =
-          'We encountered an issue while processing your request. Please try again.';
+          'We Encountered An Issue While Processing Your Request. Please Try Again.';
     }
 
     return UserFriendlyError(
-      title: defaultTitle ?? 'Unable to Load Data',
+      title: defaultTitle ?? 'Unable To Load Data',
       message: cleanMsg.isNotEmpty
           ? cleanMsg
-          : 'Something went wrong. Please tap Retry to try again.',
+          : 'Something Went Wrong. Please Tap Retry To Try Again.',
       technicalDetails: rawString,
       icon: Icons.error_outline_rounded,
       iconColor: const Color(0xFFEF4444),
@@ -241,7 +241,7 @@ class AppErrorHandler {
         return UserFriendlyError(
           title: defaultTitle ?? 'Connection Timed Out',
           message:
-              'The server is taking too long to respond. Please check your internet connection and try again.',
+              'The Server Is Taking Too Long To Respond. Please Check Your Internet Connection And Try Again.',
           technicalDetails: technicalDetails,
           icon: Icons.timer_outlined,
           iconColor: const Color(0xFFD97706),
@@ -258,7 +258,7 @@ class AppErrorHandler {
           return UserFriendlyError(
             title: defaultTitle ?? 'Server Temporarily Unavailable',
             message:
-                'The server closed the connection before completing the response. Your internet connection is working, but the server is busy or restarting. Please tap Retry.',
+                'The Server Closed The Connection Before Completing The Response. Your Internet Connection Is Working, But The Server Is Busy Or Restarting. Please Tap Retry.',
             technicalDetails: technicalDetails,
             icon: Icons.cloud_off_rounded,
             iconColor: const Color(0xFFD97706),
@@ -268,9 +268,9 @@ class AppErrorHandler {
         }
 
         return UserFriendlyError(
-          title: defaultTitle ?? 'Unable to Connect',
+          title: defaultTitle ?? 'Unable To Connect',
           message:
-              'Could not reach the server. Please check your network connection and try again.',
+              'Could Not Reach The Server. Please Check Your Network Connection And Try Again.',
           technicalDetails: technicalDetails,
           icon: Icons.wifi_off_rounded,
           iconColor: const Color(0xFFD97706),
@@ -326,7 +326,7 @@ class AppErrorHandler {
           return UserFriendlyError(
             title: defaultTitle ?? 'Session Expired',
             message: (backendMsg ??
-                'Your session has expired. Please sign in again to continue.') +
+                'Your Session Has Expired. Please Sign In Again To Continue.') +
                 apiSuffix,
             technicalDetails: technicalDetails,
             icon: Icons.lock_outline_rounded,
@@ -339,7 +339,7 @@ class AppErrorHandler {
           return UserFriendlyError(
             title: defaultTitle ?? 'Access Restricted',
             message: backendMsg ??
-                'You do not have permission to view this report.',
+                'You Do Not Have Permission To View This Report.',
             technicalDetails: technicalDetails,
             icon: Icons.lock_outline_rounded,
             iconColor: const Color(0xFF64748B),
@@ -351,7 +351,7 @@ class AppErrorHandler {
           return UserFriendlyError(
             title: defaultTitle ?? 'Not Found (HTTP 404)',
             message: (backendMsg ??
-                'The requested data or endpoint could not be found.') +
+                'The Requested Data Or Endpoint Could Not Be Found.') +
                 apiSuffix,
             technicalDetails: technicalDetails,
             icon: Icons.search_off_rounded,
@@ -364,7 +364,7 @@ class AppErrorHandler {
           return UserFriendlyError(
             title: defaultTitle ?? 'Already Checked In',
             message: (backendMsg ??
-                'You are already checked in or a conflicting session is active.') +
+                'You Are Already Checked In Or A Conflicting Session Is Active.') +
                 apiSuffix,
             technicalDetails: technicalDetails,
             icon: Icons.info_outline_rounded,
@@ -377,7 +377,7 @@ class AppErrorHandler {
           return UserFriendlyError(
             title: defaultTitle ?? 'Distance / Validation Notice',
             message: (backendMsg ??
-                'Some of the input data is invalid or location requirements were not met.') +
+                'Some Of The Input Data Is Invalid Or Location Requirements Were Not Met.') +
                 apiSuffix,
             technicalDetails: technicalDetails,
             icon: Icons.assignment_late_outlined,
@@ -390,7 +390,7 @@ class AppErrorHandler {
           return UserFriendlyError(
             title: defaultTitle ?? 'Server Temporarily Unavailable',
             message:
-                'Our servers are experiencing a temporary issue. Please try again shortly.$apiSuffix',
+                'Our Servers Are Experiencing A Temporary Issue. Please Try Again Shortly.$apiSuffix',
             technicalDetails: technicalDetails,
             icon: Icons.cloud_off_rounded,
             iconColor: const Color(0xFFDC2626),
@@ -401,7 +401,7 @@ class AppErrorHandler {
         return UserFriendlyError(
           title: defaultTitle ?? 'Request Failed (HTTP $status)',
           message: (backendMsg ??
-              'The server returned an error (HTTP $status). Please try again.') +
+              'The Server Returned An Error (HTTP $status). Please Try Again.') +
               apiSuffix,
           technicalDetails: technicalDetails,
           icon: Icons.error_outline_rounded,
@@ -412,7 +412,7 @@ class AppErrorHandler {
       case DioExceptionType.cancel:
         return UserFriendlyError(
           title: defaultTitle ?? 'Request Cancelled',
-          message: 'The request was cancelled.',
+          message: 'The Request Was Cancelled.',
           technicalDetails: technicalDetails,
           icon: Icons.cancel_outlined,
           iconColor: const Color(0xFF64748B),
@@ -423,7 +423,7 @@ class AppErrorHandler {
         return UserFriendlyError(
           title: defaultTitle ?? 'Security Notice',
           message:
-              'A secure connection could not be established. Please check your network security settings.',
+              'A Secure Connection Could Not Be Established. Please Check Your Network Security Settings.',
           technicalDetails: technicalDetails,
           icon: Icons.security_outlined,
           iconColor: const Color(0xFFDC2626),

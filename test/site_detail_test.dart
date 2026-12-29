@@ -220,7 +220,7 @@ void main() {
           isA<SiteDetailLoaded>().having((s) => s.isSubmitting, 'submitting', true),
           isA<SiteDetailLoaded>()
               .having((s) => s.isSubmitting, 'submitting', false)
-              .having((s) => s.successMessage, 'msg', contains('Special attention')),
+              .having((s) => s.successMessage, 'msg', contains('Special Attention')),
         ]),
       );
       expect(mock.specialAttentionCalled, isTrue);
@@ -244,7 +244,7 @@ void main() {
           isA<SiteDetailLoaded>().having((s) => s.isSubmitting, 'submitting', true),
           isA<SiteDetailLoaded>()
               .having((s) => s.isSubmitting, 'submitting', false)
-              .having((s) => s.successMessage, 'msg', contains('Client type updated to B')),
+              .having((s) => s.successMessage, 'msg', contains('Client Type Updated To B')),
         ]),
       );
       expect(mock.classificationCalled, isTrue);
@@ -267,7 +267,7 @@ void main() {
           isA<SiteDetailLoaded>().having((s) => s.isSubmitting, 'submitting', true),
           isA<SiteDetailLoaded>()
               .having((s) => s.isSubmitting, 'submitting', false)
-              .having((s) => s.successMessage, 'msg', contains('marked as inactive')),
+              .having((s) => s.successMessage, 'msg', contains('Marked As Inactive')),
         ]),
       );
       expect(mock.lifecycleCalled, isTrue);
@@ -304,14 +304,14 @@ void main() {
       expect(find.text('Billing PM ₹7.40L'), findsOneWidget);
 
       // 3 Action Buttons
-      expect(find.text('Mark special attention'), findsOneWidget);
-      expect(find.text('Client type'), findsOneWidget);
-      expect(find.text('Mark inactive'), findsOneWidget);
+      expect(find.text('Special Attention'), findsOneWidget);
+      expect(find.text('Client Type'), findsOneWidget);
+      expect(find.text('Mark Inactive'), findsOneWidget);
 
       // 4 Stat Cards
       expect(find.text('Manpower'), findsOneWidget);
       expect(find.text('0/32'), findsOneWidget);
-      expect(find.text('Open issues'), findsOneWidget);
+      expect(find.text('Open Issues'), findsOneWidget);
       expect(find.text('2'), findsOneWidget);
       expect(find.text('Machinery'), findsOneWidget);
       expect(find.text('8'), findsOneWidget);
@@ -326,7 +326,7 @@ void main() {
 
       // Site Master Card
       expect(find.text('Site Master'), findsOneWidget);
-      expect(find.text('Contract ends'), findsOneWidget);
+      expect(find.text('Contract Ends'), findsOneWidget);
       expect(find.textContaining('31 Dec 2026'), findsWidgets);
       expect(find.text('Kishore'), findsOneWidget);
       expect(find.text('9087654321'), findsOneWidget);
@@ -335,18 +335,18 @@ void main() {
       expect(find.text('Azarudeen'), findsWidgets);
 
       // Test Dialog: Open Client Type Dialog
-      await tester.tap(find.text('Client type'));
+      await tester.tap(find.text('Client Type'));
       await tester.pumpAndSettle();
 
       expect(find.text('Current: A (Billing PM ₹7.40L)'), findsOneWidget);
-      expect(find.text('Update client type'), findsOneWidget);
+      expect(find.text('Update Client Type'), findsOneWidget);
 
       // Close Dialog
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 
       // Test Dialog: Open Special Attention Dialog
-      await tester.tap(find.text('Mark special attention'));
+      await tester.tap(find.text('Special Attention'));
       await tester.pumpAndSettle();
 
       expect(find.text('Start Date'), findsOneWidget);
@@ -358,7 +358,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Test Dialog: Open Mark Inactive Dialog
-      await tester.tap(find.text('Mark inactive'));
+      await tester.tap(find.text('Mark Inactive'));
       await tester.pumpAndSettle();
 
       expect(find.text('Confirm Inactive'), findsOneWidget);

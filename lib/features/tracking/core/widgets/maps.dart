@@ -154,7 +154,7 @@ class _RadarMapState extends State<RadarMap> with SingleTickerProviderStateMixin
                     const Spacer(),
                     if (widget.trail.length > 1)
                       Text(
-                        '${widget.trail.length} points',
+                        '${widget.trail.length} Points',
                         style: const TextStyle(
                           fontFamily: 'Poppins',
                           fontSize: 8,

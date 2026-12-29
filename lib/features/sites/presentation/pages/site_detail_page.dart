@@ -371,7 +371,7 @@ class _SiteDetailView extends StatelessWidget {
             // Contract end
             _buildInfoChip(
               site.formattedContractEndDate == '—'
-                  ? 'Contract ends —'
+                  ? 'Contract Ends —'
                   : 'Ends ${site.formattedContractEndDate}',
             ),
           ],
@@ -490,14 +490,14 @@ class _SiteDetailView extends StatelessWidget {
                             borderRadius: BorderRadius.circular(16),
                           ),
                           title: Text(
-                            'Remove special attention?',
+                            'Remove Special Attention?',
                             style: GoogleFonts.outfit(
                               fontWeight: FontWeight.w700,
                               color: _kDark,
                             ),
                           ),
                           content: Text(
-                            'This site will no longer be flagged for special attention.',
+                            'This Site Will No Longer Be Flagged For Special Attention.',
                             style: GoogleFonts.outfit(
                               fontSize: 13.5,
                               color: _kSlate,
@@ -554,8 +554,8 @@ class _SiteDetailView extends StatelessWidget {
                 ? _actionButtonLoader(isSpecial ? removeOrange : _kBlue)
                 : Text(
                     isSpecial
-                        ? 'Remove special attention'
-                        : 'Special attention',
+                        ? 'Remove Special Attention'
+                        : 'Special Attention',
                     style: GoogleFonts.outfit(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -599,7 +599,7 @@ class _SiteDetailView extends StatelessWidget {
             child: loadingClient
                 ? _actionButtonLoader(_kBlue)
                 : Text(
-                    'Client type',
+                    'Client Type',
                     style: GoogleFonts.outfit(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -651,7 +651,7 @@ class _SiteDetailView extends StatelessWidget {
                   isInactive ? activeGreen : const Color(0xFFDC2626),
                 )
               : Text(
-                  isInactive ? 'Mark active' : 'Mark inactive',
+                  isInactive ? 'Mark Active' : 'Mark Inactive',
                   style: GoogleFonts.outfit(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -699,15 +699,15 @@ class _SiteDetailView extends StatelessWidget {
             : null,
       ),
       _buildStatCard(
-        title: 'Open issues',
+        title: 'Open Issues',
         value: '${site.openIssuesCount}',
-        subtitle: 'Across all functions',
+        subtitle: 'Across All Functions',
         accentColor: _kAmber,
       ),
       _buildStatCard(
         title: 'Machinery',
         value: '${site.machineryCount}',
-        subtitle: 'Under PPM schedule',
+        subtitle: 'Under PPM Schedule',
         accentColor: const Color(0xFF475569),
       ),
       _buildStatCard(
@@ -889,7 +889,7 @@ class _SiteDetailView extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${activities.length} total',
+                  '${activities.length} Total',
                   style: GoogleFonts.outfit(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -906,7 +906,7 @@ class _SiteDetailView extends StatelessWidget {
               padding: const EdgeInsets.all(32),
               child: Center(
                 child: Text(
-                  'No governance activities scheduled',
+                  'No Governance Activities Scheduled',
                   style: GoogleFonts.outfit(color: _kSlate),
                 ),
               ),
@@ -1158,25 +1158,25 @@ class _SiteDetailView extends StatelessWidget {
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
           const SizedBox(height: 12),
 
-          _buildMasterRow('Site code', site.code),
+          _buildMasterRow('Site Code', site.code),
           _buildMasterRow('Client', site.clientName),
-          _buildMasterRow('Contact person', site.contactPersonName ?? '—'),
-          _buildMasterRow('Contact email', site.clientEmail ?? '—'),
-          _buildMasterRow('Contact phone', site.contactPhone ?? '—'),
+          _buildMasterRow('Contact Person', site.contactPersonName ?? '—'),
+          _buildMasterRow('Contact Email', site.clientEmail ?? '—'),
+          _buildMasterRow('Contact Phone', site.contactPhone ?? '—'),
           _buildMasterRow('Zone / Group', site.zoneGroupDisplay),
           _buildMasterRow(
             'Cluster',
             site.clusterName.isNotEmpty ? site.clusterName : site.cluster,
           ),
-          _buildMasterRow('Zonal head', site.zonalHead),
-          _buildMasterRow('Group cluster head', site.groupClusterHead),
-          _buildMasterRow('Cluster head', site.clusterHead),
-          _buildMasterRow('Cluster lead', site.clusterLead),
-          _buildMasterRow('Field executive', site.fieldExecutive),
-          _buildMasterRow('Contract award', site.formattedContractAwardDate),
-          _buildMasterRow('Actual start-up', site.formattedActualStartDate),
+          _buildMasterRow('Zonal Head', site.zonalHead),
+          _buildMasterRow('Group Cluster Head', site.groupClusterHead),
+          _buildMasterRow('Cluster Head', site.clusterHead),
+          _buildMasterRow('Cluster Lead', site.clusterLead),
+          _buildMasterRow('Field Executive', site.fieldExecutive),
+          _buildMasterRow('Contract Award', site.formattedContractAwardDate),
+          _buildMasterRow('Actual Start-Up', site.formattedActualStartDate),
           _buildMasterRow(
-            'Contract ends',
+            'Contract Ends',
             site.contractEndsDetailValue,
             valueColor: site.isContractEndingSoon
                 ? const Color(0xFFDC2626)
@@ -1228,7 +1228,7 @@ class _SiteDetailView extends StatelessWidget {
             const Icon(Icons.error_outline_rounded, size: 48, color: _kRed),
             const SizedBox(height: 12),
             Text(
-              'Failed to load site details',
+              'Failed To Load Site Details',
               style: GoogleFonts.outfit(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,

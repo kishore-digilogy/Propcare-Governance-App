@@ -115,7 +115,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
   }
 
   String _formatDateWithDay(String? dateStr) {
-    if (dateStr == null || dateStr.trim().isEmpty) return 'Select date';
+    if (dateStr == null || dateStr.trim().isEmpty) return 'Select Date';
     try {
       final parsed = DateTime.parse(dateStr.trim());
       const months = [
@@ -182,7 +182,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
   Widget _buildErrorView(BuildContext context, String message) {
     return AppErrorView(
       error: message,
-      customTitle: 'Failed to Load Transition Site',
+      customTitle: 'Failed To Load Transition Site',
       onRetry: () {
         context
             .read<TransitionDetailBloc>()
@@ -279,7 +279,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'View only — transition fields can be edited by L&D roles.',
+              'View Only — Transition Fields Can Be Edited By L&D Roles.',
               style: GoogleFonts.outfit(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w500,
@@ -325,7 +325,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '$completed of $total completed',
+                          '$completed Of $total Completed',
                           style: GoogleFonts.outfit(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -404,7 +404,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                               ),
                             )
                           : Text(
-                              'Work in Progress',
+                              'Work In Progress',
                               style: GoogleFonts.outfit(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
@@ -713,7 +713,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
           Row(
             children: [
               Text(
-                'Transition steps',
+                'Transition Steps',
                 style: GoogleFonts.outfit(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -722,7 +722,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
               ),
               const Spacer(),
               Text(
-                '$completedCount of ${steps.length} done',
+                '$completedCount Of ${steps.length} Done',
                 style: GoogleFonts.outfit(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
@@ -1044,7 +1044,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                'Client type ${site.clientType}',
+                                'Client Type ${site.clientType}',
                                 style: GoogleFonts.outfit(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
@@ -1450,7 +1450,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                     isMandatoryMissing: _hasAttemptedContinue &&
                         kickoff.isWithClientYes &&
                         kickoff.date.trim().isEmpty,
-                    subtitle: 'Mandatory when kick-off = Yes',
+                    subtitle: 'Mandatory When Kick-Off = Yes',
                     onDateSelected: (newDate) {
                       if (_hasAttemptedContinue) {
                         setState(() {
@@ -1526,7 +1526,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      items.isEmpty ? 'No Items' : '${items.length} items · $openCount open',
+                      items.isEmpty ? 'No Items' : '${items.length} Items · $openCount Open',
                       style: GoogleFonts.outfit(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -1609,7 +1609,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
-                                        'Kick-Off Date is mandatory when Kick-Off with Client is Yes.',
+                                        'Kick-Off Date Is Mandatory When Kick-Off With Client Is Yes.',
                                         style: GoogleFonts.outfit(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
@@ -1749,7 +1749,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          'Manpower Deployed cannot be negative',
+                          'Manpower Deployed Cannot Be Negative',
                           style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
                         ),
                         backgroundColor: const Color(0xFFDC2626),
@@ -1762,7 +1762,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          'Cannot exceed Manpower Required (${site.manpowerRequired})',
+                          'Cannot Exceed Manpower Required (${site.manpowerRequired})',
                           style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
                         ),
                         backgroundColor: const Color(0xFFDC2626),
@@ -2005,7 +2005,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                 child: Text(
                   items.isEmpty
                       ? 'No Items'
-                      : '$completedCount/${items.length} done',
+                      : '$completedCount/${items.length} Done',
                   style: GoogleFonts.outfit(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -2051,7 +2051,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Showing ${filtered.length} of ${items.length} · use sticky bar below to save anytime',
+              'Showing ${filtered.length} Of ${items.length} · Use Sticky Bar Below To Save Anytime',
               style: GoogleFonts.outfit(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
@@ -2081,8 +2081,8 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
               child: Center(
                 child: Text(
                   _ldChecklistFilter == 'open'
-                      ? 'All items completed. Switch to Done or All.'
-                      : 'No items in this filter.',
+                      ? 'All Items Completed. Switch To Done Or All.'
+                      : 'No Items In This Filter.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.outfit(
                     fontSize: 13,
@@ -2198,7 +2198,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Finish Internal + L&D checklist, then use Stability Check to send this for L&D Head verify.',
+            'Finish Internal + L&D Checklist, Then Use Stability Check To Send This For L&D Head Verify.',
             style: GoogleFonts.outfit(fontSize: 13, color: _kSlate),
           ),
           const SizedBox(height: 20),
@@ -2253,7 +2253,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text(
-                                'Kick-Off Date is mandatory when Kick-Off with Client is Yes.',
+                                'Kick-Off Date Is Mandatory When Kick-Off With Client Is Yes.',
                               ),
                               backgroundColor: Colors.redAccent,
                             ),
@@ -2264,7 +2264,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text(
-                                'All Internal Checklist items must be Completed before Stability Check.',
+                                'All Internal Checklist Items Must Be Completed Before Stability Check.',
                               ),
                               backgroundColor: Colors.redAccent,
                             ),
@@ -2275,7 +2275,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text(
-                                'All L&D Checklist items must be Completed before Stability Check.',
+                                'All L&D Checklist Items Must Be Completed Before Stability Check.',
                               ),
                               backgroundColor: Colors.redAccent,
                             ),
@@ -2286,7 +2286,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text(
-                                'Stability Verify is restricted to L&D Head role.',
+                                'Stability Verify Is Restricted To L&D Head Role.',
                               ),
                               backgroundColor: Colors.redAccent,
                             ),
@@ -2315,7 +2315,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
               Align(
                 alignment: Alignment.centerRight,
                 child: Text(
-                  'Admin does not have access to Stability Check.',
+                  'Admin Does Not Have Access To Stability Check.',
                   style: GoogleFonts.outfit(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
@@ -2328,7 +2328,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
               Align(
                 alignment: Alignment.centerRight,
                 child: Text(
-                  'Stability Verify is restricted to L&D Head role.',
+                  'Stability Verify Is Restricted To L&D Head Role.',
                   style: GoogleFonts.outfit(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
@@ -2575,7 +2575,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
         const SizedBox(width: 6),
         Expanded(
           child: _buildSingleStatusBtn(
-            label: 'In progress',
+            label: 'In Progress',
             isActive: current == 'in progress',
             activeColor: const Color(0xFF2563EB),
             activeBg: const Color(0xFFEFF6FF),
@@ -2644,7 +2644,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
   }) {
     final hasDate = dateStr != null && dateStr.trim().isNotEmpty;
     final display =
-        hasDate ? TransitionDateHelper.formatDate(dateStr) : 'Select date';
+        hasDate ? TransitionDateHelper.formatDate(dateStr) : 'Select Date';
 
     return InkWell(
       onTap: () async {
@@ -2797,7 +2797,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Enter the observation / action.',
+        message: 'Enter The Observation / Action.',
       );
       return;
     }
@@ -2805,7 +2805,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Select a department.',
+        message: 'Select A Department.',
       );
       return;
     }
@@ -2813,7 +2813,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Select a target date.',
+        message: 'Select A Target Date.',
       );
       return;
     }
@@ -2853,7 +2853,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
         AppSnackBar.success(
           this.context,
           title: 'Saved',
-          message: 'Internal ticket saved.',
+          message: 'Internal Ticket Saved.',
         );
       } else if (created.isFailed) {
         AppSnackBar.error(
@@ -2863,7 +2863,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
               ? created.reason!
               : (created.ticketStatus.isNotEmpty
                   ? created.ticketStatus
-                  : 'Ticket could not be created.'),
+                  : 'Ticket Could Not Be Created.'),
         );
       } else {
         AppSnackBar.success(
@@ -2871,7 +2871,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
           title: 'Ticket Created',
           message: (created.ticketNumber ?? '').trim().isNotEmpty
               ? created.ticketNumber!
-              : 'Ticket raised successfully.',
+              : 'Ticket Raised Successfully.',
         );
       }
       await _refreshTransitionDetailAndWait();
@@ -2879,7 +2879,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
       if (!mounted) return;
       AppSnackBar.error(
         this.context,
-        title: operations ? 'Save failed' : 'Raise Ticket failed',
+        title: operations ? 'Save Failed' : 'Raise Ticket Failed',
         message: AppErrorHandler.apiErrorMessage(e),
       );
     } finally {
@@ -2905,7 +2905,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
       if (!mounted) return;
       AppSnackBar.error(
         this.context,
-        title: 'Status update failed',
+        title: 'Status Update Failed',
         message: AppErrorHandler.apiErrorMessage(e),
       );
     } finally {
@@ -2954,7 +2954,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                             controller: issueCtrl,
                             style: GoogleFonts.outfit(fontSize: 12.5),
                             decoration: InputDecoration(
-                              hintText: 'Pending issue *',
+                              hintText: 'Pending Issue *',
                               hintStyle: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
                               contentPadding:
                                   const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -3007,7 +3007,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                             controller: remarksCtrl,
                             style: GoogleFonts.outfit(fontSize: 12.5),
                             decoration: InputDecoration(
-                              hintText: 'Remarks / details',
+                              hintText: 'Remarks / Details',
                               hintStyle: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
                               contentPadding:
                                   const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -3028,7 +3028,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                           controller: issueCtrl,
                           style: GoogleFonts.outfit(fontSize: 12.5),
                           decoration: InputDecoration(
-                            hintText: 'Pending issue *',
+                            hintText: 'Pending Issue *',
                             hintStyle: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
                             contentPadding:
                                 const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -3077,7 +3077,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                           controller: remarksCtrl,
                           style: GoogleFonts.outfit(fontSize: 12.5),
                           decoration: InputDecoration(
-                            hintText: 'Remarks / details',
+                            hintText: 'Remarks / Details',
                             hintStyle: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
                             contentPadding:
                                 const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -3099,7 +3099,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
             children: [
               Expanded(
                 child: Text(
-                  'Ticket raise is enabled for this line — submit to create an issue.',
+                  'Ticket Raise Is Enabled For This Line — Submit To Create An Issue.',
                   style: GoogleFonts.outfit(fontSize: 11.5, color: _kSlate),
                 ),
               ),
@@ -3129,7 +3129,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                       final issueText = issueCtrl.text.trim();
                       if (issueText.isEmpty) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Please enter pending issue description.')),
+                          const SnackBar(content: Text('Please Enter Pending Issue Description.')),
                         );
                         return;
                       }
@@ -3346,7 +3346,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                 const SizedBox(height: 6),
               ],
               PopupMenuButton<String>(
-                tooltip: 'Select participant',
+                tooltip: 'Select Participant',
                 constraints: BoxConstraints(
                   maxHeight: 260,
                   minWidth: MediaQuery.of(context).size.width * 0.78,
@@ -3407,8 +3407,8 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
                     Expanded(
                       child: Text(
                         kickoff.participants.isEmpty
-                            ? 'Select participants...'
-                            : 'Add participant...',
+                            ? 'Select Participants...'
+                            : 'Add Participant...',
                         style: GoogleFonts.outfit(
                           fontSize: 13,
                           color: kickoff.participants.isEmpty
@@ -3427,7 +3427,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Everyone allocated to this site\'s zone. Select more than one.',
+          'Everyone Allocated To This Site\'s Zone. Select More Than One.',
           style: GoogleFonts.outfit(fontSize: 11, color: _kSlate),
         ),
       ],
@@ -3445,7 +3445,7 @@ class _TransitionSiteDetailViewState extends State<_TransitionSiteDetailView> {
     required VoidCallback onClear,
   }) {
     final hasDate = currentDate.isNotEmpty;
-    final display = hasDate ? _formatDateWithDay(currentDate) : 'Select date';
+    final display = hasDate ? _formatDateWithDay(currentDate) : 'Select Date';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

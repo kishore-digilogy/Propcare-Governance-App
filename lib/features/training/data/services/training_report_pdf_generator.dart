@@ -101,7 +101,7 @@ class TrainingReportPdfGenerator {
       rgb: '1 1 1',
     ));
     b.write(_drawText(
-      text: 'Slide $slideNo of $totalSlides',
+      text: 'Slide $slideNo Of $totalSlides',
       x: _pageWidth - 120,
       y: _pageHeight - 46,
       size: 11,
@@ -405,7 +405,7 @@ class TrainingReportPdfGenerator {
       double ty = _pageHeight - 140;
       if (topics.isEmpty) {
         ts.write(_drawText(
-          text: 'No topics entered for this session.',
+          text: 'No Topics Entered For This Session.',
           x: 42,
           y: ty,
           size: 12.5,

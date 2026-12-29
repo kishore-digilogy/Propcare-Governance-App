@@ -200,7 +200,7 @@ void main() {
       final site = parsed.items.first;
       expect(site.name, 'newcompany');
       expect(site.daysRemaining, 17);
-      expect(site.daysRemainingDisplay, '17 days left');
+      expect(site.daysRemainingDisplay, '17 Days Left');
       expect(site.formattedBillingPm, '₹7.40L');
     });
   });
@@ -273,13 +273,13 @@ void main() {
       expect(find.text('Table'), findsOneWidget);
       expect(find.text('Card'), findsOneWidget);
       expect(find.text('newcompany'), findsWidgets);
-      expect(find.text('17 days left'), findsOneWidget);
+      expect(find.text('17 Days Left'), findsOneWidget);
 
       // Verify Pagination is hidden when total <= 10
-      expect(find.text('Showing 1-2 of 2'), findsNothing);
+      expect(find.text('Showing 1-2 Of 2'), findsNothing);
 
       // Card View is default, verify Card details
-      expect(find.text('View site details'), findsWidgets);
+      expect(find.text('View Site Details'), findsWidgets);
 
       // Switch to Table View
       await tester.tap(find.text('Table'));

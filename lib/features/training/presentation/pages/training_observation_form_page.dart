@@ -342,7 +342,7 @@ class _TrainingObservationFormPageState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Image upload failed: $e',
+            'Image Upload Failed: $e',
             style: GoogleFonts.outfit(),
           ),
           backgroundColor: const Color(0xFFDC2626),
@@ -360,20 +360,20 @@ class _TrainingObservationFormPageState
     }
 
     if (_inspectorCtrl.text.trim().isEmpty) {
-      _showError('Please enter inspector name.');
+      _showError('Please Enter Inspector Name.');
       return;
     }
     if (_siteId == null || _siteId!.isEmpty || _siteName.isEmpty) {
-      _showError('Please select a site.');
+      _showError('Please Select A Site.');
       return;
     }
     if (_items.any((i) => i.uploadingBefore || i.uploadingAfter)) {
-      _showError('Please wait for photo uploads to finish.');
+      _showError('Please Wait For Photo Uploads To Finish.');
       return;
     }
     for (int idx = 0; idx < _items.length; idx++) {
       if (_items[idx].observationCtrl.text.trim().isEmpty) {
-        _showError('Please enter Observation Point for Observation ${idx + 1}.');
+        _showError('Please Enter Observation Point For Observation ${idx + 1}.');
         return;
       }
     }
@@ -402,7 +402,7 @@ class _TrainingObservationFormPageState
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      _showError('Failed to save observation report: $e');
+      _showError('Failed To Save Observation Report: $e');
     }
   }
 
@@ -575,7 +575,7 @@ class _TrainingObservationFormPageState
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            'All reports',
+                            'All Reports',
                             style: GoogleFonts.outfit(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -628,7 +628,7 @@ class _TrainingObservationFormPageState
                         TextField(
                           controller: _inspectorCtrl,
                           style: GoogleFonts.outfit(fontSize: 13, color: kObsDark),
-                          decoration: _inputDec('Enter inspector name'),
+                          decoration: _inputDec('Enter Inspector Name'),
                         ),
                         const SizedBox(height: 14),
                         _label('Site Name'),
@@ -639,7 +639,7 @@ class _TrainingObservationFormPageState
                           buttonHeight: 42,
                           maxHeight: 260,
                           enableSearch: true,
-                          searchHint: 'Search site...',
+                          searchHint: 'Search Site...',
                           onSelect: (val) {
                             setState(() => _applySelectedSite(val));
                           },
@@ -782,7 +782,7 @@ class _TrainingObservationFormPageState
               if (_items.length > 1) ...[
                 const SizedBox(width: 6),
                 IconButton(
-                  tooltip: 'Remove observation',
+                  tooltip: 'Remove Observation',
                   onPressed: () {
                     setState(() {
                       if (_listeningItemIndex == index) {

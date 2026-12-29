@@ -24,7 +24,7 @@ void main() {
     expect(find.byType(ConnectedNodesLoader), findsOneWidget);
     expect(find.byType(CustomPaint), findsWidgets);
     expect(find.byType(RepaintBoundary), findsWidgets);
-    expect(find.text('Connecting your workspace...'), findsOneWidget);
+    expect(find.text('Connecting Your Workspace...'), findsOneWidget);
 
     final coloredBox = tester.widget<ColoredBox>(
       find.descendant(
@@ -136,7 +136,7 @@ void main() {
     );
     // Initial frame while bloc is loading uses ConnectedNodesLoader.
     expect(find.byType(ConnectedNodesLoader), findsOneWidget);
-    expect(find.text('Connecting your workspace...'), findsOneWidget);
+    expect(find.text('Connecting Your Workspace...'), findsOneWidget);
 
     final executionBloc = ActivitiesBloc(remoteDataSource: mockDs);
     await tester.pumpWidget(
@@ -148,7 +148,7 @@ void main() {
       ),
     );
     expect(find.byType(ConnectedNodesLoader), findsOneWidget);
-    expect(find.text('Connecting your workspace...'), findsOneWidget);
+    expect(find.text('Connecting Your Workspace...'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));

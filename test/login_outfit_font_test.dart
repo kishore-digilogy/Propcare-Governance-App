@@ -51,13 +51,13 @@ void main() {
       );
     }
 
-    expectOutfit('Welcome back');
-    expectOutfit('Sign in to continue');
+    expectOutfit('Welcome Back');
+    expectOutfit('Sign In To Continue');
     expectOutfit('Email Address');
     expectOutfit('you@company.com');
     expectOutfit('Password');
     expectOutfit('••••••••');
-    expectOutfit('Remember me');
+    expectOutfit('Remember Me');
     expectOutfit('Forgot Password?');
     expectOutfit('Sign In');
   });

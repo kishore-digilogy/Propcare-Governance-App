@@ -533,7 +533,7 @@ class _ReportsViewState extends State<_ReportsView>
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            '${catalog.scopeSites} Sites in Scope',
+                            '${catalog.scopeSites} Sites In Scope',
                             style: GoogleFonts.outfit(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
@@ -677,7 +677,7 @@ class _ReportsViewState extends State<_ReportsView>
                       ),
                       const SizedBox(width: 12),
                       Text(
-                        'Applying filters...',
+                        'Applying Filters...',
                         style: GoogleFonts.outfit(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -701,7 +701,7 @@ class _ReportsViewState extends State<_ReportsView>
     if (selected == null) {
       return Center(
         child: Text(
-          'No reports available',
+          'No Reports Available',
           style: GoogleFonts.outfit(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -747,8 +747,8 @@ class _ReportsViewState extends State<_ReportsView>
             children: [
               Text(
                 selected.count > 0
-                    ? 'Tap the chip again to reload this report'
-                    : 'No records in scope for ${selected.title}',
+                    ? 'Tap The Chip Again To Reload This Report'
+                    : 'No Records In Scope For ${selected.title}',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.outfit(
                   fontSize: 13.5,
@@ -1009,7 +1009,7 @@ class _ReportsViewState extends State<_ReportsView>
                                     color: const Color(0xFFBFDBFE)),
                               ),
                               child: Text(
-                                '$draftActiveCount active',
+                                '$draftActiveCount Active',
                                 style: GoogleFonts.outfit(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -1076,7 +1076,7 @@ class _ReportsViewState extends State<_ReportsView>
                                   ),
                                   const SizedBox(height: 14),
                                   Text(
-                                    'Loading filter options...',
+                                    'Loading Filter Options...',
                                     style: GoogleFonts.outfit(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
@@ -1172,7 +1172,7 @@ class _ReportsViewState extends State<_ReportsView>
             const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFEF4444)),
             const SizedBox(height: 12),
             Text(
-              'Failed to load reports catalog',
+              'Failed To Load Reports Catalog',
               style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 6),

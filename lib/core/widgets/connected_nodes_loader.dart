@@ -48,7 +48,7 @@ class ConnectedNodesLoader extends StatefulWidget {
 
   const ConnectedNodesLoader({
     super.key,
-    this.message = 'Connecting your workspace...',
+    this.message = 'Connecting Your Workspace...',
     this.backgroundColor = const Color(0xFFFFFFFF),
     this.primaryColor = const Color(0xFF0071BC),
     this.accentColor = const Color(0xFFF5A81C),

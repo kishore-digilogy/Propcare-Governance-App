@@ -256,7 +256,7 @@ class ReportCardItem extends StatelessWidget {
                 border: Border.all(color: const Color(0xFFF1F5F9)),
               ),
               child: Text(
-                'No records in scope',
+                'No Records In Scope',
                 style: GoogleFonts.outfit(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w500,

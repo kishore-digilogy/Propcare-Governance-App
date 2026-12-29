@@ -242,7 +242,7 @@ class _ChecklistReportPageState extends State<ChecklistReportPage> {
                   size: 48, color: Color(0xFFEF4444)),
               const SizedBox(height: 12),
               Text(
-                'Failed to load checklist report',
+                'Failed To Load Checklist Report',
                 style: GoogleFonts.outfit(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -352,7 +352,7 @@ class _ChecklistReportPageState extends State<ChecklistReportPage> {
       children: [
         Flexible(
           child: Text(
-            'Showing $start–$end of $total',
+            'Showing $start–$end Of $total',
             style: GoogleFonts.outfit(
               fontSize: 12.5,
               color: const Color(0xFF64748B),
@@ -441,7 +441,7 @@ class _ChecklistReportPageState extends State<ChecklistReportPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Update walkaround pending (No) lines to completed after the visit.',
+                'Update Walkaround Pending (No) Lines To Completed After The Visit.',
                 style: GoogleFonts.outfit(
                   fontSize: 12,
                   color: const Color(0xFF64748B),
@@ -639,7 +639,7 @@ class _ChecklistReportPageState extends State<ChecklistReportPage> {
         controller: _searchController,
         style: GoogleFonts.outfit(fontSize: 14, color: const Color(0xFF1E293B)),
         decoration: InputDecoration(
-          hintText: 'Search site, zone, cluster, activity...',
+          hintText: 'Search Site, Zone, Cluster, Activity...',
           hintStyle: GoogleFonts.outfit(
             fontSize: 13,
             color: const Color(0xFF94A3B8),
@@ -1203,7 +1203,7 @@ class _ChecklistReportPageState extends State<ChecklistReportPage> {
           ),
           const SizedBox(height: 12),
           Text(
-            'No checklist items found',
+            'No Checklist Items Found',
             style: GoogleFonts.outfit(
               fontSize: 15,
               fontWeight: FontWeight.w600,
@@ -1213,8 +1213,8 @@ class _ChecklistReportPageState extends State<ChecklistReportPage> {
           const SizedBox(height: 4),
           Text(
             _hasActiveFilters
-                ? 'Try resetting your filters or adjusting your search'
-                : 'Try adjusting your search query',
+                ? 'Try Resetting Your Filters Or Adjusting Your Search'
+                : 'Try Adjusting Your Search Query',
             style: GoogleFonts.outfit(
               fontSize: 13,
               color: const Color(0xFF64748B),

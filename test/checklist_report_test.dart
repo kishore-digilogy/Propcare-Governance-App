@@ -447,7 +447,7 @@ void main() {
       expect(find.text('Checklist Report'), findsWidgets);
       expect(
         find.text(
-            'Update walkaround pending (No) lines to completed after the visit.'),
+            'Update Walkaround Pending (No) Lines To Completed After The Visit.'),
         findsOneWidget,
       );
 
@@ -516,12 +516,12 @@ void main() {
       expect(find.text('ACT-2882C'), findsOneWidget);
 
       // Verify Save checklist button
-      expect(find.text('Save checklist'), findsOneWidget);
+      expect(find.text('Save Checklist'), findsOneWidget);
 
       // Tap Save checklist
-      await tester.ensureVisible(find.text('Save checklist'));
+      await tester.ensureVisible(find.text('Save Checklist'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Save checklist'));
+      await tester.tap(find.text('Save Checklist'));
       await tester.pumpAndSettle();
 
       expect(mockDataSource.lastSavedActivityId, 'act_1');
@@ -549,7 +549,7 @@ void main() {
 
       expect(find.text('Checklist Report'), findsOneWidget);
       expect(
-        find.text('Update walkaround pending lines to completed'),
+        find.text('Update Walkaround Pending Lines To Completed'),
         findsOneWidget,
       );
     });

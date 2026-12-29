@@ -393,7 +393,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       if (response.statusCode == 409 ||
           (response.data is Map && (response.data as Map)['error'] != null)) {
         final errorMsg = (response.data as Map)['error']?.toString() ??
-            (type.toLowerCase() == 'checkin' ? 'Already checked in' : 'Already checked out');
+            (type.toLowerCase() == 'checkin' ? 'Already Checked In' : 'Already Checked Out');
         developer.log('⚠️ Attendance 409 Conflict: $errorMsg', name: 'Attendance');
         throw Exception(errorMsg);
       }
@@ -408,7 +408,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         return ActivityVisitModel.fromJson(activityData);
       }
 
-      throw Exception('Invalid response format from attendance API');
+      throw Exception('Invalid Response Format From Attendance API');
     } on DioException catch (e) {
       developer.log('❌ Mark Attendance API error: ${e.message}', name: 'Attendance');
       final respData = e.response?.data;
@@ -416,7 +416,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
           ? respData['error'].toString()
           : (respData is Map && respData['message'] != null
               ? respData['message'].toString()
-              : (e.message ?? 'Failed to submit attendance'));
+              : (e.message ?? 'Failed To Submit Attendance'));
       throw Exception(msg);
     } catch (e) {
       developer.log('❌ Mark Attendance unexpected error: $e', name: 'Attendance');
@@ -806,8 +806,8 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
 
       if (response.statusCode == 409) {
         final errorMsg = response.data is Map
-            ? (response.data as Map)['error']?.toString() ?? 'Already checked in'
-            : 'Already checked in';
+            ? (response.data as Map)['error']?.toString() ?? 'Already Checked In'
+            : 'Already Checked In';
         throw AttendanceConflictException(errorMsg);
       }
 
@@ -832,10 +832,10 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       );
       if (e.response?.statusCode == 409) {
         throw AttendanceConflictException(
-          _errorMessage(e.response?.data, 'Already checked in'),
+          _errorMessage(e.response?.data, 'Already Checked In'),
         );
       }
-      throw Exception(_errorMessage(e.response?.data, e.message ?? 'Failed to check in'));
+      throw Exception(_errorMessage(e.response?.data, e.message ?? 'Failed To Check In'));
     }
   }
 
@@ -930,7 +930,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
         responseHeaders: e.response?.headers.map,
       );
       throw Exception(
-        _errorMessage(e.response?.data, e.message ?? 'Failed to check out'),
+        _errorMessage(e.response?.data, e.message ?? 'Failed To Check Out'),
       );
     }
   }
@@ -972,11 +972,11 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     } on DioException catch (e) {
       if (e.response?.statusCode == 429) {
         throw AttendanceRateLimitedException(
-          _errorMessage(e.response?.data, 'Ping too soon'),
+          _errorMessage(e.response?.data, 'Ping Too Soon'),
         );
       }
       throw Exception(
-        _errorMessage(e.response?.data, e.message ?? 'Failed to send ping'),
+        _errorMessage(e.response?.data, e.message ?? 'Failed To Send Ping'),
       );
     }
   }
@@ -1004,7 +1004,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       throw Exception(
         _errorMessage(
           e.response?.data,
-          e.message ?? 'Failed to load active attendance',
+          e.message ?? 'Failed To Load Active Attendance',
         ),
       );
     }
@@ -1053,7 +1053,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       return const [];
     } on DioException catch (e) {
       throw Exception(
-        _errorMessage(e.response?.data, e.message ?? 'Failed to load visits'),
+        _errorMessage(e.response?.data, e.message ?? 'Failed To Load Visits'),
       );
     }
   }
@@ -1082,7 +1082,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       throw Exception(
         _errorMessage(
           e.response?.data,
-          e.message ?? 'Failed to link visit',
+          e.message ?? 'Failed To Link Visit',
         ),
       );
     }
@@ -1120,7 +1120,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       throw Exception(
         _errorMessage(
           e.response?.data,
-          e.message ?? 'Failed to load attendance sessions',
+          e.message ?? 'Failed To Load Attendance Sessions',
         ),
       );
     }
@@ -1163,7 +1163,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       throw Exception(
         _errorMessage(
           e.response?.data,
-          e.message ?? 'Failed to load live attendance',
+          e.message ?? 'Failed To Load Live Attendance',
         ),
       );
     }
@@ -1198,7 +1198,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       throw Exception(
         _errorMessage(
           e.response?.data,
-          e.message ?? 'Failed to load attendance trail',
+          e.message ?? 'Failed To Load Attendance Trail',
         ),
       );
     }
@@ -1228,7 +1228,7 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
       throw Exception(
         _errorMessage(
           e.response?.data,
-          e.message ?? 'Failed to load session trail',
+          e.message ?? 'Failed To Load Session Trail',
         ),
       );
     }

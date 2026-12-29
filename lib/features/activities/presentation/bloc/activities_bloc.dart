@@ -282,7 +282,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
         if (latest is ActivitiesLoaded) {
           emit(latest.copyWith(
             isLoadingActivities: false,
-            actionErrorMessage: () => 'Failed to filter by site: $e',
+            actionErrorMessage: () => 'Failed To Filter By Site: $e',
           ));
         }
       }
@@ -728,7 +728,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
       final latest = state is ActivitiesLoaded ? state as ActivitiesLoaded : currentState;
       emit(latest.copyWith(
         isLoadingActivity: false,
-        actionErrorMessage: () => 'Failed to load activity details: $e',
+        actionErrorMessage: () => 'Failed To Load Activity Details: $e',
       ));
     }
   }
@@ -784,7 +784,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           emit(latest.copyWith(
             selectedActivityDetail: () => updatedDetail,
             isSubmittingVisit: false,
-            actionSuccessMessage: () => 'Visit details submitted successfully',
+            actionSuccessMessage: () => 'Visit Details Submitted Successfully',
           ));
           // Refresh governance list in background so counts/status stay in sync.
           await _refreshGovernanceList(emit, keepDetail: updatedDetail);
@@ -797,7 +797,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
             isSubmittingVisit: false,
             actionErrorMessage: () => _userFacingApiError(
               e,
-              defaultTitle: 'Unable to Complete Visit',
+              defaultTitle: 'Unable To Complete Visit',
             ),
           ));
         }
@@ -849,8 +849,8 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
             selectedActivityDetail: () => updatedDetail,
             isSendingMom: false,
             actionSuccessMessage: () => isEmailOnly
-                ? 'Email sent successfully'
-                : 'MOM and Email sent successfully',
+                ? 'Email Sent Successfully'
+                : 'MOM And Email Sent Successfully',
           ));
           // Refresh governance list after MOM / email success.
           await _refreshGovernanceList(emit, keepDetail: updatedDetail);
@@ -862,7 +862,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
             isSendingMom: false,
             actionErrorMessage: () => _userFacingApiError(
               e,
-              defaultTitle: 'Unable to Send MOM',
+              defaultTitle: 'Unable To Send MOM',
             ),
           ));
         }
@@ -998,7 +998,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
           emit(latest.copyWith(
             selectedActivityDetail: () => updatedDetail,
             updatingMomPointId: () => null,
-            actionSuccessMessage: () => 'Action point updated',
+            actionSuccessMessage: () => 'Action Point Updated',
           ));
         }
       } catch (e) {
@@ -1008,7 +1008,7 @@ class ActivitiesBloc extends Bloc<ActivitiesEvent, ActivitiesState> {
             updatingMomPointId: () => null,
             actionErrorMessage: () => _userFacingApiError(
               e,
-              defaultTitle: 'Unable to Update Action Point',
+              defaultTitle: 'Unable To Update Action Point',
             ),
           ));
         }

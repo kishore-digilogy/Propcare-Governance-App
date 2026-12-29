@@ -254,7 +254,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Field operations',
+                    'Field Operations',
                     style: GoogleFonts.outfit(
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
@@ -264,7 +264,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Attendance timeline — live presence and day history.',
+                    'Attendance Timeline — Live Presence And Day History.',
                     style: GoogleFonts.outfit(
                       fontSize: 13,
                       fontWeight: FontWeight.w400,
@@ -333,7 +333,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
                       color: const Color(0xFF0F172A),
                     ),
                     decoration: InputDecoration(
-                      hintText: 'Search by name, site, code, or role',
+                      hintText: 'Search By Name, Site, Code, Or Role',
                       hintStyle: GoogleFonts.outfit(
                         fontSize: 13.5,
                         color: const Color(0xFF94A3B8),
@@ -437,7 +437,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            'No attendance sessions for ${Fmt.dateShort(_selectedDate)}.',
+            'No Attendance Sessions For ${Fmt.dateShort(_selectedDate)}.',
             textAlign: TextAlign.center,
             style: GoogleFonts.outfit(
               fontSize: 14,
@@ -454,7 +454,7 @@ class _LocationTrackingPageState extends State<LocationTrackingPage> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
           if (mine.isNotEmpty) ...[
-            _sectionHeader('My attendance', mine.length),
+            _sectionHeader('My Attendance', mine.length),
             ...mine.map(
               (item) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
@@ -859,7 +859,7 @@ class _TrackingUserCardState extends State<_TrackingUserCard> {
                       onPressed: _trailLoading ? null : _openMapDetail,
                       icon: const Icon(Icons.map_outlined, size: 18),
                       label: Text(
-                        'View on map',
+                        'View On Map',
                         style: GoogleFonts.outfit(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
@@ -952,7 +952,7 @@ class _CheckTrack extends StatelessWidget {
     return Column(
       children: [
         _TrackStep(
-          label: 'Check in',
+          label: 'Check In',
           time: Fmt.stamp(checkInAt),
           color: const Color(0xFF059669),
           isFirst: true,
@@ -966,10 +966,10 @@ class _CheckTrack extends StatelessWidget {
           ),
         ),
         _TrackStep(
-          label: hasOut ? 'Check out' : (isLive ? 'On field' : 'Check out'),
+          label: hasOut ? 'Check Out' : (isLive ? 'On Field' : 'Check Out'),
           time: hasOut
               ? Fmt.stamp(checkOutAt)
-              : (isLive ? 'In progress' : '—'),
+              : (isLive ? 'In Progress' : '—'),
           color: hasOut
               ? const Color(0xFFDC2626)
               : (isLive ? const Color(0xFFF59E0B) : const Color(0xFF94A3B8)),
@@ -980,7 +980,7 @@ class _CheckTrack extends StatelessWidget {
           address: _addressBlock(
             lat: outLat,
             lng: outLng,
-            emptyText: hasOut || isLive ? '—' : 'No checkout yet',
+            emptyText: hasOut || isLive ? '—' : 'No Checkout Yet',
           ),
         ),
       ],

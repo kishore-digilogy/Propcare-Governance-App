@@ -281,7 +281,7 @@ void main() {
       expect(find.text('Under Discussion'), findsOneWidget);
       expect(find.textContaining('Stay tuned!'), findsOneWidget);
 
-      await tester.tap(find.text('Got it'));
+      await tester.tap(find.text('Got It'));
       await tester.pumpAndSettle();
       expect(find.text('Under Discussion'), findsNothing);
     },
@@ -328,16 +328,16 @@ void main() {
       await tester.tap(find.text('View All'));
       await tester.pumpAndSettle();
 
-      expect(find.text('10 / pg'), findsOneWidget);
-      expect(find.text('Showing 1–10 of 12'), findsOneWidget);
-      expect(find.text('Page 1 of 2'), findsOneWidget);
+      expect(find.text('10 / Pg'), findsOneWidget);
+      expect(find.text('Showing 1–10 Of 12'), findsOneWidget);
+      expect(find.text('Page 1 Of 2'), findsOneWidget);
       expect(find.text('Activity #0'), findsOneWidget);
 
       // Advance to Page 2 on dedicated page
       await tester.tap(find.byIcon(Icons.chevron_right_rounded));
       await tester.pumpAndSettle();
-      expect(find.text('Showing 11–12 of 12'), findsOneWidget);
-      expect(find.text('Page 2 of 2'), findsOneWidget);
+      expect(find.text('Showing 11–12 Of 12'), findsOneWidget);
+      expect(find.text('Page 2 Of 2'), findsOneWidget);
       expect(find.text('Activity #10'), findsOneWidget);
       expect(find.text('Activity #11'), findsOneWidget);
       expect(tester.takeException(), isNull);

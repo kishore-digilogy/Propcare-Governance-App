@@ -85,7 +85,7 @@ class _GeoAddressTextState extends State<GeoAddressText> {
   @override
   Widget build(BuildContext context) {
     final defaultFallback = (!widget.showCoordinatesFallback || widget.liveGps)
-        ? 'Locating address…'
+        ? 'Locating Address…'
         : '${widget.latitude.toStringAsFixed(4)}, ${widget.longitude.toStringAsFixed(4)}';
 
     final displayText = _address ?? widget.fallbackText ?? defaultFallback;

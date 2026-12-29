@@ -6,7 +6,7 @@ const List<String> kTrainingSessionTypes = [
   'Induction',
   'Refresher',
   'Safety Briefing',
-  'Hands-on Workshop',
+  'Hands-On Workshop',
   'Online / Virtual',
 ];
 
@@ -283,7 +283,7 @@ class TrainingReportModel {
     if (remarks.trim().isNotEmpty) return remarks.trim();
     final topics = sessions.expand((s) => s.nonEmptyTopics).toList();
     if (topics.isNotEmpty) {
-      return 'To strengthen team capability on ${topics.join(' and ')}.';
+      return 'To Strengthen Team Capability On ${topics.join(' And ')}.';
     }
     return '';
   }

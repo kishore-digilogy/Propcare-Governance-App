@@ -168,7 +168,7 @@ class TransitionDetailBloc extends Bloc<TransitionDetailEvent, TransitionDetailS
       if ((event.action == 'stability' || event.action == 'verify') &&
           HiveStorage.isSuperAdmin) {
         emit(current.copyWith(
-          errorMessage: 'Admin does not have access to stability check.',
+          errorMessage: 'Admin Does Not Have Access To Stability Check.',
           isSaving: false,
         ));
         return;
@@ -177,7 +177,7 @@ class TransitionDetailBloc extends Bloc<TransitionDetailEvent, TransitionDetailS
       if (current.response.ldPreview.kickoff.isWithClientYes &&
           current.response.ldPreview.kickoff.date.trim().isEmpty) {
         emit(current.copyWith(
-          errorMessage: 'Kick-Off Date is mandatory when Kick-Off with Client is Yes.',
+          errorMessage: 'Kick-Off Date Is Mandatory When Kick-Off With Client Is Yes.',
           isSaving: false,
         ));
         return;
@@ -213,11 +213,11 @@ class TransitionDetailBloc extends Bloc<TransitionDetailEvent, TransitionDetailS
           nextStep = 4;
         }
 
-        String message = 'Progress saved successfully';
+        String message = 'Progress Saved Successfully';
         if (event.action == 'stability') {
-          message = 'Submitted for Stability Check';
+          message = 'Submitted For Stability Check';
         } else if (event.action == 'verify') {
-          message = 'Stability successfully verified!';
+          message = 'Stability Successfully Verified!';
         }
 
         emit(current.copyWith(
@@ -227,7 +227,7 @@ class TransitionDetailBloc extends Bloc<TransitionDetailEvent, TransitionDetailS
           actionMessage: message,
         ));
       } catch (e) {
-        String errorMsg = 'Failed to save transition. Please try again.';
+        String errorMsg = 'Failed To Save Transition. Please Try Again.';
         if (e is DioException) {
           final res = e.response;
           if (res?.data != null) {
@@ -245,7 +245,7 @@ class TransitionDetailBloc extends Bloc<TransitionDetailEvent, TransitionDetailS
               errorMsg = data;
             }
           } else if (res?.statusCode == 422) {
-            errorMsg = 'Validation error: Please ensure all required fields are filled (e.g. Kick-Off Date).';
+            errorMsg = 'Validation Error: Please Ensure All Required Fields Are Filled (E.G. Kick-Off Date).';
           } else if (e.message != null && e.message!.isNotEmpty) {
             errorMsg = e.message!;
           }
@@ -296,10 +296,10 @@ class TransitionDetailBloc extends Bloc<TransitionDetailEvent, TransitionDetailS
             ldPreview: preview.copyWith(internal: updatedInternal),
           ),
           isSaving: false,
-          actionMessage: 'Issue raised successfully for ${event.key}!',
+          actionMessage: 'Issue Raised Successfully For ${event.key}!',
         ));
       } catch (e) {
-        String errorMsg = 'Failed to save transition. Please try again.';
+        String errorMsg = 'Failed To Save Transition. Please Try Again.';
         if (e is DioException) {
           final res = e.response;
           if (res?.data != null) {
@@ -317,7 +317,7 @@ class TransitionDetailBloc extends Bloc<TransitionDetailEvent, TransitionDetailS
               errorMsg = data;
             }
           } else if (res?.statusCode == 422) {
-            errorMsg = 'Validation error: Please ensure all required fields are filled (e.g. Kick-Off Date).';
+            errorMsg = 'Validation Error: Please Ensure All Required Fields Are Filled (E.G. Kick-Off Date).';
           } else if (e.message != null && e.message!.isNotEmpty) {
             errorMsg = e.message!;
           }
@@ -357,10 +357,10 @@ class TransitionDetailBloc extends Bloc<TransitionDetailEvent, TransitionDetailS
         emit(current.copyWith(
           response: current.response.copyWith(site: updatedSite),
           isSaving: false,
-          actionMessage: 'Manpower updated successfully',
+          actionMessage: 'Manpower Updated Successfully',
         ));
       } catch (e) {
-        String errorMsg = 'Failed to update manpower. Please try again.';
+        String errorMsg = 'Failed To Update Manpower. Please Try Again.';
         if (e is DioException) {
           final res = e.response;
           if (res?.data != null) {

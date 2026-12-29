@@ -271,7 +271,7 @@ void main() {
       expect(find.text('Tablet Page 12'), findsOneWidget);
 
       // Collapse sidebar button toggles sidebar width
-      final collapseButton = find.byTooltip('Collapse sidebar');
+      final collapseButton = find.byTooltip('Collapse Sidebar');
       expect(collapseButton, findsOneWidget);
       await tester.tap(collapseButton);
       await tester.pumpAndSettle();

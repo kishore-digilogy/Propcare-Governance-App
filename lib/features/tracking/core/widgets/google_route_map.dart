@@ -130,7 +130,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
         return address;
       }
       // Always show address (or locating) — never bare lat/lng in this bubble.
-      return 'Locating address…';
+      return 'Locating Address…';
     }
 
     return _coordLabel(cur);
@@ -578,7 +578,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
           ),
           infoWindow: InfoWindow(
             title: 'Office',
-            snippet: '${widget.office.radiusMeters.round()} m radius',
+            snippet: '${widget.office.radiusMeters.round()} m Radius',
           ),
         ),
         if (widget.current != null)
@@ -589,7 +589,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
               BitmapDescriptor.hueAzure,
             ),
             infoWindow: InfoWindow(
-              title: 'You are here',
+              title: 'You Are Here',
               snippet: _currentLocationLabel(),
             ),
           ),
@@ -638,7 +638,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
         icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
         infoWindow: InfoWindow(
           title: widget.office.name,
-          snippet: 'Office · ${widget.office.radiusMeters.round()} m radius',
+          snippet: 'Office · ${widget.office.radiusMeters.round()} m Radius',
         ),
       ),
       for (final site in widget.sites)
@@ -673,7 +673,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
                   widget.stationaryEvents[i].latitude,
                   widget.stationaryEvents[i].longitude,
                 ) ??
-                'Hold at ${Fmt.time(widget.stationaryEvents[i].startAt)}',
+                'Hold At ${Fmt.time(widget.stationaryEvents[i].startAt)}',
           ),
         ),
       ],
@@ -685,13 +685,13 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
             BitmapDescriptor.hueGreen,
           ),
           infoWindow: InfoWindow(
-            title: 'Office Check-in',
+            title: 'Office Check-In',
             snippet:
                 GeoAddressService.instance.getCached(
                   widget.route.first.latitude,
                   widget.route.first.longitude,
                 ) ??
-                'Session started here',
+                'Session Started Here',
           ),
         ),
         Marker(
@@ -699,13 +699,13 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
           position: _latLng(widget.route.last),
           icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
           infoWindow: InfoWindow(
-            title: 'Check-out / Latest',
+            title: 'Check-Out / Latest',
             snippet:
                 GeoAddressService.instance.getCached(
                   widget.route.last.latitude,
                   widget.route.last.longitude,
                 ) ??
-                'Session ended here',
+                'Session Ended Here',
           ),
         ),
       ],
@@ -753,7 +753,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
             BitmapDescriptor.hueAzure,
           ),
           infoWindow: InfoWindow(
-            title: 'You are here',
+            title: 'You Are Here',
             snippet: GeoAddressService.instance.getCached(
               widget.current!.latitude,
               widget.current!.longitude,
@@ -1108,7 +1108,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  'You are here',
+                                  'You Are Here',
                                   textAlign: TextAlign.center,
                                   style: GoogleFonts.poppins(
                                     fontSize: 12.5,
@@ -1213,7 +1213,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
                           : _mapType == MapType.hybrid
                           ? Icons.satellite_alt_rounded
                           : Icons.map_rounded,
-                      tooltip: 'Map layer: ${_mapType.name.toUpperCase()}',
+                      tooltip: 'Map Layer: ${_mapType.name.toUpperCase()}',
                       onTap: _cycleMapType,
                     ),
                     const SizedBox(width: 6),
@@ -1222,7 +1222,7 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
                           ? Icons.fullscreen_exit_rounded
                           : Icons.fullscreen_rounded,
                       tooltip:
-                          _expandedHeight ? 'Collapse map' : 'Expand map',
+                          _expandedHeight ? 'Collapse Map' : 'Expand Map',
                       onTap: () {
                         setState(() => _expandedHeight = !_expandedHeight);
                         Future.delayed(
@@ -1243,14 +1243,14 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
                 children: [
                   _MapActionButton(
                     icon: Icons.add_rounded,
-                    tooltip: 'Zoom in',
+                    tooltip: 'Zoom In',
                     onTap: () =>
                         _controller?.animateCamera(CameraUpdate.zoomIn()),
                   ),
                   const SizedBox(height: 6),
                   _MapActionButton(
                     icon: Icons.remove_rounded,
-                    tooltip: 'Zoom out',
+                    tooltip: 'Zoom Out',
                     onTap: () =>
                         _controller?.animateCamera(CameraUpdate.zoomOut()),
                   ),
@@ -1258,8 +1258,8 @@ class _GoogleRouteMapState extends State<GoogleRouteMap> {
                   _MapActionButton(
                     icon: Icons.my_location_rounded,
                     tooltip: widget.officeOnly
-                        ? 'Center on my location'
-                        : 'Fit route',
+                        ? 'Center On My Location'
+                        : 'Fit Route',
                     accent: true,
                     onTap: _fitBounds,
                   ),

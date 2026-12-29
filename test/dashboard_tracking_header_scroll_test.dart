@@ -89,7 +89,7 @@ void main() {
     );
 
     // Immediately after first pump (before background sync finishes), Check in is shown without spinner
-    expect(find.text('Check in'), findsOneWidget);
+    expect(find.text('Check In'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
 
     // Scroll down past collapse threshold and back up
@@ -98,7 +98,7 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, 400));
     await tester.pump();
 
-    expect(find.text('Check in'), findsOneWidget);
+    expect(find.text('Check In'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(tester.takeException(), isNull);
 

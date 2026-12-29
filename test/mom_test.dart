@@ -321,7 +321,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Breadcrumb and Detail header
-      expect(find.text('All sites'), findsOneWidget);
+      expect(find.text('All Sites'), findsOneWidget);
       expect(find.text('Pick A Visit To Send Or Review MOM.'), findsOneWidget);
 
       // Visit Selector / Summary / Metric / Status-Role overview is hidden for now
@@ -343,7 +343,7 @@ void main() {
       expect(find.text('Ceiling Lights Free From Dust & Cobwebs'), findsOneWidget);
 
       // Tap Back to return to sites list
-      await tester.tap(find.text('All sites'));
+      await tester.tap(find.text('All Sites'));
       await tester.pumpAndSettle();
 
       expect(find.text('Send MOM Mail For Completed Governance Visits.'), findsOneWidget);

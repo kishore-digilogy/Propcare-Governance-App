@@ -142,11 +142,11 @@ class LiveTrackingItemModel {
   static String normalizeTitle(String? raw, {required bool hasActivity}) {
     final trimmed = raw?.trim() ?? '';
     if (trimmed.isEmpty || trimmed.toLowerCase() == 'null') {
-      return hasActivity ? 'Visit' : 'Daily check-in';
+      return hasActivity ? 'Visit' : 'Daily Check-In';
     }
     final lower = trimmed.toLowerCase();
     if (lower == 'daily site check-in' || lower == 'daily site check in') {
-      return 'Daily check-in';
+      return 'Daily Check-In';
     }
     return trimmed;
   }

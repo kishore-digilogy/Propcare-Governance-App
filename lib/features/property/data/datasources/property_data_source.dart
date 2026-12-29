@@ -27,13 +27,13 @@ class PropertyRemoteDataSourceImpl implements PropertyRemoteDataSource {
     // TODO: replace with real HTTP call
     // final response = await dio.get('/properties');
     // return (response.data as List).map(PropertyModel.fromJson).toList();
-    throw const ServerException(message: 'Not implemented yet.');
+    throw const ServerException(message: 'Not Implemented Yet.');
   }
 
   @override
   Future<PropertyModel> getPropertyById(String id) async {
     // TODO: replace with real HTTP call
-    throw const ServerException(message: 'Not implemented yet.');
+    throw const ServerException(message: 'Not Implemented Yet.');
   }
 }
 
@@ -44,7 +44,7 @@ class PropertyLocalDataSourceImpl implements PropertyLocalDataSource {
   @override
   Future<List<PropertyModel>> getCachedProperties() async {
     // TODO: read from local storage
-    throw const CacheException(message: 'No cached data.');
+    throw const CacheException(message: 'No Cached Data.');
   }
 
   @override

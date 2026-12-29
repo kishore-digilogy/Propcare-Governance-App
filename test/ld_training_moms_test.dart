@@ -118,7 +118,7 @@ void main() {
     expect(find.text('Pending MOM'), findsOneWidget);
     expect(find.text('Completed MOM'), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
-    expect(find.text('No completed MOM'), findsOneWidget);
+    expect(find.text('No Completed MOM'), findsOneWidget);
 
     await tester.tap(find.text('Pending MOM'));
     await tester.pump();
@@ -126,8 +126,8 @@ void main() {
     expect(find.text('Apple'), findsOneWidget);
     expect(find.text('L&D Training'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);
-    expect(find.text('Showing 1–1 of 1'), findsNothing);
-    expect(find.text('Page 1 of 1'), findsNothing);
+    expect(find.text('Showing 1–1 Of 1'), findsNothing);
+    expect(find.text('Page 1 Of 1'), findsNothing);
   });
 
   testWidgets('L&D MOM pending list paginates after the first 10 sites',
@@ -169,15 +169,15 @@ void main() {
 
     expect(find.text('Site 0'), findsOneWidget);
     expect(find.text('Site 10'), findsNothing);
-    expect(find.text('Showing 1–10 of 11'), findsOneWidget);
+    expect(find.text('Showing 1–10 Of 11'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Next page'));
+    await tester.tap(find.byTooltip('Next Page'));
     await tester.pump();
 
     expect(find.text('Site 10'), findsOneWidget);
     expect(find.text('Site 0'), findsNothing);
-    expect(find.text('Showing 11–11 of 11'), findsOneWidget);
-    expect(find.text('Page 2 of 2'), findsOneWidget);
+    expect(find.text('Showing 11–11 Of 11'), findsOneWidget);
+    expect(find.text('Page 2 Of 2'), findsOneWidget);
   });
 
   testWidgets('sending L&D MOM refreshes pending and completed counts',

@@ -242,7 +242,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Only CRRM A can edit and submit this activity.'),
+    expect(find.text('Only CRRM A Can Edit And Submit This Activity.'),
         findsOneWidget);
   });
 
@@ -275,7 +275,7 @@ void main() {
 
     expect(
       find.text(
-        'Only ${HiveStorage.scmEquipmentDisplayLabel} role can edit and submit this activity.',
+        'Only ${HiveStorage.scmEquipmentDisplayLabel} Role Can Edit And Submit This Activity.',
       ),
       findsOneWidget,
     );

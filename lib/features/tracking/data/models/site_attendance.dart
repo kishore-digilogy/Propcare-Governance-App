@@ -8,7 +8,7 @@ enum SiteVisitStatus {
 
   String get dbValue => name;
   bool get isActive => this == SiteVisitStatus.active;
-  String get label => isActive ? 'On site' : 'Completed';
+  String get label => isActive ? 'On Site' : 'Completed';
 }
 
 class SiteAttendance {

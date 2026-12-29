@@ -1003,7 +1003,7 @@ class _LocationTrackingDetailPageState
             title: 'Travel Start · ${item.userName}',
             snippet: _selectedTravelStartAt != null
                 ? Fmt.time(_selectedTravelStartAt)
-                : 'Start of travel',
+                : 'Start Of Travel',
           ),
           icon: BitmapDescriptor.defaultMarkerWithHue(
             BitmapDescriptor.hueAzure,
@@ -1026,7 +1026,7 @@ class _LocationTrackingDetailPageState
               title: 'Travel End · ${item.userName}',
               snippet: _selectedTravelEndAt != null
                   ? Fmt.time(_selectedTravelEndAt)
-                  : 'End of travel',
+                  : 'End Of Travel',
             ),
             icon: BitmapDescriptor.defaultMarkerWithHue(
               BitmapDescriptor.hueBlue,
@@ -1158,7 +1158,7 @@ class _LocationTrackingDetailPageState
             position: livePos,
             infoWindow: InfoWindow(
               title: item.userName,
-              snippet: 'On duty · live tracking',
+              snippet: 'On Duty · Live Tracking',
             ),
             icon: _iconLive ??
                 BitmapDescriptor.defaultMarkerWithHue(
@@ -1415,7 +1415,7 @@ class _LocationTrackingDetailPageState
                         liveLabel: _selectedTravelPoints != null
                             ? 'Travel · ${_selectedTravelStartAt != null ? Fmt.time(_selectedTravelStartAt) : 'Start'} → ${_selectedTravelEndAt != null ? Fmt.time(_selectedTravelEndAt) : 'End'}'
                             : item.isLive
-                                ? 'Live · current location'
+                                ? 'Live · Current Location'
                                 : 'Route',
                         onMapCreated: (c) => _mapController = c,
                         onFullscreen: _openFullscreenMap,
@@ -1846,7 +1846,7 @@ class _MapCardState extends State<_MapCard> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Full screen',
+                  tooltip: 'Full Screen',
                   onPressed: widget.supportsMaps ? widget.onFullscreen : null,
                   icon: const Icon(
                     Icons.fullscreen_rounded,
@@ -1912,7 +1912,7 @@ class _MapCardState extends State<_MapCard> {
                   )
                 : Center(
                     child: Text(
-                      '${widget.pointCount} route points · maps unavailable on this platform',
+                      '${widget.pointCount} Route Points · Maps Unavailable On This Platform',
                       style: GoogleFonts.outfit(color: AppColors.grey),
                     ),
                   ),
@@ -1924,12 +1924,12 @@ class _MapCardState extends State<_MapCard> {
                 Expanded(
                   child: Text(
                     widget.isRoadSnapped && widget.pointCount >= 2
-                        ? '${widget.pointCount} points · road snapped'
+                        ? '${widget.pointCount} Points · Road Snapped'
                         : widget.rawPointCount >= 2
-                            ? '${widget.rawPointCount} GPS points'
+                            ? '${widget.rawPointCount} GPS Points'
                             : widget.rawPointCount == 1
-                                ? '1 GPS point recorded'
-                                : 'No route points yet',
+                                ? '1 GPS Point Recorded'
+                                : 'No Route Points Yet',
                     style: GoogleFonts.outfit(
                       fontSize: 11.5,
                       color: AppColors.grey,
@@ -1941,7 +1941,7 @@ class _MapCardState extends State<_MapCard> {
                       widget.supportsMaps ? widget.onFullscreen : null,
                   icon: const Icon(Icons.open_in_full_rounded, size: 16),
                   label: Text(
-                    'Full screen',
+                    'Full Screen',
                     style: GoogleFonts.outfit(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -2123,7 +2123,7 @@ class _FullscreenRouteMapPageState extends State<_FullscreenRouteMapPage> {
             )
           else
             const Center(
-              child: Text('Maps unavailable on this platform'),
+              child: Text('Maps Unavailable On This Platform'),
             ),
           SafeArea(
             child: Align(
@@ -2185,7 +2185,7 @@ class _FullscreenRouteMapPageState extends State<_FullscreenRouteMapPage> {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Fit route',
+                          tooltip: 'Fit Route',
                           onPressed: _fitBounds,
                           icon: const Icon(Icons.fit_screen_rounded),
                         ),
@@ -2224,7 +2224,7 @@ class _LiveCurrentPointCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Current location',
+            'Current Location',
             style: GoogleFonts.outfit(
               fontSize: 20,
               fontWeight: FontWeight.w700,
@@ -2234,8 +2234,8 @@ class _LiveCurrentPointCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             hasPoint
-                ? 'Live session — showing the latest point only. Full path appears after check-out.'
-                : 'Waiting for the current live GPS point…',
+                ? 'Live Session — Showing The Latest Point Only. Full Path Appears After Check-Out.'
+                : 'Waiting For The Current Live GPS Point…',
             style: GoogleFonts.outfit(
               fontSize: 12.5,
               fontWeight: FontWeight.w500,
@@ -2250,7 +2250,7 @@ class _LiveCurrentPointCard extends StatelessWidget {
           if (item.lastPingAt != null) ...[
             const SizedBox(height: 8),
             Text(
-              'Last update · ${Fmt.time(item.lastPingAt)}',
+              'Last Update · ${Fmt.time(item.lastPingAt)}',
               style: GoogleFonts.outfit(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -2313,8 +2313,8 @@ class _TimelineCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             events.isEmpty
-                ? 'No timeline events yet'
-                : '${events.length} events on this visit',
+                ? 'No Timeline Events Yet'
+                : '${events.length} Events On This Visit',
             style: GoogleFonts.outfit(
               fontSize: 12.5,
               fontWeight: FontWeight.w500,
@@ -2327,7 +2327,7 @@ class _TimelineCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 20),
               child: Center(
                 child: Text(
-                  'Waiting for GPS trail…',
+                  'Waiting For GPS Trail…',
                   style: GoogleFonts.outfit(color: AppColors.grey),
                 ),
               ),
@@ -2376,7 +2376,7 @@ class _TimelineCard extends StatelessWidget {
                               if (e.badge == 'TRAVEL' && e.endAt != null) ...[
                                 const SizedBox(height: 2),
                                 Text(
-                                  'to ${Fmt.time(e.endAt)}',
+                                  'To ${Fmt.time(e.endAt)}',
                                   style: GoogleFonts.outfit(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w500,
@@ -2458,7 +2458,7 @@ class _TimelineCard extends StatelessWidget {
                                   if (isSelectedTravel) ...[
                                     const SizedBox(height: 3),
                                     Text(
-                                      'Blue route shown · tap again for full route',
+                                      'Blue Route Shown · Tap Again For Full Route',
                                       style: GoogleFonts.outfit(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w600,
@@ -2516,7 +2516,7 @@ class _TimelineCard extends StatelessWidget {
                                       latitude: e.latitude,
                                       longitude: e.longitude,
                                       showCoordinatesFallback: false,
-                                      fallbackText: 'Resolving address…',
+                                      fallbackText: 'Resolving Address…',
                                       maxLines: 8,
                                       overflow: TextOverflow.visible,
                                       style: GoogleFonts.outfit(
@@ -2620,7 +2620,7 @@ class _PunchDetailCard extends StatelessWidget {
                 Text(
                   hasReading
                       ? '${event.odometerReading} km'
-                      : (hasPhoto ? 'Photo attached' : 'Not provided'),
+                      : (hasPhoto ? 'Photo Attached' : 'Not Provided'),
                   style: GoogleFonts.outfit(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -2848,7 +2848,7 @@ class _OdometerPhotoPreviewState extends State<_OdometerPhotoPreview> {
                       ? Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           child: Text(
-                            'Odometer photo unavailable',
+                            'Odometer Photo Unavailable',
                             textAlign: TextAlign.center,
                             style: GoogleFonts.outfit(
                               fontSize: 12.5,

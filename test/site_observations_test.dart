@@ -491,7 +491,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         // Return to list and test Delete report
-        await tester.tap(find.text('All reports'));
+        await tester.tap(find.text('All Reports'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
@@ -534,7 +534,7 @@ void main() {
 
         // Fill Inspector Name
         await tester.enterText(
-          find.widgetWithText(TextField, 'Enter inspector name'),
+          find.widgetWithText(TextField, 'Enter Inspector Name'),
           'Ganga Ganesh',
         );
 

@@ -49,13 +49,13 @@ String activityEditDeniedMessage({
   required String? assignedToName,
 }) {
   if (isSharedRoleActivity(activityRole)) {
-    return 'Only ${sharedRoleAccessLabel(activityRole)} role can edit and submit this activity.';
+    return 'Only ${sharedRoleAccessLabel(activityRole)} Role Can Edit And Submit This Activity.';
   }
   final assignee = assignedToName?.trim() ?? '';
   if (assignee.isNotEmpty) {
-    return 'Only $assignee can edit and submit this activity.';
+    return 'Only $assignee Can Edit And Submit This Activity.';
   }
-  return 'View only — Site Visit and MOM can be completed only by the assigned SPOC.';
+  return 'View Only — Site Visit And MOM Can Be Completed Only By The Assigned SPOC.';
 }
 
 /// Whether the current user can edit/submit this activity.

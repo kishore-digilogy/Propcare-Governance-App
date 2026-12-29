@@ -37,7 +37,7 @@ class ActivityPickerBottomSheet extends StatefulWidget {
   static Future<SiteActivityItemModel?> show(
     BuildContext context, {
     String title = 'Select Governance Activity',
-    String subtitle = 'Choose your destination site visit to perform GPS inspection and complete visit.',
+    String subtitle = 'Choose Your Destination Site Visit To Perform GPS Inspection And Complete Visit.',
     required List<SiteActivityItemModel> activities,
     SiteActivityItemModel? selectedActivity,
     bool allowCompletedSelection = false,
@@ -202,8 +202,8 @@ class _ActivityPickerBottomSheetState extends State<ActivityPickerBottomSheet> {
                 ),
                 child: Text(
                   _searchQuery.isNotEmpty
-                      ? '$totalCount matches'
-                      : '${widget.activities.length} visits',
+                      ? '$totalCount Matches'
+                      : '${widget.activities.length} Visits',
                   style: GoogleFonts.outfit(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -240,7 +240,7 @@ class _ActivityPickerBottomSheetState extends State<ActivityPickerBottomSheet> {
               decoration: InputDecoration(
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                hintText: 'Search site, activity, code, or role...',
+                hintText: 'Search Site, Activity, Code, Or Role...',
                 hintStyle: GoogleFonts.outfit(
                   fontSize: 13,
                   color: const Color(0xFF94A3B8),
@@ -286,8 +286,8 @@ class _ActivityPickerBottomSheetState extends State<ActivityPickerBottomSheet> {
                   const SizedBox(height: 8),
                   Text(
                     _searchQuery.isNotEmpty
-                        ? 'No governance visits match "$_searchQuery"'
-                        : 'No assigned activities found.',
+                        ? 'No Governance Visits Match "$_searchQuery"'
+                        : 'No Assigned Activities Found.',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.outfit(
                       fontSize: 13,
@@ -546,7 +546,7 @@ class _ActivityPickerBottomSheetState extends State<ActivityPickerBottomSheet> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Showing $startDisplay–$endDisplay of $totalCount visits',
+                    'Showing $startDisplay–$endDisplay Of $totalCount Visits',
                     style: GoogleFonts.outfit(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,

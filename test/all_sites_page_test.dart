@@ -174,7 +174,7 @@ void main() {
 
     // Verify Title & Subtitle
     expect(find.text('All Sites'), findsWidgets);
-    expect(find.text('Site master · access is filtered to your geography scope'), findsOneWidget);
+    expect(find.text('Site Master · Your Geography Scope'), findsOneWidget);
 
     // Verify Export and Create buttons are ABSENT as requested
     expect(find.text('Export'), findsNothing);
@@ -184,7 +184,7 @@ void main() {
     // Verify Metric Tabs
     expect(find.text('Live Sites'), findsOneWidget);
     expect(find.text('Transition'), findsOneWidget);
-    expect(find.text('Special attention'), findsOneWidget);
+    expect(find.text('Special Attention'), findsOneWidget);
     expect(find.text('Draft'), findsOneWidget);
 
     // Verify Site Item row info

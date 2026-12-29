@@ -88,7 +88,7 @@ class PeriodPresetChips extends StatelessWidget {
         if (selected == 'overall') ...[
           const SizedBox(height: 4),
           Text(
-            'Showing all activities (no date filter)',
+            'Showing All Activities (No Date Filter)',
             style: GoogleFonts.outfit(
               fontSize: 11,
               color: AppColors.primary.withValues(alpha: 0.85),

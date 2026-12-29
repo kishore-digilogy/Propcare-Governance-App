@@ -480,9 +480,9 @@ void main() {
       expect(find.text('To *'), findsOneWidget);
       expect(find.text('Cc'), findsOneWidget);
       expect(find.text('Subject *'), findsOneWidget);
-      expect(find.text('Attach file'), findsOneWidget);
-      expect(find.text('Attach photo'), findsOneWidget);
-      expect(find.text('Send email'), findsWidgets);
+      expect(find.text('Attach File'), findsOneWidget);
+      expect(find.text('Attach Photo'), findsOneWidget);
+      expect(find.text('Send Email'), findsWidgets);
 
       // Checklist / Visit Details / Complete -> Send MOM must NOT appear
       expect(find.textContaining('Walk Around Checklist', findRichText: true), findsNothing);
@@ -500,14 +500,14 @@ void main() {
       await tester.tap(find.widgetWithText(OutlinedButton, 'Add').first);
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Send email').last);
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Send email').last);
+      await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Send Email').last);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Send Email').last);
       await tester.pumpAndSettle();
 
       expect(mockSource.lastSentEmailPayload, isNotNull);
       expect(mockSource.lastSentEmailPayload!['to'], contains('lead@digilogy.co'));
       expect(mockSource.lastSentEmailPayload!['points'], isEmpty);
-      expect(find.text('Email Sent to Recipients'), findsOneWidget);
+      expect(find.text('Email Sent To Recipients'), findsOneWidget);
 
       // Back returns to MMR / MIS list
       await tester.ensureVisible(find.text('Back'));

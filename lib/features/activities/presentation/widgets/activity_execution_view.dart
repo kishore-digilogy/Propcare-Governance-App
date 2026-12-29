@@ -16,7 +16,6 @@ import '../../../../core/widgets/app_snack_bar.dart';
 import '../../../mom/data/datasources/governance_tickets_remote_datasource.dart';
 import '../../../mom/data/models/governance_ticket_model.dart';
 import '../../../mom/data/mom_departments.dart';
-import '../../../mom/presentation/checklist_no_mom_points.dart';
 import '../../../mom/presentation/mom_list_refresh.dart';
 import '../../../mom/presentation/widgets/mom_ticket_widgets.dart';
 import '../../../mom/presentation/widgets/multi_email_chip_input.dart';
@@ -257,7 +256,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     } else if (act.isRrActivity) {
       defaultSubject = 'R&R Activity - ${site.name} - $formattedDate';
     } else {
-      defaultSubject = 'Site walkaround MOM - ${site.name} - $formattedDate';
+      defaultSubject = 'Site Walkaround MOM - ${site.name} - $formattedDate';
     }
     _subjectController = TextEditingController(text: defaultSubject);
 
@@ -278,9 +277,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     }
     _pointControllers.clear();
     _points = [];
-    _addMomPoints(mom, act);
-    _seedChecklistNoPoints();
-    _hydrateTicketsFromMomPoints();
     _syncPointControllers();
 
     // Closing Email Text — default to current user name from local storage
@@ -290,149 +286,6 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     _closingController = TextEditingController(text: defaultClosing);
 
     _loadTickets();
-  }
-
-  Map<String, String> _pointMapFromMomJson(Map p) {
-    final parsed = MomPointModel.fromJson(Map<String, dynamic>.from(p));
-    return _pointMapFromMomPoint(parsed);
-  }
-
-  Map<String, String> _pointMapFromMomPoint(MomPointModel mp) {
-    return {
-      'id': mp.id,
-      'point': mp.point,
-      'department': momDepartmentLabel(mp.department),
-      'targetDate': mp.targetDate,
-      'status': mp.status,
-      'issueId': mp.resolvedTicketId ?? '',
-      'raiseTicket': mp.hasRaisedTicket.toString(),
-      'ticketRaisedAt': mp.ticketRaisedAt ?? '',
-    };
-  }
-
-  void _addMomPoints(Map mom, dynamic act) {
-    if (act.momPoints.isNotEmpty) {
-      for (final mp in act.momPoints) {
-        _points.add(_pointMapFromMomPoint(mp));
-      }
-      return;
-    }
-    if (mom['points'] is List && (mom['points'] as List).isNotEmpty) {
-      for (final p in mom['points'] as List) {
-        if (p is Map) {
-          _points.add(_pointMapFromMomJson(p));
-        }
-      }
-    }
-  }
-
-  String _titleForChecklistKey(String key) {
-    final act = widget.activityDetail.activity;
-    for (final item in act.template) {
-      if (item.key == key && item.title.trim().isNotEmpty) return item.title;
-    }
-    for (final row in MachineryPpmCatalog.expandAll(
-      widget.activityDetail.site.ppmMachinery,
-    )) {
-      if (row.key == key) return row.title;
-    }
-    for (final answer in act.answers) {
-      if (answer.key == key && answer.title.trim().isNotEmpty) {
-        return answer.title;
-      }
-    }
-    return key;
-  }
-
-  /// While MOM is still open, copy checklist "No" rows into Points Discussed.
-  void _seedChecklistNoPoints() {
-    final act = widget.activityDetail.activity;
-    if (!act.isCompleted || act.isMomSent) return;
-
-    final answers = <Map<String, dynamic>>[
-      for (final answer in act.answers) answer.toJson(),
-    ];
-
-    // Complete can open MOM before the refreshed answers payload lands.
-    void addLocalIssue(String key) {
-      if (!isChecklistNoStatus(_checklistStatus[key])) return;
-      final already = answers.any((a) => a['key']?.toString() == key);
-      if (already) return;
-      answers.add({
-        'key': key,
-        'title': _titleForChecklistKey(key),
-        'status': 'ISSUE',
-        'remarks': _remarksControllers[key]?.text.trim() ?? '',
-      });
-    }
-
-    for (final item in act.template) {
-      addLocalIssue(item.key);
-    }
-    if (act.isMachineTechnician) {
-      for (final row in MachineryPpmCatalog.expandAll(
-        widget.activityDetail.site.ppmMachinery,
-      )) {
-        addLocalIssue(row.key);
-      }
-    }
-
-    final existing = {
-      for (final point in _points)
-        (point['point'] ?? '').trim().toLowerCase(),
-    };
-    final today = DateTime.now().toIso8601String().split('T').first;
-    var added = false;
-    for (final item in checklistNoMomPointsFromAnswers(
-      answers,
-      titleForKey: _titleForChecklistKey,
-    )) {
-      if (!existing.add(item.text.toLowerCase())) continue;
-      _points.add({
-        'id': 'p-checklist-${item.key.isNotEmpty ? item.key : _points.length}',
-        'point': item.text,
-        'department': '',
-        'targetDate': today,
-        'status': 'OPEN',
-        'issueId': '',
-        'raiseTicket': 'false',
-        'ticketRaisedAt': '',
-      });
-      added = true;
-    }
-    if (added) _syncPointControllers();
-  }
-
-  void _hydrateTicketsFromMomPoints() {
-    final act = widget.activityDetail.activity;
-    final extras = <GovernanceTicketModel>[];
-    for (final mp in act.momPoints) {
-      if (!mp.hasRaisedTicket) continue;
-      final existing = findTicketForPoint(
-        _tickets,
-        mp.id,
-        issueId: mp.resolvedTicketId,
-        issueDescription: mp.point,
-      );
-      if (existing != null) continue;
-      final stub = ticketFromMomPointFields(
-        pointId: mp.id,
-        point: mp.point,
-        department: mp.department,
-        targetDate: mp.targetDate,
-        activityId: act.id,
-        issueId: mp.issueId,
-        momTicketId: mp.momTicketId,
-        raiseTicket: mp.raiseTicket,
-        internalSaved: mp.internalSaved,
-        ticketStatus: mp.ticketStatus,
-        ticketApiStatus: mp.ticketApiStatus,
-        ticketRaisedAt: mp.ticketRaisedAt,
-      );
-      if (stub != null) extras.add(stub);
-    }
-    if (extras.isEmpty) return;
-    _tickets = uniqueGovernanceTickets([..._tickets, ...extras]);
   }
 
   @override
@@ -457,10 +310,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     if (justCompleted && !newAct.isMomSent && _currentStep != 1) {
       _currentStep = 1;
     }
-    if (justCompleted && !newAct.isMomSent) {
-      _seedChecklistNoPoints();
-    }
-    // After Complete, load ticket statuses for Points Discussed (CREATED/FAILED).
+    // After Complete, load Points Discussed from the tickets API.
     if (justCompleted) {
       _loadTickets();
       Future<void>.delayed(const Duration(milliseconds: 600), () {
@@ -484,24 +334,12 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       if (newAct.isMomSent && !oldAct.isMomSent) {
         setState(() {
           _attachments = List.of(newAct.momAttachments);
-          _points.clear();
-          _addMomPoints(newAct.mom, newAct);
-          _hydrateTicketsFromMomPoints();
-          _syncPointControllers();
         });
         _loadTickets();
         Future<void>.delayed(const Duration(milliseconds: 600), () {
           if (mounted) _loadTickets();
         });
-      } else if (!newAct.isMomSent &&
-          newAct.momPoints.isNotEmpty &&
-          _points.isEmpty) {
-        for (final mp in newAct.momPoints) {
-          _points.add(_pointMapFromMomPoint(mp));
-        }
-        _seedChecklistNoPoints();
-        _hydrateTicketsFromMomPoints();
-        _syncPointControllers();
+      } else if (!newAct.isMomSent && _points.isEmpty) {
         _loadTickets();
       } else if (oldAct.momPoints != newAct.momPoints) {
         // Mark done / reopen: patch local point status only — no tickets GET.
@@ -518,8 +356,18 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         final sameText = (p['point'] ?? '').trim().toLowerCase() ==
             mp.point.trim().toLowerCase();
         if (!sameId && !sameText) continue;
-        if (p['status'] != mp.status) {
-          p['status'] = mp.status;
+        // Ticket status is the source of truth for Completed / Pending.
+        final ticket = findTicketForPoint(
+          _tickets,
+          p['id'],
+          issueId: p['issueId'],
+          issueDescription: p['point'],
+        );
+        final nextStatus = ticket != null
+            ? (ticket.isCompleted ? 'DONE' : 'OPEN')
+            : mp.status;
+        if (p['status'] != nextStatus) {
+          p['status'] = nextStatus;
           changed = true;
         }
         if (isMomPointId(mp.id) && p['id'] != mp.id) {
@@ -541,49 +389,37 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           await _ticketsDs.getActivityTickets(activityId: activityId);
       if (!mounted) return;
       setState(() {
-        _tickets = uniqueGovernanceTickets(list);
-        _hydrateTicketsFromMomPoints();
+        final unique = uniqueGovernanceTickets(list);
+        _tickets = [
+          ...unique.where((t) => t.showAsRaised),
+          ...unique.where((t) => !t.showAsRaised),
+        ];
         _ticketsLoading = false;
-        if (act.isMomSent) {
-          if (_tickets.isEmpty) {
-            _points = [];
-            _addMomPoints(act.mom, act);
-            _hydrateTicketsFromMomPoints();
-            _syncPointControllers();
-          } else {
-            _replacePointsFromTickets();
-            if (_points.isEmpty) {
-              _addMomPoints(act.mom, act);
-              _hydrateTicketsFromMomPoints();
-              _syncPointControllers();
-            }
-          }
-        } else {
-          if (_points.isEmpty) {
-            _addMomPoints(act.mom, act);
-          }
-          _seedChecklistNoPoints();
-          _linkTicketsToExistingPoints();
-          _seedPointsFromTickets();
-          _hydrateTicketsFromMomPoints();
-        }
+        _syncPointsFromTicketsApi();
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _tickets = [];
         _ticketsLoading = false;
-        if (_points.isEmpty) {
-          _addMomPoints(act.mom, act);
-        }
-        _seedChecklistNoPoints();
-        _syncPointControllers();
-        _hydrateTicketsFromMomPoints();
+        _syncPointsFromTicketsApi();
       });
     }
   }
 
-  void _replacePointsFromTickets() {
+  bool _isDraftPointMap(Map<String, String> p) {
+    if (_pointRaiseTicketFlag(p)) return false;
+    return true;
+  }
+
+  /// Displayed Points Discussed = tickets API rows, plus unsaved drafts while editing.
+  void _syncPointsFromTicketsApi() {
+    final drafts = _canEditMom
+        ? [
+            for (final p in _points)
+              if (_isDraftPointMap(p)) Map<String, String>.from(p),
+          ]
+        : <Map<String, String>>[];
     _points = [];
     for (final ticket in _tickets) {
       final description = ticket.issueDescription.trim();
@@ -601,86 +437,25 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         'ticketRaisedAt': ticket.createdAt ?? '',
       });
     }
+    for (final draft in drafts) {
+      final text = (draft['point'] ?? '').trim().toLowerCase();
+      final already = text.isNotEmpty &&
+          _points.any(
+            (p) => (p['point'] ?? '').trim().toLowerCase() == text,
+          );
+      if (already) continue;
+      _points.add(draft);
+    }
     _syncPointControllers();
   }
 
-  /// Attach governance tickets onto existing MOM points.
-  void _linkTicketsToExistingPoints() {
-    if (_tickets.isEmpty || _points.isEmpty) return;
-
-    var changed = false;
-    for (final p in _points) {
-      final byPoint = findTicketForPoint(_tickets, p['id']);
-      if (byPoint != null) {
-        p['issueId'] = byPoint.resolvedMomTicketId;
-        p['raiseTicket'] = 'true';
-        p['ticketRaisedAt'] = byPoint.createdAt ?? p['ticketRaisedAt'] ?? '';
-        changed = true;
-        continue;
-      }
-      final byIssue = findTicketForPoint(
-        _tickets,
-        p['id'],
-        issueId: p['issueId'],
-      );
-      if (byIssue != null) {
-        p['issueId'] = byIssue.resolvedMomTicketId;
-        p['raiseTicket'] = 'true';
-        p['ticketRaisedAt'] = byIssue.createdAt ?? p['ticketRaisedAt'] ?? '';
-        changed = true;
-        continue;
-      }
-      if (!_pointRaiseTicketFlag(p)) continue;
-      final byDesc = findTicketForPoint(
-        _tickets,
-        p['id'],
-        issueDescription: p['point'],
-      );
-      if (byDesc != null) {
-        p['issueId'] = byDesc.resolvedMomTicketId;
-        p['ticketRaisedAt'] = byDesc.createdAt ?? p['ticketRaisedAt'] ?? '';
-        changed = true;
-      }
-    }
-    if (changed) _syncPointControllers();
+  bool _pointShowsAsRaised(int index) {
+    return _ticketForEditablePoint(index)?.showAsRaised == true;
   }
 
-  /// Show tickets from GET `/activities/{id}/mom/tickets` even when MOM
-  /// points were not saved yet.
-  void _seedPointsFromTickets() {
-    if (_tickets.isEmpty) return;
-    var added = false;
-    for (final ticket in _tickets) {
-      final alreadyShown = _points.any((p) {
-        if ((ticket.pointId ?? '').isNotEmpty && p['id'] == ticket.pointId) {
-          return true;
-        }
-        if ((p['issueId'] ?? '').isNotEmpty &&
-            p['issueId'] == ticket.resolvedMomTicketId) {
-          return true;
-        }
-        final pointText = (p['point'] ?? '').trim().toLowerCase();
-        final ticketText = ticket.issueDescription.trim().toLowerCase();
-        return pointText.isNotEmpty && pointText == ticketText;
-      });
-      if (alreadyShown) continue;
-      final description = ticket.issueDescription.trim();
-      if (description.isEmpty) continue;
-      _points.add({
-        'id': (ticket.pointId ?? '').trim().isNotEmpty
-            ? ticket.pointId!.trim()
-            : ticket.resolvedMomTicketId,
-        'point': description,
-        'department': momDepartmentLabel(ticket.department),
-        'targetDate': ticket.targetDate,
-        'status': ticket.isCompleted ? 'DONE' : 'OPEN',
-        'issueId': ticket.resolvedMomTicketId,
-        'raiseTicket': 'true',
-        'ticketRaisedAt': ticket.createdAt ?? '',
-      });
-      added = true;
-    }
-    if (added) _syncPointControllers();
+  bool _showTicketGroupHeading(int index) {
+    if (index <= 0) return true;
+    return _pointShowsAsRaised(index) != _pointShowsAsRaised(index - 1);
   }
 
   GovernanceTicketModel? _ticketForEditablePoint(int index) {
@@ -1005,7 +780,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     final sendMom = _isSendMomCta(act);
     final isBusy = sendMom ? widget.isSendingMom : widget.isSubmittingVisit;
     final primaryLabel = isEmailOnly
-        ? 'Send email'
+        ? 'Send Email'
         : (sendMom ? 'Send MOM' : 'Complete');
     final primaryAction = isEmailOnly
         ? (_uploadingAttachments || widget.isSendingMom ? null : _sendEmailOnly)
@@ -1693,7 +1468,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                     padding: const EdgeInsets.symmetric(vertical: 24),
                     alignment: Alignment.center,
                     child: Text(
-                      'No checklist items configured for this activity.',
+                      'No Checklist Items Configured For This Activity.',
                       style: GoogleFonts.outfit(
                         fontSize: 13,
                         color: _kTextSecondary,
@@ -1842,7 +1617,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    'Please select Yes or No',
+                    'Please Select Yes Or No',
                     style: GoogleFonts.outfit(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
@@ -1897,7 +1672,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               Text(
                 () {
                   final clientMetLabel = _clientMet == null
-                      ? 'Not selected'
+                      ? 'Not Selected'
                       : (_clientMet! ? 'Yes' : 'No');
                   if (act.template.isNotEmpty) {
                     final answeredCount = act.template
@@ -1937,7 +1712,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
-            'Showing $visibleCount of $totalCount',
+            'Showing $visibleCount Of $totalCount',
             style: GoogleFonts.outfit(
               fontSize: 12,
               fontWeight: FontWeight.w500,
@@ -2073,7 +1848,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               child: Text(
-                'No machinery assigned on this site. Add machines under Services & Manpower, then reopen the visit.',
+                'No Machinery Assigned On This Site. Add Machines Under Services & Manpower, Then Reopen The Visit.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.outfit(
                   fontSize: 11.5,
@@ -2454,8 +2229,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       decoration: InputDecoration(
         isDense: true,
         hintText: isMissingRemarks
-            ? 'Remarks mandatory *'
-            : (isNo ? 'Remarks required *' : 'Optional'),
+            ? 'Remarks Mandatory *'
+            : (isNo ? 'Remarks Required *' : 'Optional'),
         hintStyle: GoogleFonts.outfit(
           fontSize: 11.5,
           fontWeight: isMissingRemarks ? FontWeight.w600 : FontWeight.w400,
@@ -2805,10 +2580,10 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         decoration: InputDecoration(
                           isDense: true,
                           hintText: isMissingRemarks
-                              ? 'Remarks mandatory *'
+                              ? 'Remarks Mandatory *'
                               : (isNo
-                                    ? 'Remarks required *'
-                                    : 'Optional remarks'),
+                                    ? 'Remarks Required *'
+                                    : 'Optional Remarks'),
                           hintStyle: GoogleFonts.outfit(
                             fontSize: 11.5,
                             fontWeight: isMissingRemarks
@@ -2873,8 +2648,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         const SizedBox(width: 4),
                         Text(
                           isUnanswered
-                              ? 'Please select Yes, No, or NA'
-                              : 'Remarks are mandatory when marked as "No"',
+                              ? 'Please Select Yes, No, Or NA'
+                              : 'Remarks Are Mandatory When Marked As "No"',
                           style: GoogleFonts.outfit(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -3069,7 +2844,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                           Padding(
                             padding: const EdgeInsets.only(top: 3),
                             child: Text(
-                              'Please select Yes, No, or NA',
+                              'Please Select Yes, No, Or NA',
                               style: GoogleFonts.outfit(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,
@@ -3100,8 +2875,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                           decoration: InputDecoration(
                             isDense: true,
                             hintText: isMissingRemarks
-                                ? 'Remarks mandatory *'
-                                : (isNo ? 'Remarks required *' : 'Optional'),
+                                ? 'Remarks Mandatory *'
+                                : (isNo ? 'Remarks Required *' : 'Optional'),
                             hintStyle: GoogleFonts.outfit(
                               fontSize: 12,
                               fontWeight: isMissingRemarks
@@ -3150,7 +2925,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                           Padding(
                             padding: const EdgeInsets.only(top: 3),
                             child: Text(
-                              'Remarks required for "No"',
+                              'Remarks Required For "No"',
                               style: GoogleFonts.outfit(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,
@@ -3470,7 +3245,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    'Email Sent to Recipients',
+                    'Email Sent To Recipients',
                     style: GoogleFonts.outfit(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -3525,7 +3300,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         color: _kPrimary,
                       ),
                 label: Text(
-                  _uploadingAttachments ? 'Uploading…' : 'Attach file',
+                  _uploadingAttachments ? 'Uploading…' : 'Attach File',
                   style: GoogleFonts.outfit(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -3553,7 +3328,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   color: _kPrimary,
                 ),
                 label: Text(
-                  'Attach photo',
+                  'Attach Photo',
                   style: GoogleFonts.outfit(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -3582,8 +3357,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         if (_attachments.isEmpty)
           Text(
             act.isMomSent
-                ? 'No attachments.'
-                : 'Upload photos, images, PPT, PDF, or docs for this ${act.isRrActivity ? "R&R" : "MMR / MIS"} email.',
+                ? 'No Attachments.'
+                : 'Upload Photos, Images, PPT, PDF, Or Docs For This ${act.isRrActivity ? "R&R" : "MMR / MIS"} Email.',
             style: GoogleFonts.outfit(fontSize: 12.5, color: _kTextSecondary),
           )
         else
@@ -4021,7 +3796,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           maxLines: 3,
           style: GoogleFonts.outfit(fontSize: 13, color: _kTextPrimary),
           decoration: InputDecoration(
-            hintText: 'Closing text for MOM email...',
+            hintText: 'Closing Text For MOM Email...',
             filled: true,
             fillColor: Colors.white,
             contentPadding: const EdgeInsets.all(12),
@@ -4060,7 +3835,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    'MOM Email Sent to Recipients',
+                    'MOM Email Sent To Recipients',
                     style: GoogleFonts.outfit(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -4116,8 +3891,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               const SizedBox(height: 2),
               Text(
                 isSent
-                    ? '${_points.length} recorded point${_points.length == 1 ? '' : 's'}'
-                    : 'Capture actions, owners & target dates',
+                    ? '${_points.length} Recorded Point${_points.length == 1 ? '' : 's'}'
+                    : 'Capture Actions, Owners & Target Dates',
                 style: GoogleFonts.outfit(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w500,
@@ -4125,6 +3900,18 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                   height: 1.2,
                 ),
               ),
+              if (_tickets.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Completed ${_tickets.where((t) => t.isCompleted).length} · Pending ${_tickets.where((t) => !t.isCompleted).length}',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: _kTextSecondary,
+                    height: 1.2,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -4174,7 +3961,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Enter the action point text first.',
+        message: 'Enter The Action Point Text First.',
       );
       return;
     }
@@ -4182,7 +3969,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Select a department.',
+        message: 'Select A Department.',
       );
       return;
     }
@@ -4190,7 +3977,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Select a target date.',
+        message: 'Select A Target Date.',
       );
       return;
     }
@@ -4198,7 +3985,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Activity id is missing.',
+        message: 'Activity Id Is Missing.',
       );
       return;
     }
@@ -4206,7 +3993,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       AppSnackBar.error(
         context,
         title: actionTitle,
-        message: 'Activity code is missing.',
+        message: 'Activity Code Is Missing.',
       );
       return;
     }
@@ -4268,7 +4055,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         AppSnackBar.success(
           context,
           title: 'Saved',
-          message: 'Internal ticket saved.',
+          message: 'Internal Ticket Saved.',
         );
       } else if (created.isFailed) {
         AppSnackBar.error(
@@ -4278,7 +4065,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               ? created.reason!
               : (created.ticketStatus.isNotEmpty
                   ? created.ticketStatus
-                  : 'Ticket could not be created.'),
+                  : 'Ticket Could Not Be Created.'),
         );
       } else {
         AppSnackBar.success(
@@ -4286,7 +4073,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
           title: 'Ticket Created',
           message: created.ticketNumber?.trim().isNotEmpty == true
               ? created.ticketNumber!
-              : 'Ticket raised successfully.',
+              : 'Ticket Raised Successfully.',
         );
       }
       await _loadTickets();
@@ -4296,7 +4083,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       setState(() => _raisingTicket = false);
       AppSnackBar.error(
         context,
-        title: operations ? 'Save failed' : 'Raise Ticket failed',
+        title: operations ? 'Save Failed' : 'Raise Ticket Failed',
         message: AppErrorHandler.apiErrorMessage(e),
       );
     }
@@ -4331,7 +4118,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       setState(() => _updatingInternalTicketId = null);
       AppSnackBar.error(
         context,
-        title: 'Status update failed',
+        title: 'Status Update Failed',
         message: AppErrorHandler.apiErrorMessage(e),
       );
     }
@@ -4487,20 +4274,14 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     }
     final p = _points[index];
     final ticket = _ticketForEditablePoint(index);
-
-    // Prefer live MOM point status after mark-done PATCH response.
-    for (final mp in widget.activityDetail.activity.momPoints) {
-      if (mp.id == p['id'] ||
-          (mp.point.trim().toLowerCase() ==
-              (p['point'] ?? '').trim().toLowerCase())) {
-        p['status'] = mp.status;
-        if (isMomPointId(mp.id)) p['id'] = mp.id;
-        if ((mp.issueId ?? '').isNotEmpty) p['issueId'] = mp.issueId!;
-        if (mp.raiseTicket) p['raiseTicket'] = 'true';
-        if ((mp.ticketRaisedAt ?? '').isNotEmpty) {
-          p['ticketRaisedAt'] = mp.ticketRaisedAt!;
-        }
-        break;
+    if (ticket != null) {
+      p['status'] = ticket.isCompleted ? 'DONE' : 'OPEN';
+      if (ticket.resolvedMomTicketId.isNotEmpty) {
+        p['issueId'] = ticket.resolvedMomTicketId;
+      }
+      p['raiseTicket'] = 'true';
+      if ((ticket.createdAt ?? '').isNotEmpty) {
+        p['ticketRaisedAt'] = ticket.createdAt!;
       }
     }
 
@@ -4526,9 +4307,11 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       );
     }
 
-    // Creation flow: no OPEN / Mark done until MOM is sent.
-    // Viewers still see ticket status on this page.
-    if (!widget.activityDetail.activity.isMomSent && _canEditMom) {
+    // Unsaved drafts stay blank until a ticket exists.
+    // Raised tickets show Completed / Pending from the tickets API.
+    if (ticket == null &&
+        !widget.activityDetail.activity.isMomSent &&
+        _canEditMom) {
       return const SizedBox.shrink();
     }
 
@@ -4694,8 +4477,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             const SizedBox(height: 12),
             Text(
               isReadonly
-                  ? 'No points discussed were recorded.'
-                  : 'No points yet',
+                  ? 'No Points Discussed Were Recorded.'
+                  : 'No Points Yet',
               style: GoogleFonts.outfit(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
@@ -4705,8 +4488,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             const SizedBox(height: 4),
             Text(
               isReadonly
-                  ? 'Tickets and status appear here when discussion points are recorded.'
-                  : 'Tap Add Point to capture observations and actions.',
+                  ? 'Tickets And Status Appear Here When Discussion Points Are Recorded.'
+                  : 'Tap Add Point To Capture Observations And Actions.',
               textAlign: TextAlign.center,
               style: GoogleFonts.outfit(
                 fontSize: 12.5,
@@ -4729,7 +4512,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               ? (p['point'] ?? '').trim()
               : '—';
 
-          return Container(
+          final card = Container(
             margin: EdgeInsets.only(bottom: idx == _points.length - 1 ? 0 : 12),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -4952,6 +4735,14 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               ],
             ),
           );
+          if (!_showTicketGroupHeading(idx)) return card;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MomTicketGroupHeading(raised: _pointShowsAsRaised(idx)),
+              card,
+            ],
+          );
         }),
       );
     }
@@ -5042,7 +4833,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
             final ctrl = _controllerForPoint(idx);
             final locked = isReadonly || _isExistingTicketPoint(idx);
 
-            return Container(
+            final row = Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
                 border: Border(
@@ -5122,6 +4913,17 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                 ],
               ),
             );
+            if (!_showTicketGroupHeading(idx)) return row;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                  child: MomTicketGroupHeading(raised: _pointShowsAsRaised(idx)),
+                ),
+                row,
+              ],
+            );
           }),
         ],
       ),
@@ -5175,7 +4977,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                           setModalState(() => _ccSearchQuery = val);
                         },
                         decoration: InputDecoration(
-                          hintText: 'Search people or email...',
+                          hintText: 'Search People Or Email...',
                           prefixIcon: const Icon(Icons.search),
                           isDense: true,
                           border: OutlineInputBorder(
@@ -5278,7 +5080,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
               _buildMasterRow('Status', act.displayStatusLabel, isStatus: true),
               _buildMasterRow('Email', act.isMomSent ? 'Sent' : 'Pending'),
             ] else ...[
-              _buildMasterRow('Activity ID', act.code),
+              _buildMasterRow('Activity Id', act.code),
               _buildMasterRow('Site', site.name),
               _buildMasterRow('Category / Function', act.functionLabel),
               _buildMasterRow('Role', act.roleLabel),
@@ -5396,7 +5198,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                         onTap: () {
                           AppSnackBar.info(
                             context,
-                            message: 'Attendance is under progress',
+                            message: 'Attendance Is Under Progress',
                           );
                         },
                         child: Text(
@@ -5514,8 +5316,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       final firstName = missingRemarks.first;
       final extra = missingRemarks.length - 1;
       final errorMsg = extra > 0
-          ? 'Remarks are mandatory for "$firstName" and $extra other item(s) marked as "No".'
-          : 'Remarks are mandatory for "$firstName" because it is marked as "No".';
+          ? 'Remarks Are Mandatory For "$firstName" And $extra Other Item(s) Marked As "No".'
+          : 'Remarks Are Mandatory For "$firstName" Because It Is Marked As "No".';
 
       AppSnackBar.error(
         context,
@@ -5529,7 +5331,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       AppSnackBar.warning(
         context,
         title: 'Client Met Required',
-        message: 'Please specify whether you met with the client (Yes/No).',
+        message: 'Please Specify Whether You Met With The Client (Yes/No).',
       );
       return;
     }
@@ -5855,7 +5657,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     if (_attachments.length + files.length > ActivityUploadService.maxFiles) {
       setState(() {
         _emailFormError =
-            'Maximum ${ActivityUploadService.maxFiles} attachments allowed.';
+            'Maximum ${ActivityUploadService.maxFiles} Attachments Allowed.';
       });
       return;
     }
@@ -5882,8 +5684,8 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       AppSnackBar.success(
         context,
         message: uploaded.length == 1
-            ? 'File uploaded'
-            : '${uploaded.length} files uploaded',
+            ? 'File Uploaded'
+            : '${uploaded.length} Files Uploaded',
       );
     } catch (e) {
       if (!mounted) return;
@@ -5943,7 +5745,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 24),
                         child: Text(
-                          'Unable to preview attachment.',
+                          'Unable To Preview Attachment.',
                           style: GoogleFonts.outfit(color: _kTextSecondary),
                         ),
                       );
@@ -5982,13 +5784,13 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
     }
     final subject = _subjectController.text.trim();
     if (_toList.isEmpty) {
-      setState(() => _emailFormError = 'Add at least one To email');
-      AppSnackBar.warning(context, message: 'Add at least one To email');
+      setState(() => _emailFormError = 'Add At Least One To Email');
+      AppSnackBar.warning(context, message: 'Add At Least One To Email');
       return;
     }
     if (subject.length < 3) {
-      setState(() => _emailFormError = 'Enter a subject');
-      AppSnackBar.warning(context, message: 'Enter a subject');
+      setState(() => _emailFormError = 'Enter A Subject');
+      AppSnackBar.warning(context, message: 'Enter A Subject');
       return;
     }
     setState(() => _emailFormError = null);
@@ -6018,7 +5820,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
       if (act.isMomSent) {
         AppSnackBar.info(
           context,
-          message: 'MOM already sent for this activity.',
+          message: 'MOM Already Sent For This Activity.',
         );
         return;
       }
@@ -6041,18 +5843,18 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         : _defaultClosingRemarks();
 
     if (to.isEmpty) {
-      setState(() => _emailFormError = 'Add at least one To email');
-      AppSnackBar.warning(context, message: 'Add at least one To email');
+      setState(() => _emailFormError = 'Add At Least One To Email');
+      AppSnackBar.warning(context, message: 'Add At Least One To Email');
       return;
     }
     if (subject.length < 3) {
-      setState(() => _emailFormError = 'Enter a subject');
-      AppSnackBar.warning(context, message: 'Enter a subject');
+      setState(() => _emailFormError = 'Enter A Subject');
+      AppSnackBar.warning(context, message: 'Enter A Subject');
       return;
     }
     if (body.isEmpty) {
-      setState(() => _emailFormError = 'Enter MOM body text');
-      AppSnackBar.warning(context, message: 'Enter MOM body text');
+      setState(() => _emailFormError = 'Enter MOM Body Text');
+      AppSnackBar.warning(context, message: 'Enter MOM Body Text');
       return;
     }
 
@@ -6076,7 +5878,7 @@ class _ActivityExecutionViewState extends State<ActivityExecutionView> {
         AppSnackBar.warning(
           context,
           title: 'Action Point Incomplete',
-          message: 'Each action point needs a target date.',
+          message: 'Each Action Point Needs A Target Date.',
         );
         return;
       }

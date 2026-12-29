@@ -79,7 +79,7 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
-                  'Checklist saved successfully',
+                  'Checklist Saved Successfully',
                   style: GoogleFonts.outfit(
                       color: Colors.white, fontWeight: FontWeight.w600),
                 ),
@@ -91,7 +91,7 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
-                  'Failed to save checklist: ${state.saveError}',
+                  'Failed To Save Checklist: ${state.saveError}',
                   style: GoogleFonts.outfit(
                       color: Colors.white, fontWeight: FontWeight.w500),
                 ),
@@ -128,7 +128,7 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
                 size: 48, color: Color(0xFFEF4444)),
             const SizedBox(height: 12),
             Text(
-              'Failed to load site checklist',
+              'Failed To Load Site Checklist',
               style: GoogleFonts.outfit(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -394,7 +394,7 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
         ),
         child: Center(
           child: Text(
-            'No checklist items available for this visit',
+            'No Checklist Items Available For This Visit',
             style: GoogleFonts.outfit(
                 fontSize: 14, color: const Color(0xFF64748B)),
           ),
@@ -438,7 +438,7 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
-                '${activity.template.length} items',
+                '${activity.template.length} Items',
                 style: GoogleFonts.outfit(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
@@ -494,7 +494,7 @@ class _ChecklistReportDetailPageState extends State<ChecklistReportDetailPage> {
                     ),
                   )
                 : Text(
-                    'Save checklist',
+                    'Save Checklist',
                     style: GoogleFonts.outfit(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,

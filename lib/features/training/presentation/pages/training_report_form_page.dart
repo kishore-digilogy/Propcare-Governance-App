@@ -372,7 +372,7 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Upload failed: $e'),
+          content: Text('Upload Failed: $e'),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -407,7 +407,7 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Upload failed: $e'),
+          content: Text('Upload Failed: $e'),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -456,7 +456,7 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Document upload failed: $e'),
+          content: Text('Document Upload Failed: $e'),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -500,7 +500,7 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
                   color: kObsOrange,
                 ),
                 title: Text(
-                  'Choose Image from Gallery',
+                  'Choose Image From Gallery',
                   style: GoogleFonts.outfit(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -613,7 +613,7 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text(
-            'Microphone / Speech permission unavailable on this device.',
+            'Microphone / Speech Permission Unavailable On This Device.',
           ),
           backgroundColor: Colors.red.shade700,
         ),
@@ -624,13 +624,13 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
   Future<void> _saveReport() async {
     if (_siteId == null || _siteId!.isEmpty || _siteName.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select Site Name.')),
+        const SnackBar(content: Text('Please Select Site Name.')),
       );
       return;
     }
     if (_trainerCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter Trainer Name.')),
+        const SnackBar(content: Text('Please Enter Trainer Name.')),
       );
       return;
     }
@@ -655,7 +655,7 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to save report: $e'),
+          content: Text('Failed To Save Report: $e'),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -689,7 +689,7 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
           onPressed: () => Navigator.of(context).pop(false),
           icon: const Icon(Icons.arrow_back_rounded, size: 17),
           label: Text(
-            'All reports',
+            'All Reports',
             style: GoogleFonts.outfit(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
@@ -789,7 +789,7 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
           selectedValue: _meta.sites.any((s) => s.id == _siteId) ? _siteId : null,
           placeholder: 'Select Site',
           enableSearch: true,
-          searchHint: 'Search site...',
+          searchHint: 'Search Site...',
           buttonHeight: 46,
           onSelect: (siteId) {
             setState(() => _applySelectedSite(siteId));
@@ -841,7 +841,7 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
     final trainerField = _textInputField(
       label: 'Trainer Name *',
       controller: _trainerCtrl,
-      hint: 'Enter trainer name',
+      hint: 'Enter Trainer Name',
     );
     final designationField = _textInputField(
       label: 'Designation',
@@ -1173,7 +1173,7 @@ class _TrainingReportFormPageState extends State<TrainingReportFormPage> {
                       size: 19,
                       color: kObsOrange,
                     ),
-                    tooltip: 'Remove topic',
+                    tooltip: 'Remove Topic',
                   ),
                 ],
               ),

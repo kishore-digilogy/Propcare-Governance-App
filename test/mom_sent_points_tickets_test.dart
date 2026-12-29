@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:propcare_governance/features/mom/data/datasources/governance_tickets_remote_datasource.dart';
 import 'package:propcare_governance/features/mom/data/datasources/mom_remote_datasource.dart';
 import 'package:propcare_governance/features/mom/data/models/governance_ticket_model.dart';
@@ -253,14 +254,6 @@ void main() {
       );
 
       await tester.pump();
-      await tester.scrollUntilVisible(
-        find.text('Points Discussed'),
-        240,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Cleaning not done'), findsOneWidget);
-      expect(find.text('1 recorded point'), findsOneWidget);
-
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pump();
       await tester.scrollUntilVisible(
@@ -270,8 +263,16 @@ void main() {
       );
 
       expect(find.text('Cleaning not done'), findsOneWidget);
-      expect(find.text('1 recorded point'), findsOneWidget);
-      expect(find.text('2 recorded points'), findsNothing);
+      expect(find.text('Raised Tickets'), findsOneWidget);
+      expect(find.text('1 Recorded Point'), findsOneWidget);
+      expect(find.text('2 Recorded Points'), findsNothing);
+      expect(find.text('Completed 0 · Pending 1'), findsOneWidget);
+
+      await tester.runAsync(() => GoogleFonts.pendingFonts());
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
     },
   );
 }

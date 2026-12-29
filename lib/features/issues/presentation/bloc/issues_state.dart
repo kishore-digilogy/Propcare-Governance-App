@@ -78,10 +78,10 @@ class IssuesLoaded extends IssuesState {
 
   /// Pagination range string e.g. "1-1 of 1" or "1-20 of 45"
   String get paginationLabel {
-    if (data.total == 0) return '0-0 of 0';
+    if (data.total == 0) return '0-0 Of 0';
     final start = (currentPage - 1) * itemsPerPage + 1;
     final end = (start + itemsPerPage - 1).clamp(1, data.total);
-    return '$start-$end of ${data.total}';
+    return '$start-$end Of ${data.total}';
   }
 
   IssuesLoaded copyWith({

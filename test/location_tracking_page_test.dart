@@ -58,7 +58,7 @@ void main() {
       // Mode switcher is removed: no "Live tracking" tab or "Field users now".
       expect(find.text('Live tracking'), findsNothing);
       expect(find.text('Field users now'), findsNothing);
-      expect(find.text('Field operations'), findsOneWidget);
+      expect(find.text('Field Operations'), findsOneWidget);
 
       // Both live and completed sessions render on the timeline.
       expect(find.text('Live User'), findsOneWidget);

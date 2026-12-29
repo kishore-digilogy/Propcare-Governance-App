@@ -241,7 +241,7 @@ class _MmrMisPageState extends State<MmrMisPage>
               const Icon(Icons.error_outline_rounded, size: 48, color: Colors.redAccent),
               const SizedBox(height: 12),
               Text(
-                'Failed to load MMR / MIS',
+                'Failed To Load MMR / MIS',
                 style: GoogleFonts.outfit(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -498,7 +498,7 @@ class _MmrMisPageState extends State<MmrMisPage>
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '$roleLabel · MIS & MMR governance — visit first, then MOM',
+                                  '$roleLabel · MIS & MMR Governance — Visit First, Then MOM',
                                   style: GoogleFonts.outfit(
                                     fontSize: isTablet ? 12.5 : 11.5,
                                     color: const Color(0xFF64748B),
@@ -560,7 +560,7 @@ class _MmrMisPageState extends State<MmrMisPage>
         final cardTotal = _buildCountCard(
           title: 'Total',
           count: total,
-          subtitle: 'All activities',
+          subtitle: 'All Activities',
           icon: Icons.layers_rounded,
           iconColor: const Color(0xFF1A73E8),
           iconBgColor: const Color(0xFFEFF6FF),
@@ -579,7 +579,7 @@ class _MmrMisPageState extends State<MmrMisPage>
         final cardCompleted = _buildCountCard(
           title: 'Completed',
           count: completed,
-          subtitle: 'MOM sent · closed',
+          subtitle: 'MOM Sent · Closed',
           icon: Icons.check_circle_outline_rounded,
           iconColor: const Color(0xFF16A34A),
           iconBgColor: const Color(0xFFF0FDF4),
@@ -593,7 +593,7 @@ class _MmrMisPageState extends State<MmrMisPage>
         final cardPending = _buildCountCard(
           title: 'Pending',
           count: pending,
-          subtitle: 'Need visit / MOM',
+          subtitle: 'Need Visit / MOM',
           icon: Icons.access_time_rounded,
           iconColor: const Color(0xFF2563EB),
           iconBgColor: const Color(0xFFEFF6FF),
@@ -607,7 +607,7 @@ class _MmrMisPageState extends State<MmrMisPage>
         final cardDue = _buildCountCard(
           title: 'Due',
           count: due,
-          subtitle: 'Past due date',
+          subtitle: 'Past Due Date',
           icon: Icons.warning_amber_rounded,
           iconColor: const Color(0xFFDC2626),
           iconBgColor: const Color(0xFFFEF2F2),
@@ -812,7 +812,7 @@ class _MmrMisPageState extends State<MmrMisPage>
         controller: _searchController,
         style: GoogleFonts.outfit(fontSize: 13, color: const Color(0xFF1E293B)),
         decoration: InputDecoration(
-          hintText: 'Search activity, site, role...',
+          hintText: 'Search Activity, Site, Role...',
           hintStyle: GoogleFonts.outfit(fontSize: 13, color: const Color(0xFF94A3B8)),
           prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF94A3B8)),
           suffixIcon: _searchController.text.isNotEmpty
@@ -919,7 +919,7 @@ class _MmrMisPageState extends State<MmrMisPage>
           buttonHeight: 38,
           maxHeight: 260,
           enableSearch: true,
-          searchHint: 'Search site...',
+          searchHint: 'Search Site...',
           onSelect: (val) {
             _bloc.add(ChangeActivitiesSiteFilter(val));
           },
@@ -1121,7 +1121,7 @@ class _MmrMisPageState extends State<MmrMisPage>
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               child: Text(
-                'Reset all',
+                'Reset All',
                 style: GoogleFonts.outfit(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -1354,7 +1354,7 @@ class _MmrMisPageState extends State<MmrMisPage>
                             buttonHeight: 42,
                             maxHeight: 280,
                             enableSearch: true,
-                            searchHint: 'Search site...',
+                            searchHint: 'Search Site...',
                             onSelect: (val) {
                               setSheetState(() => draftSiteId = val);
                             },
@@ -1607,7 +1607,7 @@ class _MmrMisPageState extends State<MmrMisPage>
             ),
             const SizedBox(height: 14),
             Text(
-              'Loading MMR / MIS activities...',
+              'Loading MMR / MIS Activities...',
               style: GoogleFonts.outfit(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w500,
@@ -1635,7 +1635,7 @@ class _MmrMisPageState extends State<MmrMisPage>
             const Icon(Icons.fact_check_outlined, size: 48, color: Color(0xFF94A3B8)),
             const SizedBox(height: 12),
             Text(
-              'No MMR / MIS activities found',
+              'No MMR / MIS Activities Found',
               style: GoogleFonts.outfit(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
@@ -1644,7 +1644,7 @@ class _MmrMisPageState extends State<MmrMisPage>
             ),
             const SizedBox(height: 4),
             Text(
-              'Try adjusting your search or filters.',
+              'Try Adjusting Your Search Or Filters.',
               style: GoogleFonts.outfit(
                 fontSize: 13,
                 color: const Color(0xFF64748B),
@@ -2174,7 +2174,7 @@ class _MmrMisPageState extends State<MmrMisPage>
       builder: (context, constraints) {
         final isNarrow = constraints.maxWidth < 460;
         final infoText = Text(
-          'Showing ${offset + 1}-$end of $total',
+          'Showing ${offset + 1}-$end Of $total',
           style: GoogleFonts.outfit(
             fontSize: 12.5,
             fontWeight: FontWeight.w500,
@@ -2214,7 +2214,7 @@ class _MmrMisPageState extends State<MmrMisPage>
             if (totalPages > 1) ...[
               const SizedBox(width: 6),
               Text(
-                'of $totalPages',
+                'Of $totalPages',
                 style: GoogleFonts.outfit(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,

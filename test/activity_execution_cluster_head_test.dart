@@ -1,10 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:propcare_governance/core/storage/hive_storage.dart';
 import 'package:propcare_governance/features/activities/data/datasources/activities_remote_datasource.dart';
 import 'package:propcare_governance/features/activities/data/models/activity_detail_model.dart';
 import 'package:propcare_governance/features/activities/presentation/bloc/activities_bloc.dart';
 import 'package:propcare_governance/features/activities/presentation/widgets/activity_execution_view.dart';
+import 'package:propcare_governance/features/mom/data/datasources/governance_tickets_remote_datasource.dart';
+import 'package:propcare_governance/features/mom/data/models/governance_ticket_model.dart';
+
+class _EmptyTicketsDataSource implements GovernanceTicketsRemoteDataSource {
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName == #getActivityTickets) {
+      return Future.value(const <GovernanceTicketModel>[]);
+    }
+    return super.noSuchMethod(invocation);
+  }
+}
 
 class _StubActivitiesRemoteDataSource implements ActivitiesRemoteDataSource {
   @override
@@ -160,6 +173,7 @@ void main() {
             isSubmittingVisit: false,
             isSendingMom: false,
             bloc: bloc,
+            ticketsDataSource: _EmptyTicketsDataSource(),
             onBack: () {},
           ),
         ),
@@ -178,13 +192,13 @@ void main() {
     expect(find.text('PropCare Attendees', skipOffstage: false), findsOneWidget);
     expect(find.text('Meeting Attendees', skipOffstage: false), findsNothing);
     expect(find.text('Points Discussed'), findsOneWidget);
-    expect(find.text('Capture actions, owners & target dates'), findsOneWidget);
-    expect(find.text('No points yet'), findsOneWidget);
+    expect(find.text('Capture Actions, Owners & Target Dates'), findsOneWidget);
+    expect(find.text('No Points Yet'), findsOneWidget);
 
     await tester.tap(find.text('Add Point'));
     await tester.pumpAndSettle();
 
-    expect(find.text('No points yet'), findsNothing);
+    expect(find.text('No Points Yet'), findsNothing);
     expect(find.text('1'), findsWidgets);
     expect(find.text('Observation / Action'), findsOneWidget);
     expect(find.text('Select Department'), findsOneWidget);
@@ -201,5 +215,11 @@ void main() {
 
     expect(find.text('Save'), findsOneWidget);
     expect(find.text('Raise Ticket'), findsNothing);
+
+    await tester.runAsync(() => GoogleFonts.pendingFonts());
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
   });
 }

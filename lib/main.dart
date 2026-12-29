@@ -114,7 +114,7 @@ class PropCareApp extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.all(24),
               child: Text(
-                'PropCare failed to start cleanly. Please force-close and reopen the app.',
+                'PropCare Failed To Start Cleanly. Please Force-Close And Reopen The App.',
                 textAlign: TextAlign.center,
               ),
             ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:propcare_governance/core/storage/hive_storage.dart';
 import 'package:propcare_governance/features/activities/data/datasources/activities_remote_datasource.dart';
 import 'package:propcare_governance/features/activities/data/models/activity_detail_model.dart'
@@ -282,7 +283,19 @@ void main() {
               isSendingMom: false,
               bloc: bloc,
               onBack: () {},
-              ticketsDataSource: _FakeTicketsDataSource(const []),
+              ticketsDataSource: _FakeTicketsDataSource([
+                GovernanceTicketModel.fromJson({
+                  'id': 'mom-t-1',
+                  'momTicketId': 'mom-t-1',
+                  'pointId': 'p-tools',
+                  'issue_description': 'Equipments not available',
+                  'department': 'OPERATIONS',
+                  'target_date': '2026-12-23',
+                  'ticket_status': 'INTERNAL',
+                  'status': 'COMPLETED',
+                  'internalSaved': true,
+                }),
+              ]),
             ),
           ),
         ),
@@ -298,9 +311,16 @@ void main() {
 
       expect(find.text('Equipments not available'), findsOneWidget);
       expect(find.text('Saved'), findsOneWidget);
-      expect(find.text('DONE'), findsWidgets);
+      expect(find.text('COMPLETED'), findsWidgets);
+      expect(find.text('Completed 1 · Pending 0'), findsOneWidget);
       expect(find.text('Add Point'), findsNothing);
       expect(find.text('Raise Ticket'), findsNothing);
+
+      await tester.runAsync(() => GoogleFonts.pendingFonts());
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
     },
   );
 
@@ -400,10 +420,18 @@ void main() {
       );
 
       expect(find.text('pro delay'), findsOneWidget);
+      expect(find.text('Raised Tickets'), findsOneWidget);
       expect(find.text('OPEN'), findsWidgets);
+      expect(find.text('Completed 0 · Pending 1'), findsOneWidget);
       expect(find.text('Add Point'), findsNothing);
       expect(find.text('Raise Ticket'), findsNothing);
       expect(find.text('Send MOM'), findsNothing);
+
+      await tester.runAsync(() => GoogleFonts.pendingFonts());
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
     },
   );
 }

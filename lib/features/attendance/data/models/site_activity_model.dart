@@ -317,7 +317,7 @@ class ActivityVisitModel {
 
   /// Calculates duration between checkIn and checkOut
   String get formattedDuration {
-    if (isOnSite) return 'On site';
+    if (isOnSite) return 'On Site';
 
     final inRaw = geo.checkIn?.capturedAt ?? geo.checkInAt;
     final outRaw = geo.checkOut?.capturedAt ?? geo.checkOutAt;

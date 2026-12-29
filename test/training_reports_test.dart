@@ -416,7 +416,7 @@ void main() {
         expect(find.text('OMR'), findsWidgets);
 
         // Enter Trainer Name if empty (HiveStorage.userName is null in unit tests)
-        final trainerFinder = find.widgetWithText(TextField, 'Enter trainer name');
+        final trainerFinder = find.widgetWithText(TextField, 'Enter Trainer Name');
         await tester.enterText(trainerFinder, 'Ganga Ganesh');
         await tester.pump();
 

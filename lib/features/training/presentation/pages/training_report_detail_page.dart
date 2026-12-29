@@ -72,7 +72,7 @@ class _TrainingReportDetailPageState extends State<TrainingReportDetailPage> {
           style: GoogleFonts.outfit(fontWeight: FontWeight.w700),
         ),
         content: Text(
-          'Delete the report for "${_report.siteName}" (${_report.trainingDate})?',
+          'Delete The Report For "${_report.siteName}" (${_report.trainingDate})?',
           style: GoogleFonts.outfit(fontSize: 13.5),
         ),
         actions: [
@@ -102,7 +102,7 @@ class _TrainingReportDetailPageState extends State<TrainingReportDetailPage> {
       setState(() => _deleting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Delete failed: $e'),
+          content: Text('Delete Failed: $e'),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -133,7 +133,7 @@ class _TrainingReportDetailPageState extends State<TrainingReportDetailPage> {
                 Navigator.of(context).pop(_changed ? _report : null),
             icon: const Icon(Icons.arrow_back_rounded, size: 17),
             label: Text(
-              'All reports',
+              'All Reports',
               style: GoogleFonts.outfit(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
@@ -357,7 +357,7 @@ class _TrainingReportDetailPageState extends State<TrainingReportDetailPage> {
           const SizedBox(height: 6),
           if (topics.isEmpty)
             Text(
-              'No topics recorded.',
+              'No Topics Recorded.',
               style: GoogleFonts.outfit(fontSize: 12.5, color: kObsSlate),
             )
           else

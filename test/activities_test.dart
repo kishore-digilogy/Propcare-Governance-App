@@ -721,22 +721,22 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // "View more" should be visible because 8+ chips exceed 2 lines on a 360px screen
-      expect(find.textContaining('View more'), findsOneWidget);
+      // "View More" should be visible because 8+ chips exceed 2 lines on a 360px screen
+      expect(find.textContaining('View More'), findsOneWidget);
 
-      // Tap "View more"
-      await tester.tap(find.textContaining('View more'));
+      // Tap "View More"
+      await tester.tap(find.textContaining('View More'));
       await tester.pumpAndSettle();
 
       // All chips are now visible, including the ones previously hidden
       expect(find.text('Quality Lead'), findsOneWidget);
-      expect(find.text('Show less'), findsOneWidget);
+      expect(find.text('Show Less'), findsOneWidget);
 
-      // Tap "Show less"
-      await tester.tap(find.text('Show less'));
+      // Tap "Show Less"
+      await tester.tap(find.text('Show Less'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('View more'), findsOneWidget);
+      expect(find.textContaining('View More'), findsOneWidget);
 
       bloc.close();
     });
@@ -768,15 +768,15 @@ void main() {
       bloc.add(const SelectSiteForActivities(sampleSite));
       await tester.pumpAndSettle();
 
-      // In detail view, should see 'All sites' and 4 count cards
-      expect(find.text('All sites'), findsOneWidget);
+      // In detail view, should see 'All Sites' and 4 count cards
+      expect(find.text('All Sites'), findsOneWidget);
       expect(find.text('Scheduled'), findsWidgets);
       expect(find.text('Assigned'), findsOneWidget);
       expect(find.text('Completed'), findsWidgets);
       expect(find.text('Overdue'), findsOneWidget);
 
       // Tap All sites to return
-      await tester.tap(find.text('All sites'));
+      await tester.tap(find.text('All Sites'));
       await tester.pumpAndSettle();
 
       // Main view again
@@ -831,7 +831,7 @@ void main() {
       await tester.pump();
 
       // While request is in-flight, loader is visible!
-      expect(find.text('Loading activities...'), findsOneWidget);
+      expect(find.text('Loading Activities...'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
       // Now complete the response
@@ -839,7 +839,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Loader is gone and activities are visible
-      expect(find.text('Loading activities...'), findsNothing);
+      expect(find.text('Loading Activities...'), findsNothing);
       expect(find.text('BPT · NA'), findsOneWidget);
 
       bloc.close();
@@ -1138,7 +1138,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('0 Items'), findsOneWidget);
-      expect(find.text('No checklist items configured for this activity.'), findsOneWidget);
+      expect(find.text('No Checklist Items Configured For This Activity.'), findsOneWidget);
       expect(find.widgetWithText(ElevatedButton, 'Complete'), findsWidgets);
       expect(find.widgetWithText(ElevatedButton, 'Send MOM'), findsNothing);
 
@@ -1205,7 +1205,7 @@ void main() {
       expect(find.text('Checklist Item 1'), findsOneWidget);
       expect(find.text('Checklist Item 10'), findsOneWidget);
       expect(find.text('Checklist Item 11'), findsNothing);
-      expect(find.text('Showing 10 of 23'), findsOneWidget);
+      expect(find.text('Showing 10 Of 23'), findsOneWidget);
       expect(find.text('View All (+10)'), findsOneWidget);
 
       await tester.ensureVisible(find.text('View All (+10)'));
@@ -1215,7 +1215,7 @@ void main() {
       // Page 2: 20 visible, 21st hidden, View All (+3) visible
       expect(find.text('Checklist Item 20'), findsOneWidget);
       expect(find.text('Checklist Item 21'), findsNothing);
-      expect(find.text('Showing 20 of 23'), findsOneWidget);
+      expect(find.text('Showing 20 Of 23'), findsOneWidget);
       expect(find.text('View All (+3)'), findsOneWidget);
 
       await tester.ensureVisible(find.text('View All (+3)'));
@@ -1260,7 +1260,7 @@ void main() {
       await tester.tap(find.text('See Attendance'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Attendance is under progress'), findsOneWidget);
+      expect(find.text('Attendance Is Under Progress'), findsOneWidget);
 
       bloc.close();
     });
@@ -1360,7 +1360,7 @@ void main() {
 
         expect(mockSource.completeCallCount, 0);
         expect(find.text('Checklist Incomplete'), findsOneWidget);
-        expect(find.text('Please select Yes, No, or NA'), findsWidgets);
+        expect(find.text('Please Select Yes, No, Or NA'), findsWidgets);
 
         // Dismiss snackbar if visible by advancing time, then select answers manually
         await tester.pump(const Duration(seconds: 5));

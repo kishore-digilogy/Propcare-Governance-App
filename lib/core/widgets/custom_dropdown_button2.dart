@@ -37,7 +37,7 @@ class CustomDropdownButton2<T> extends StatefulWidget {
     required this.options,
     required this.onSelect,
     this.enableSearch = false,
-    this.searchHint = 'Search name or role...',
+    this.searchHint = 'Search Name Or Role...',
     this.maxHeight = 260.0,
     this.buttonHeight = 38.0,
     this.placeholder,

@@ -143,7 +143,7 @@ class NativeTrackingPlatform implements TrackingPlatform {
       final result = await _channel.invokeMethod<bool>('startTracking', config.toMap());
       return result ?? false;
     } on PlatformException catch (error) {
-      _events.add({'type': 'error', 'message': error.message ?? 'Unable to start background tracking'});
+      _events.add({'type': 'error', 'message': error.message ?? 'Unable To Start Background Tracking'});
       return false;
     }
   }

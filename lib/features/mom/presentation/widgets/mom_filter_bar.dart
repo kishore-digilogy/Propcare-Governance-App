@@ -890,7 +890,7 @@ class _MomFilterSheetContentState extends State<_MomFilterSheetContent> {
                     buttonHeight: 42,
                     maxHeight: 260,
                     enableSearch: zoneOptions.length > 6,
-                    searchHint: 'Search zone...',
+                    searchHint: 'Search Zone...',
                     onSelect: (val) {
                       setState(() {
                         _draftZoneId = val;
@@ -908,7 +908,7 @@ class _MomFilterSheetContentState extends State<_MomFilterSheetContent> {
                     buttonHeight: 42,
                     maxHeight: 260,
                     enableSearch: clusterOptions.length > 6,
-                    searchHint: 'Search cluster...',
+                    searchHint: 'Search Cluster...',
                     onSelect: (val) {
                       setState(() {
                         _draftClusterId = val;
@@ -925,7 +925,7 @@ class _MomFilterSheetContentState extends State<_MomFilterSheetContent> {
                     buttonHeight: 42,
                     maxHeight: 260,
                     enableSearch: siteOptions.length > 6,
-                    searchHint: 'Search site...',
+                    searchHint: 'Search Site...',
                     onSelect: (val) {
                       setState(() => _draftSiteId = val);
                     },

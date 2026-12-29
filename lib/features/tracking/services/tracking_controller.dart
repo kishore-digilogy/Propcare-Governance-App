@@ -287,7 +287,7 @@ class AppController extends ChangeNotifier {
     } catch (e) {
       if (!e.toString().contains('channel-error') &&
           !e.toString().contains('MissingPluginException')) {
-        error = 'We could not restore your session. $e';
+        error = 'We Could Not Restore Your Session. $e';
       }
     } finally {
       booting = false;
@@ -314,7 +314,7 @@ class AppController extends ChangeNotifier {
         tracking = running || await _platform.start(_configFor(session!));
         if (!tracking) {
           notice =
-              'Background tracking is paused. Resume it from the attendance screen.';
+              'Background Tracking Is Paused. Resume It From The Attendance Screen.';
         }
         await _attachDetector();
       }
@@ -334,7 +334,7 @@ class AppController extends ChangeNotifier {
       final emp = await _authRepo.login(identifier, password);
       if (emp == null) {
         throw AppException(
-          'Invalid employee ID or password. Demo password is ${AppConfig.demoPassword}.',
+          'Invalid Employee ID Or Password. Demo Password Is ${AppConfig.demoPassword}.',
         );
       }
       employee = emp;
@@ -426,10 +426,10 @@ class AppController extends ChangeNotifier {
     final off = office!;
     if (attendance != null) {
       if (attendance!.status == AttendanceStatus.active) {
-        throw AppException('You are already checked in.');
+        throw AppException('You Are Already Checked In.');
       }
       throw AppException(
-        'Your previous session was interrupted. Resume or close it before starting a new day.',
+        'Your Previous Session Was Interrupted. Resume Or Close It Before Starting A New Day.',
         code: 'interrupted_session',
       );
     }
@@ -475,7 +475,7 @@ class AppController extends ChangeNotifier {
       final started = await _platform.start(_configFor(track));
       if (!started) {
         throw AppException(
-          'Check-in could not start background tracking. Verify permissions and try again.',
+          'Check-In Could Not Start Background Tracking. Verify Permissions And Try Again.',
           code: 'tracking_start_failed',
         );
       }
@@ -509,7 +509,7 @@ class AppController extends ChangeNotifier {
       _lastBatteryLogAt = now;
       _lastLoggedBattery = level;
       await _attachDetector();
-      notice = 'Check-in recorded. Background tracking is live.';
+      notice = 'Check-In Recorded. Background Tracking Is Live.';
       await refreshToday();
     } finally {
       _setBusy(false);
@@ -520,17 +520,17 @@ class AppController extends ChangeNotifier {
     final a = attendance;
     final s = session;
     if (a == null || s == null) {
-      throw AppException('No active attendance session.');
+      throw AppException('No Active Attendance Session.');
     }
     if (a.status == AttendanceStatus.interrupted) {
       throw AppException(
-        'This session is interrupted. Resume it before checking out.',
+        'This Session Is Interrupted. Resume It Before Checking Out.',
       );
     }
     if (activeSiteVisit != null) {
-      final siteName = activeSite?.name ?? activeSiteVisit?.siteName ?? 'the active site';
+      final siteName = activeSite?.name ?? activeSiteVisit?.siteName ?? 'The Active Site';
       throw AppException(
-        'Cannot check out of duty: You are still clocked in at "$siteName". Please clock out from the site before checking out of duty.',
+        'Cannot Check Out Of Duty: You Are Still Clocked In At "$siteName". Please Clock Out From The Site Before Checking Out Of Duty.',
         code: 'active_site_visit',
       );
     }
@@ -585,7 +585,7 @@ class AppController extends ChangeNotifier {
       );
 
       _resetSessionState();
-      notice = 'Check-out complete. Background tracking stopped.';
+      notice = 'Check-Out Complete. Background Tracking Stopped.';
       await refreshToday();
     } finally {
       _setBusy(false);
@@ -626,14 +626,14 @@ class AppController extends ChangeNotifier {
     final emp = employee;
     final s = session;
     if (emp == null || s == null) {
-      throw AppException('Check in for the day before visiting a site.');
+      throw AppException('Check In For The Day Before Visiting A Site.');
     }
     if (attendance?.status != AttendanceStatus.active) {
-      throw AppException('Your attendance session is not active.');
+      throw AppException('Your Attendance Session Is Not Active.');
     }
     if (activeSiteVisit != null) {
       throw AppException(
-        'You are still checked in at ${activeSiteVisit!.siteName}. Check out first.',
+        'You Are Still Checked In At ${activeSiteVisit!.siteName}. Check Out First.',
       );
     }
 
@@ -643,7 +643,7 @@ class AppController extends ChangeNotifier {
       final distance = distanceBetween(fix.point, site.point);
       if (!isInsideSite(site, distance)) {
         throw AppException(
-          'You are not inside ${site.name}. You are ${Fmt.distance(distance)} away. Site check-in is only allowed when inside the site geofence (${site.radiusMeters.round()} m).',
+          'You Are Not Inside ${site.name}. You Are ${Fmt.distance(distance)} Away. Site Check-In Is Only Allowed When Inside The Site Geofence (${site.radiusMeters.round()} m).',
         );
       }
       final level = await _batteryService.refresh();
@@ -679,7 +679,7 @@ class AppController extends ChangeNotifier {
       accuracy = fix.accuracy;
       positionAt = fix.timestamp;
       positionSimulated = fix.simulated;
-      notice = 'Site check-in recorded at ${site.name}. Tracking continues.';
+      notice = 'Site Check-In Recorded At ${site.name}. Tracking Continues.';
       await refreshToday();
     } finally {
       _setBusy(false);
@@ -689,7 +689,7 @@ class AppController extends ChangeNotifier {
   Future<void> siteCheckOut() async {
     final visit = activeSiteVisit;
     if (visit == null) {
-      throw AppException('There is no active site visit to check out from.');
+      throw AppException('There Is No Active Site Visit To Check Out From.');
     }
     _setBusy(true);
     try {
@@ -698,7 +698,7 @@ class AppController extends ChangeNotifier {
         fix = await _location.currentFix();
       } catch (_) {}
       await _finalizeSiteVisit(visit, context: 'site_check_out', fix: fix);
-      notice = 'Site check-out recorded. Overall tracking is still running.';
+      notice = 'Site Check-Out Recorded. Overall Tracking Is Still Running.';
       await refreshToday();
     } finally {
       _setBusy(false);
@@ -748,7 +748,7 @@ class AppController extends ChangeNotifier {
     final a = attendance;
     final s = session;
     if (a == null || s == null) {
-      throw AppException('No interrupted session found.');
+      throw AppException('No Interrupted Session Found.');
     }
     _setBusy(true);
     try {
@@ -766,11 +766,11 @@ class AppController extends ChangeNotifier {
       tracking = started;
       if (!started) {
         throw AppException(
-          'Tracking could not be resumed. Check permissions and try again.',
+          'Tracking Could Not Be Resumed. Check Permissions And Try Again.',
         );
       }
       await _attachDetector();
-      notice = 'Session resumed. Tracking is live again.';
+      notice = 'Session Resumed. Tracking Is Live Again.';
       await refreshToday();
     } finally {
       _setBusy(false);
@@ -781,7 +781,7 @@ class AppController extends ChangeNotifier {
     final a = attendance;
     final s = session;
     if (a == null || s == null) {
-      throw AppException('No interrupted session found.');
+      throw AppException('No Interrupted Session Found.');
     }
     _setBusy(true);
     try {
@@ -815,7 +815,7 @@ class AppController extends ChangeNotifier {
         ),
       );
       _resetSessionState();
-      notice = 'Interrupted session closed. Its records are preserved locally.';
+      notice = 'Interrupted Session Closed. Its Records Are Preserved Locally.';
       await refreshToday();
     } finally {
       _setBusy(false);
@@ -869,13 +869,13 @@ class AppController extends ChangeNotifier {
     permissions = report;
     if (!report.locationServiceEnabled) {
       throw AppException(
-        'Turn on location services (GPS) to check in.',
+        'Turn On Location Services (GPS) To Check In.',
         code: 'gps_off',
       );
     }
     if (!report.foreground) {
       throw AppException(
-        'Location permission is required to verify your attendance.',
+        'Location Permission Is Required To Verify Your Attendance.',
         code: 'permission_denied',
       );
     }
@@ -919,7 +919,7 @@ class AppController extends ChangeNotifier {
 
   Future<DayStory> storyFor(DateTime date) async {
     final emp = employee;
-    if (emp == null) throw AppException('Not signed in.');
+    if (emp == null) throw AppException('Not Signed In.');
     return _historyRepo.dayStory(emp.id, date);
   }
 
@@ -1039,7 +1039,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     if (type == 'error') {
-      notice = event['message']?.toString() ?? 'Tracking reported an error.';
+      notice = event['message']?.toString() ?? 'Tracking Reported An Error.';
       _safeNotify();
     }
   }
@@ -1307,7 +1307,7 @@ class AppController extends ChangeNotifier {
       final started = await _platform.start(_configFor(s));
       tracking = started;
       if (started) {
-        notice = 'Tracking was restarted automatically.';
+        notice = 'Tracking Was Restarted Automatically.';
         _safeNotify();
       }
     }

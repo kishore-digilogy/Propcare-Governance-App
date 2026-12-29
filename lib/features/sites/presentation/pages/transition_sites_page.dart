@@ -119,7 +119,7 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          'Move sites from creation to live, then close transition after Stability Verify.',
+                          'Move Sites From Creation To Live, Then Close Transition After Stability Verify.',
                           style: GoogleFonts.outfit(
                             fontSize: isDesktop ? 13 : 12,
                             color: _kSlate,
@@ -206,7 +206,7 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
               size: 16,
               color: isTableView ? _kBlue : _kSlate,
             ),
-            tooltip: 'Table view',
+            tooltip: 'Table View',
             onPressed: () {
               context.read<TransitionBloc>().add(const ToggleTransitionViewMode(true));
             },
@@ -219,7 +219,7 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
               size: 16,
               color: !isTableView ? _kBlue : _kSlate,
             ),
-            tooltip: 'Card view',
+            tooltip: 'Card View',
             onPressed: () {
               context.read<TransitionBloc>().add(const ToggleTransitionViewMode(false));
             },
@@ -285,7 +285,7 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
         decoration: InputDecoration(
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          hintText: 'Search site name, code, client...',
+          hintText: 'Search Site Name, Code, Client...',
           hintStyle: GoogleFonts.outfit(fontSize: 12.5, color: _kSlate),
           prefixIcon: const Icon(Icons.search_rounded, size: 18, color: _kSlate),
           suffixIcon: state.searchQuery.isNotEmpty
@@ -540,7 +540,7 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
                           Row(
                             children: [
                               Text(
-                                'Client type',
+                                'Client Type',
                                 style: GoogleFonts.outfit(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w500,
@@ -803,7 +803,7 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
           const Icon(Icons.inbox_rounded, size: 48, color: _kSlate),
           const SizedBox(height: 12),
           Text(
-            'No sites in stage "${state.activeTab}"',
+            'No Sites In Stage "${state.activeTab}"',
             style: GoogleFonts.outfit(
               fontSize: 15,
               fontWeight: FontWeight.w600,
@@ -813,7 +813,7 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
           if (state.searchQuery.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
-              'No matches found for "${state.searchQuery}"',
+              'No Matches Found For "${state.searchQuery}"',
               style: GoogleFonts.outfit(
                 fontSize: 12.5,
                 color: _kSlate,
@@ -828,7 +828,7 @@ class _TransitionSitesViewState extends State<_TransitionSitesView> {
   Widget _buildErrorView(BuildContext context, String message) {
     return AppErrorView(
       error: message,
-      customTitle: 'Failed to Load Transition Sites',
+      customTitle: 'Failed To Load Transition Sites',
       onRetry: () {
         context.read<TransitionBloc>().add(const LoadTransitionSites());
       },

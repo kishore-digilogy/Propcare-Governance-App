@@ -1636,7 +1636,7 @@ class LocationTrackingService with WidgetsBindingObserver {
     final trackingRepo = _openTrackingRepo();
     if (trackingRepo == null) {
       throw Exception(
-        'Local location cache is unavailable. Please retry Check Out.',
+        'Local Location Cache Is Unavailable. Please Retry Check Out.',
       );
     }
 
@@ -1649,7 +1649,7 @@ class LocationTrackingService with WidgetsBindingObserver {
         loops++;
         if (loops > 20) {
           throw Exception(
-            'Unable to finish sending cached location points. Please try Check Out again.',
+            'Unable To Finish Sending Cached Location Points. Please Try Check Out Again.',
           );
         }
 
@@ -1681,14 +1681,14 @@ class LocationTrackingService with WidgetsBindingObserver {
             continue;
           }
           throw Exception(
-            'Unable to send $remainingCount offline location point(s) to the server. '
-            'Your location data is safely cached locally — please connect to the internet and try Check Out again.',
+            'Unable To Send $remainingCount Offline Location Point(s) To The Server. '
+            'Your Location Data Is Safely Cached Locally — Please Connect To The Internet And Try Check Out Again.',
           );
         }
         if (remainingCount >= beforeCount) {
           throw Exception(
-            'Unable to send $remainingCount offline location point(s) to the server. '
-            'Please try Check Out again.',
+            'Unable To Send $remainingCount Offline Location Point(s) To The Server. '
+            'Please Try Check Out Again.',
           );
         }
       }

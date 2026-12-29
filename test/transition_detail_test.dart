@@ -379,7 +379,7 @@ void main() {
       // Now Step 3 contents should be visible
       expect(find.text('L&D Transition Checklist'), findsWidgets);
       expect(find.text('L&D transition kick-off completed'), findsOneWidget);
-      expect(find.text('Work in Progress'), findsOneWidget);
+      expect(find.text('Work In Progress'), findsOneWidget);
       expect(find.text('Continue To Stability Verify'), findsOneWidget);
 
       // Advance to Step 4 by tapping Continue To Stability Verify
@@ -394,7 +394,7 @@ void main() {
 
       // Now Step 4 contents should be visible
       expect(find.text('Stability Check'), findsWidgets);
-      expect(find.text('Finish Internal + L&D checklist, then use Stability Check to send this for L&D Head verify.'), findsOneWidget);
+      expect(find.text('Finish Internal + L&D Checklist, Then Use Stability Check To Send This For L&D Head Verify.'), findsOneWidget);
 
       // Tap 'Stability Check' when not all items completed shows alert
       final stabBtnFinder = find.widgetWithText(ElevatedButton, 'Stability Check');
@@ -404,7 +404,7 @@ void main() {
       await tester.tap(stabBtnFinder);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('All Internal Checklist items must be Completed before Stability Check.'), findsOneWidget);
+      expect(find.text('All Internal Checklist Items Must Be Completed Before Stability Check.'), findsOneWidget);
       ScaffoldMessenger.of(tester.element(find.byType(Scaffold))).clearSnackBars();
       await tester.pumpAndSettle();
 
@@ -511,7 +511,7 @@ void main() {
       expect(btnFinder, findsOneWidget);
       final btn = tester.widget<ElevatedButton>(btnFinder);
       expect(btn.onPressed, isNull);
-      expect(find.text('Admin does not have access to Stability Check.'), findsOneWidget);
+      expect(find.text('Admin Does Not Have Access To Stability Check.'), findsOneWidget);
     });
 
     testWidgets('L&D Pending opens Save / Raise Ticket flow on Transition checklist',
@@ -577,10 +577,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Select Department'), findsWidgets);
 
-      final searchField = find.widgetWithText(TextField, 'Search name or role...');
+      final searchField = find.widgetWithText(TextField, 'Search Name Or Role...');
       await tester.enterText(searchField, 'Operations');
       await tester.pumpAndSettle();
-      expect(find.text('No departments match'), findsOneWidget);
+      expect(find.text('No Departments Match'), findsOneWidget);
       expect(find.widgetWithText(ListTile, 'Operations'), findsNothing);
 
       await tester.enterText(searchField, 'Payroll');

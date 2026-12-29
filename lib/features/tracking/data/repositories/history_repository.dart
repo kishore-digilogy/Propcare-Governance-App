@@ -131,8 +131,8 @@ class HistoryRepository {
       events.add(StoryEvent(
         id: '${attendance.id}-in',
         kind: StoryEventKind.officeCheckIn,
-        title: '${prefix}Office check-in',
-        subtitle: '${attendance.checkInAccuracy.round()} m accuracy',
+        title: '${prefix}Office Check-In',
+        subtitle: '${attendance.checkInAccuracy.round()} m Accuracy',
         time: attendance.checkInAt,
         point: GeoPoint(attendance.checkInLatitude, attendance.checkInLongitude),
         battery: attendance.checkInBattery,
@@ -144,7 +144,7 @@ class HistoryRepository {
         id: '${visit.id}-in',
         kind: StoryEventKind.siteCheckIn,
         title: '${prefix}Reached ${visit.siteName}',
-        subtitle: 'Site check-in · ${visit.checkInAccuracy.round()} m accuracy',
+        subtitle: 'Site Check-In · ${visit.checkInAccuracy.round()} m Accuracy',
         time: visit.checkInAt,
         point: visit.checkInPoint,
         battery: visit.checkInBattery,
@@ -174,8 +174,8 @@ class HistoryRepository {
       events.add(StoryEvent(
         id: event.id,
         kind: StoryEventKind.stationary,
-        title: '${prefix}Stayed for ${Fmt.duration(duration)}',
-        subtitle: 'Stationary · ${event.latitude.toStringAsFixed(4)}, ${event.longitude.toStringAsFixed(4)} · ${event.radiusMeters.round()} m radius',
+        title: '${prefix}Stayed For ${Fmt.duration(duration)}',
+        subtitle: 'Stationary · ${event.latitude.toStringAsFixed(4)}, ${event.longitude.toStringAsFixed(4)} · ${event.radiusMeters.round()} m Radius',
         time: event.startAt,
         endTime: event.endAt,
         duration: duration,
@@ -188,7 +188,7 @@ class HistoryRepository {
       events.add(StoryEvent(
         id: '${attendance!.id}-out',
         kind: StoryEventKind.officeCheckOut,
-        title: '${prefix}Office check-out',
+        title: '${prefix}Office Check-Out',
         subtitle: 'Total ${Fmt.duration(attendance.workedDuration)}',
         time: attendance.checkOutAt!,
         point: attendance.checkOutLatitude != null
@@ -202,8 +202,8 @@ class HistoryRepository {
       events.add(StoryEvent(
         id: '${attendance.id}-interrupted',
         kind: StoryEventKind.sessionInterrupted,
-        title: '${prefix}Session interrupted',
-        subtitle: 'Logged out before office check-out',
+        title: '${prefix}Session Interrupted',
+        subtitle: 'Logged Out Before Office Check-Out',
         time: at,
       ));
     }

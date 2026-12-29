@@ -72,7 +72,7 @@ Future<String?> showMomDepartmentPicker({
                     style: GoogleFonts.outfit(fontSize: 13),
                     decoration: InputDecoration(
                       prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                      hintText: 'Search name or role...',
+                      hintText: 'Search Name Or Role...',
                       filled: true,
                       fillColor: const Color(0xFFF8FAFC),
                       isDense: true,
@@ -101,7 +101,7 @@ Future<String?> showMomDepartmentPicker({
                             padding: const EdgeInsets.symmetric(vertical: 24),
                             child: Center(
                               child: Text(
-                                'No departments match',
+                                'No Departments Match',
                                 style: GoogleFonts.outfit(
                                   fontSize: 13,
                                   color: _kSlate,
@@ -486,28 +486,21 @@ class MomPointTicketStatusCell extends StatelessWidget {
     this.pointDone = false,
   });
 
-  bool get _isMomDone {
-    final s = (momStatus ?? '').trim().toUpperCase();
-    return pointDone || s == 'DONE' || s == 'COMPLETED';
-  }
-
   @override
   Widget build(BuildContext context) {
-    // Activity MOM point status wins over ticket workflow status.
-    if (_isMomDone) {
+    final ticketStatus = (ticket?.status ?? '').trim();
+    final reason = (ticket?.reason ?? '').trim();
+
+    // Tickets API status is the source of truth for Completed / Pending.
+    if (ticket?.isCompleted == true) {
       return _statusWithAction(
-        label: 'DONE',
+        label: ticketStatus.isNotEmpty ? ticketStatus.toUpperCase() : 'COMPLETED',
         color: _kGreen,
         bg: const Color(0xFFF0FDF4),
         action: null,
         busy: false,
       );
     }
-
-    final ticketStatus = (ticket?.status ?? '').trim();
-    final reason = (ticket?.reason ?? '').trim();
-
-    // While MOM is OPEN: prefer live ticket status when present.
     if (ticket != null && ticketStatus.isNotEmpty) {
       final upper = ticketStatus.toUpperCase();
       final isOpen = upper == 'OPEN';
@@ -873,4 +866,44 @@ GovernanceTicketModel? ticketFromMomPointFields({
     raiseTicket: raiseTicket || internal,
     internalSaved: internalSaved || internal,
   );
+}
+
+/// Section heading for raised tickets vs internally saved points.
+class MomTicketGroupHeading extends StatelessWidget {
+  final bool raised;
+
+  const MomTicketGroupHeading({super.key, required this.raised});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            raised ? 'Raised Tickets' : 'Saved Internally',
+            style: GoogleFonts.outfit(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF0F172A),
+              height: 1.2,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            raised
+                ? 'Tickets Raised From Discussion Points'
+                : 'Points Saved Without Raising A Ticket',
+            style: GoogleFonts.outfit(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF64748B),
+              height: 1.2,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

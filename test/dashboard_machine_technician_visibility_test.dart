@@ -186,7 +186,7 @@ void main() {
         await pumpWithRole(tester, role: 'MACHINE_TECHNICIAN');
 
         expect(find.text('Governance Visit Performance'), findsOneWidget);
-        expect(find.text('Clients under Renewal'), findsNothing);
+        expect(find.text('Clients Under Renewal'), findsNothing);
         expect(find.text('Surveys'), findsNothing);
         // Upcoming = 18, Completed = 0, Overdue = 0 -> Planned = 18 and Total = 18
         expect(find.text('Upcoming'), findsOneWidget);
@@ -204,7 +204,7 @@ void main() {
         await pumpWithRole(tester, role: 'EQUIPMENT_PPM');
 
         expect(find.text('Governance Visit Performance'), findsOneWidget);
-        expect(find.text('Clients under Renewal'), findsNothing);
+        expect(find.text('Clients Under Renewal'), findsNothing);
         expect(find.text('Surveys'), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -223,7 +223,7 @@ void main() {
           governanceOpen: 10, // intentionally mismatched
         );
 
-        expect(find.text('Clients under Renewal'), findsOneWidget);
+        expect(find.text('Clients Under Renewal'), findsOneWidget);
         expect(find.text('Governance Visit Performance'), findsOneWidget);
         expect(find.text('Surveys'), findsOneWidget);
         // Upcoming 60 + Completed 15 + Overdue 8 = Planned 83

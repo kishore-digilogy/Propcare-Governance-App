@@ -108,7 +108,7 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
                 e.response?.data['error'] ??
                 e.message)
           : e.message;
-      emit(IssuesError(msg?.toString() ?? 'Failed to load issues.'));
+      emit(IssuesError(msg?.toString() ?? 'Failed To Load Issues.'));
     } catch (e) {
       emit(IssuesError(e.toString()));
     }
@@ -241,7 +241,7 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
         emit(
           latest.copyWith(
             isDetailLoading: false,
-            errorMessage: () => 'Failed to load issue details: $e',
+            errorMessage: () => 'Failed To Load Issue Details: $e',
           ),
         );
       }
@@ -298,7 +298,7 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
             currentPage: 1,
             isCreating: false,
             createSuccess: true,
-            feedbackMessage: () => 'Issue recorded successfully!',
+            feedbackMessage: () => 'Issue Recorded Successfully!',
           ),
         );
       }
@@ -309,7 +309,7 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
         stackTrace: stack,
         name: 'Issues',
       );
-      String userMsg = 'Failed to create issue.';
+      String userMsg = 'Failed To Create Issue.';
       if (e is DioException) {
         final data = e.response?.data;
         if (data is Map && data['message'] != null) {
@@ -318,9 +318,9 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
           userMsg = data['error'].toString();
         } else if (e.response?.statusCode == 422) {
           userMsg =
-              'Validation error (422): please ensure a live site is selected.';
+              'Validation Error (422): Please Ensure A Live Site Is Selected.';
         } else {
-          userMsg = e.message ?? 'Network error occurred.';
+          userMsg = e.message ?? 'Network Error Occurred.';
         }
       } else {
         userMsg = e.toString();
@@ -377,7 +377,7 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
             data: freshList ?? latest.data,
             selectedIssueDetail: () => refreshedDetail,
             isDetailLoading: false,
-            feedbackMessage: () => 'Issue updated successfully!',
+            feedbackMessage: () => 'Issue Updated Successfully!',
             errorMessage: () => null,
           ),
         );
@@ -388,7 +388,7 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
         emit(
           latest.copyWith(
             isDetailLoading: false,
-            errorMessage: () => 'Failed to update issue: $e',
+            errorMessage: () => 'Failed To Update Issue: $e',
           ),
         );
       }
@@ -422,7 +422,7 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
           latest.copyWith(
             selectedIssueDetail: () => refreshedDetail,
             isDetailLoading: false,
-            feedbackMessage: () => 'Action point added successfully!',
+            feedbackMessage: () => 'Action Point Added Successfully!',
             errorMessage: () => null,
           ),
         );
@@ -439,7 +439,7 @@ class IssuesBloc extends Bloc<IssuesEvent, IssuesState> {
         emit(
           latest.copyWith(
             isDetailLoading: false,
-            errorMessage: () => 'Failed to add action point: $e',
+            errorMessage: () => 'Failed To Add Action Point: $e',
           ),
         );
       }

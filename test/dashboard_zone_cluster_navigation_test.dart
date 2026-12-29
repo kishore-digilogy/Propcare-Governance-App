@@ -129,7 +129,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify Title & Subtitle
-    expect(find.text('Clients under Renewal'), findsOneWidget);
+    expect(find.text('Clients Under Renewal'), findsOneWidget);
     expect(find.text('Due Sites'), findsNothing);
 
     // Verify 3 Interval Cards with days & counts
@@ -143,7 +143,7 @@ void main() {
     // Tapping 30 Days expands details list with site name
     await tester.tap(find.text('30 Days'));
     await tester.pumpAndSettle();
-    expect(find.text('Due in 30 Days (1)'), findsOneWidget);
+    expect(find.text('Due In 30 Days (1)'), findsOneWidget);
     expect(find.text('Site Alpha'), findsOneWidget);
 
     // Tapping again collapses

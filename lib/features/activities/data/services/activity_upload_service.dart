@@ -40,13 +40,13 @@ class ActivityUploadService {
     late final MultipartFile multipart;
     if (bytes != null) {
       if (bytes.length > maxFileBytes) {
-        throw Exception('$fileName exceeds the 25 MB limit');
+        throw Exception('$fileName Exceeds The 25 MB Limit');
       }
       multipart = MultipartFile.fromBytes(bytes, filename: fileName);
     } else if (filePath != null && filePath.isNotEmpty) {
       multipart = await MultipartFile.fromFile(filePath, filename: fileName);
     } else {
-      throw Exception('Unable to read selected file');
+      throw Exception('Unable To Read Selected File');
     }
 
     final formData = FormData.fromMap({'file': multipart});
@@ -84,7 +84,7 @@ class ActivityUploadService {
         .trim();
 
     if (id.isEmpty && (directUrl == null || directUrl.isEmpty)) {
-      throw Exception('Invalid upload response');
+      throw Exception('Invalid Upload Response');
     }
 
     return (obj, id, directUrl);
@@ -101,7 +101,7 @@ class ActivityUploadService {
       filePath: filePath,
     );
     if (id.isEmpty) {
-      throw Exception('Invalid upload response');
+      throw Exception('Invalid Upload Response');
     }
     return EmailAttachmentModel.fromJson({
       ...?obj,
@@ -138,7 +138,7 @@ class ActivityUploadService {
     );
     final raw = response.data;
     if (raw == null || raw.isEmpty) {
-      throw Exception('Attachment preview is unavailable');
+      throw Exception('Attachment Preview Is Unavailable');
     }
     return Uint8List.fromList(raw);
   }

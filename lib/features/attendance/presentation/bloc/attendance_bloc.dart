@@ -208,8 +208,8 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
 
       final updatedActivities = current.activitiesData?.updateActivity(updated);
       final actionMsg = isCheckin
-          ? 'Checked in successfully'
-          : 'Checked out successfully';
+          ? 'Checked In Successfully'
+          : 'Checked Out Successfully';
 
       // ── Start / Stop Continuous Location Tracking ─────────────────────────
       if (isCheckin) {

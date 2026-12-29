@@ -93,7 +93,7 @@ class _ActivityExecutionPageState extends State<ActivityExecutionPage> {
             if (state is ActivitiesLoaded) {
               if (state.isLoadingActivity) {
                 return const ConnectedNodesLoader(
-                  message: 'Connecting your workspace...',
+                  message: 'Connecting Your Workspace...',
                 );
               }
 
@@ -125,7 +125,7 @@ class _ActivityExecutionPageState extends State<ActivityExecutionPage> {
 
             if (state is ActivitiesLoading || state is ActivitiesInitial) {
               return const ConnectedNodesLoader(
-                message: 'Connecting your workspace...',
+                message: 'Connecting Your Workspace...',
               );
             }
 
@@ -150,7 +150,7 @@ class _ActivityExecutionPageState extends State<ActivityExecutionPage> {
             const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFDC2626)),
             const SizedBox(height: 12),
             Text(
-              'Failed to load activity',
+              'Failed To Load Activity',
               style: GoogleFonts.outfit(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -175,7 +175,7 @@ class _ActivityExecutionPageState extends State<ActivityExecutionPage> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   child: Text(
-                    'Go back',
+                    'Go Back',
                     style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -190,7 +190,7 @@ class _ActivityExecutionPageState extends State<ActivityExecutionPage> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   child: Text(
-                    'Try again',
+                    'Try Again',
                     style: GoogleFonts.outfit(
                       color: Colors.white,
                       fontWeight: FontWeight.w600,

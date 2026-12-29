@@ -39,6 +39,7 @@ class AppConfig {
   /// Google Maps SDK key (native Android/iOS also read this from platform config).
   static String get googleMapsApiKey => _env(
     'GOOGLE_MAPS_API_KEY',
+    
     fromDefine: const String.fromEnvironment('GOOGLE_MAPS_API_KEY'),
   );
 

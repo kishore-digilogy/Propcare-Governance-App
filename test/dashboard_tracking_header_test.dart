@@ -67,8 +67,8 @@ void main() {
 
       // Header on dashboard shows welcome check-in card
       expect(find.byType(DashboardTrackingHeader), findsOneWidget);
-      expect(find.text('Ready to start your day?'), findsOneWidget);
-      expect(find.text('Check in'), findsOneWidget);
+      expect(find.text('Ready To Start Your Day?'), findsOneWidget);
+      expect(find.text('Check In'), findsOneWidget);
 
       // Site clock and map are NOT in the dashboard scrollview anymore
       expect(find.text('SITE CLOCK IN / OUT'), findsNothing);
@@ -270,7 +270,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
 
         expect(find.text('Enable Location Permission'), findsOneWidget);
-        expect(find.text('Tap to allow GPS and fetch your field address'), findsOneWidget);
+        expect(find.text('Tap To Allow GPS And Fetch Your Field Address'), findsOneWidget);
         expect(find.text('Enable'), findsOneWidget);
 
         expect(tester.takeException(), isNull);
@@ -319,7 +319,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Site Check-Out Required'), findsOneWidget);
-        expect(find.text('Go to Site & Clock Out'), findsOneWidget);
+        expect(find.text('Go To Site & Clock Out'), findsOneWidget);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -349,7 +349,7 @@ void main() {
 
         await tester.pump(const Duration(milliseconds: 100));
 
-        final checkInBtn = find.text('Check In for Duty');
+        final checkInBtn = find.text('Check In');
         expect(checkInBtn, findsOneWidget);
 
         // Tap Check In

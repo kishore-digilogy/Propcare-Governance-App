@@ -60,7 +60,7 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
                       const Icon(Icons.arrow_back_rounded, size: 16, color: AppColors.primary),
                       const SizedBox(width: 6),
                       Text(
-                        'All sites',
+                        'All Sites',
                         style: GoogleFonts.outfit(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -152,7 +152,7 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
         final cardScheduled = _buildCountCard(
           title: 'Pending',
           count: scheduledVal,
-          subtitle: 'Open / upcoming',
+          subtitle: 'Open / Upcoming',
           icon: Icons.calendar_month_outlined,
           iconColor: const Color(0xFFD97706),
           iconBgColor: const Color(0xFFFEF3C7),
@@ -164,7 +164,7 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
         final cardAssigned = _buildCountCard(
           title: 'Assigned',
           count: assignedVal,
-          subtitle: 'SPOC named · open',
+          subtitle: 'SPOC Named · Open',
           icon: Icons.person_outline_rounded,
           iconColor: const Color(0xFF2563EB),
           iconBgColor: const Color(0xFFDBEAFE),
@@ -176,7 +176,7 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
         final cardCompleted = _buildCountCard(
           title: 'Completed',
           count: completedVal,
-          subtitle: 'MOM sent · closed',
+          subtitle: 'MOM Sent · Closed',
           icon: Icons.check_circle_outline_rounded,
           iconColor: const Color(0xFF16A34A),
           iconBgColor: const Color(0xFFDCFCE7),
@@ -188,7 +188,7 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
         final cardOverdue = _buildCountCard(
           title: 'Overdue',
           count: overdueVal,
-          subtitle: 'Past due date',
+          subtitle: 'Past Due Date',
           icon: Icons.error_outline_rounded,
           iconColor: const Color(0xFFDC2626),
           iconBgColor: const Color(0xFFFEE2E2),
@@ -486,7 +486,7 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
           const Icon(Icons.event_note_outlined, size: 48, color: Color(0xFF94A3B8)),
           const SizedBox(height: 12),
           Text(
-            'No activities found for this site',
+            'No Activities Found For This Site',
             style: GoogleFonts.outfit(
               fontSize: 15,
               fontWeight: FontWeight.w600,
@@ -495,7 +495,7 @@ class _SiteActivitiesDetailViewState extends State<SiteActivitiesDetailView> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Pending governance visits will appear here.',
+            'Pending Governance Visits Will Appear Here.',
             style: GoogleFonts.outfit(
               fontSize: 13,
               color: const Color(0xFF64748B),

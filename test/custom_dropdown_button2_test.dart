@@ -40,7 +40,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify search input is displayed (from enableSearch: true)
-    expect(find.text('Search name or role...'), findsOneWidget);
+    expect(find.text('Search Name Or Role...'), findsOneWidget);
 
     // Tap another option visible in the fixed 260px menu viewport
     await tester.tap(find.text('Cluster 2').last);

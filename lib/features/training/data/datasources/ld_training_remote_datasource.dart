@@ -75,7 +75,7 @@ class LdTrainingRemoteDataSourceImpl implements LdTrainingRemoteDataSource {
   @override
   Future<LdTrainingSiteModel> getSite(String siteId) async {
     final id = siteId.trim();
-    if (id.isEmpty) throw Exception('Missing site id');
+    if (id.isEmpty) throw Exception('Missing Site Id');
     final res = await _dio.get(
       '/ld-training/sites/$id',
       queryParameters: {'_t': DateTime.now().millisecondsSinceEpoch},
@@ -93,7 +93,7 @@ class LdTrainingRemoteDataSourceImpl implements LdTrainingRemoteDataSource {
     if (data is Map) {
       return LdTrainingSiteModel.fromJson(Map<String, dynamic>.from(data));
     }
-    throw Exception('Invalid ld-training site response');
+    throw Exception('Invalid L&D Training Site Response');
   }
 
   @override
@@ -102,7 +102,7 @@ class LdTrainingRemoteDataSourceImpl implements LdTrainingRemoteDataSource {
     required Map<String, dynamic> payload,
   }) async {
     final id = sessionId.trim();
-    if (id.isEmpty) throw Exception('Missing session id');
+    if (id.isEmpty) throw Exception('Missing Session Id');
     final res = await _dio.post(
       '/ld-training/sessions/$id/mom',
       data: payload,
@@ -114,6 +114,6 @@ class LdTrainingRemoteDataSourceImpl implements LdTrainingRemoteDataSource {
     if (data is Map) {
       return LdTrainingSiteModel.fromJson(Map<String, dynamic>.from(data));
     }
-    throw Exception('Invalid send MOM response');
+    throw Exception('Invalid Send MOM Response');
   }
 }

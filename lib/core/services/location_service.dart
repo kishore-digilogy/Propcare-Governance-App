@@ -98,7 +98,7 @@ class LocationService {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       throw Exception(
-        'Location services are disabled on your device. Please turn on GPS.',
+        'Location Services Are Disabled On Your Device. Please Turn On GPS.',
       );
     }
 
@@ -107,13 +107,13 @@ class LocationService {
     final permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       throw Exception(
-        'Location permission was denied. Please allow location access to record attendance.',
+        'Location Permission Was Denied. Please Allow Location Access To Record Attendance.',
       );
     }
 
     if (permission == LocationPermission.deniedForever) {
       throw Exception(
-        'Location permissions are permanently denied. Please enable them in your device settings.',
+        'Location Permissions Are Permanently Denied. Please Enable Them In Your Device Settings.',
       );
     }
 
@@ -156,7 +156,7 @@ class LocationService {
       final stillEnabled = await Geolocator.isLocationServiceEnabled();
       if (!stillEnabled) {
         throw Exception(
-          'Location services are disabled on your device. Please turn on GPS.',
+          'Location Services Are Disabled On Your Device. Please Turn On GPS.',
         );
       }
       if (lastKnown != null) {
@@ -167,7 +167,7 @@ class LocationService {
           position = fallback;
         } else {
           throw Exception(
-            'Unable to acquire GPS coordinates. Please ensure you have a clear GPS signal and try again.',
+            'Unable To Acquire GPS Coordinates. Please Ensure You Have A Clear GPS Signal And Try Again.',
           );
         }
       }

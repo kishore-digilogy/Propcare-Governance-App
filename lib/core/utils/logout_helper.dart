@@ -133,7 +133,7 @@ class _LogoutConfirmDialogState extends State<_LogoutConfirmDialog> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Are you sure you want to log out of PropCare Governance? You will need your credentials to log back in.',
+            'Are You Sure You Want To Log Out Of PropCare Governance? You Will Need Your Credentials To Log Back In.',
             textAlign: TextAlign.center,
             style: GoogleFonts.outfit(
               fontSize: 13,

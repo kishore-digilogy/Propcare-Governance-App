@@ -109,7 +109,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.text('Contract ends'), findsOneWidget);
+    expect(find.text('Contract Ends'), findsOneWidget);
     expect(find.text('31 Dec 2026'), findsOneWidget);
 
     await tester.runAsync(() => GoogleFonts.pendingFonts());
@@ -217,12 +217,12 @@ void main() {
     expect(find.text('Ends 31 Dec 2026'), findsOneWidget);
 
     await tester.scrollUntilVisible(
-      find.text('Contract ends'),
+      find.text('Contract Ends'),
       240,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pump();
-    expect(find.text('Contract ends'), findsOneWidget);
+    expect(find.text('Contract Ends'), findsOneWidget);
     expect(find.textContaining('31 Dec 2026'), findsWidgets);
 
     await tester.runAsync(() => GoogleFonts.pendingFonts());

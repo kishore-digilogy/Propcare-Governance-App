@@ -232,7 +232,7 @@ class _TrainingModuleMomPageState extends State<TrainingModuleMomPage> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.message ?? 'Failed to load MOM';
+        _error = e.message ?? 'Failed To Load MOM';
       });
     } catch (e) {
       if (!mounted) return;
@@ -295,7 +295,7 @@ class _TrainingModuleMomPageState extends State<TrainingModuleMomPage> {
     if (row.siteId.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Missing site id', style: GoogleFonts.outfit()),
+          content: Text('Missing Site Id', style: GoogleFonts.outfit()),
           backgroundColor: const Color(0xFFDC2626),
         ),
       );
@@ -347,7 +347,7 @@ class _TrainingModuleMomPageState extends State<TrainingModuleMomPage> {
           : e.message;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(msg ?? 'Failed to load site MOM', style: GoogleFonts.outfit()),
+          content: Text(msg ?? 'Failed To Load Site MOM', style: GoogleFonts.outfit()),
           backgroundColor: const Color(0xFFDC2626),
         ),
       );
@@ -480,7 +480,7 @@ class _TrainingModuleMomPageState extends State<TrainingModuleMomPage> {
                 )
               else if (_error != null)
                 _EmptyState(
-                  title: 'Unable to load',
+                  title: 'Unable To Load',
                   subtitle: _error!,
                   onRetry: _load,
                 )
@@ -488,8 +488,8 @@ class _TrainingModuleMomPageState extends State<TrainingModuleMomPage> {
                 _EmptyState(
                   title: _tabIndex == 0 ? 'No Pending MOM' : 'No Completed MOM',
                   subtitle: _tabIndex == 0
-                      ? 'Site observation and training report MOM will show here.'
-                      : 'Closed observations appear here as completed.',
+                      ? 'Site Observation And Training Report MOM Will Show Here.'
+                      : 'Closed Observations Appear Here As Completed.',
                 )
               else
                 ...filtered.map(

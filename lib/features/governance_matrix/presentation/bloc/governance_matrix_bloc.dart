@@ -59,7 +59,7 @@ class GovernanceMatrixBloc
                 e.message)
           : e.message;
       emit(GovernanceMatrixError(
-        msg?.toString() ?? 'Failed to load governance matrix.',
+        msg?.toString() ?? 'Failed To Load Governance Matrix.',
       ));
     } catch (e) {
       developer.log(

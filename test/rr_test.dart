@@ -317,7 +317,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('R&R'), findsOneWidget);
-      expect(find.text('Recognition and reward governance visits'), findsOneWidget);
+      expect(find.text('Recognition And Reward Governance Visits'), findsOneWidget);
     });
   });
 
@@ -358,7 +358,7 @@ void main() {
         find.text('No R&R Visits For These Sites. A And A+ Are N/A In The Governance Matrix, So A Visit Is Not Required.'),
         findsOneWidget,
       );
-      expect(find.text('Try adjusting your search or filters.'), findsOneWidget);
+      expect(find.text('Try Adjusting Your Search Or Filters.'), findsOneWidget);
     });
 
     testWidgets('renders RrPage with activities, card view and table view', (tester) async {
@@ -417,9 +417,9 @@ void main() {
 
       expect(find.text('R&R > Space Intel'), findsOneWidget);
       expect(find.text('Send Email'), findsOneWidget);
-      expect(find.text('Attach file'), findsOneWidget);
-      expect(find.text('Attach photo'), findsOneWidget);
-      expect(find.text('Send email'), findsWidgets);
+      expect(find.text('Attach File'), findsOneWidget);
+      expect(find.text('Attach Photo'), findsOneWidget);
+      expect(find.text('Send Email'), findsWidgets);
       expect(find.textContaining('Walk Around Checklist', findRichText: true), findsNothing);
       expect(find.text('Visit Details'), findsNothing);
       expect(find.text('Complete → Send MOM'), findsNothing);

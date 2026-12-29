@@ -179,7 +179,7 @@ class _IssuesViewState extends State<_IssuesView> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Failed to load issues',
+              'Failed To Load Issues',
               style: GoogleFonts.outfit(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
@@ -282,7 +282,7 @@ class _IssuesViewState extends State<_IssuesView> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Only issues inside your allocated zone and clusters.',
+            'Only Issues Inside Your Allocated Zone And Clusters.',
             style: GoogleFonts.outfit(
               fontSize: 12.5,
               color: _kSlate,
@@ -512,7 +512,7 @@ class _IssuesViewState extends State<_IssuesView> {
             });
             if (next is IssuesLoaded && !next.createSuccess) {
               throw Exception(
-                next.errorMessage ?? 'Failed to create issue.',
+                next.errorMessage ?? 'Failed To Create Issue.',
               );
             }
           },
@@ -539,7 +539,7 @@ class _IssuesViewState extends State<_IssuesView> {
             const Icon(Icons.add_rounded, size: 16, color: Colors.white),
             const SizedBox(width: 5),
             Text(
-              'Record issue',
+              'Record Issue',
               style: GoogleFonts.outfit(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -940,7 +940,7 @@ class _IssuesViewState extends State<_IssuesView> {
             const Icon(Icons.inbox_outlined, color: _kSlate, size: 36),
             const SizedBox(height: 10),
             Text(
-              'No issues found',
+              'No Issues Found',
               style: GoogleFonts.outfit(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
@@ -949,7 +949,7 @@ class _IssuesViewState extends State<_IssuesView> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Try adjusting filters or search query',
+              'Try Adjusting Filters Or Search Query',
               style: GoogleFonts.outfit(fontSize: 12, color: _kSlate),
             ),
           ],
@@ -1200,7 +1200,7 @@ class _IssuesViewState extends State<_IssuesView> {
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  '$currentActiveCount active',
+                                  '$currentActiveCount Active',
                                   style: GoogleFonts.outfit(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
@@ -1396,7 +1396,7 @@ class _IssuesViewState extends State<_IssuesView> {
                           elevation: 0,
                         ),
                         child: Text(
-                          'Apply Filters (${bottomSheetState.filteredItems.length} issues)',
+                          'Apply Filters (${bottomSheetState.filteredItems.length} Issues)',
                           style: GoogleFonts.outfit(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,

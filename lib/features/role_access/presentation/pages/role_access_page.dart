@@ -134,8 +134,8 @@ class _RoleAccessPageState extends State<RoleAccessPage> {
       AppSnackBar.success(
         context,
         message: isTransition
-            ? (next ? 'Transition access enabled' : 'Transition access removed')
-            : (next ? 'Training access enabled' : 'Training access removed'),
+            ? (next ? 'Transition Access Enabled' : 'Transition Access Removed')
+            : (next ? 'Training Access Enabled' : 'Training Access Removed'),
       );
     } catch (e) {
       // Revert + refresh
@@ -197,7 +197,7 @@ class _RoleAccessPageState extends State<RoleAccessPage> {
                   color: _kInk,
                 ),
                 decoration: InputDecoration(
-                  hintText: 'Search by name, email, role or zone',
+                  hintText: 'Search By Name, Email, Role Or Zone',
                   hintStyle: GoogleFonts.outfit(
                     fontSize: 13.5,
                     color: const Color(0xFF94A3B8),
@@ -269,7 +269,7 @@ class _RoleAccessPageState extends State<RoleAccessPage> {
                   ),
                 ),
                 Text(
-                  'Grant Transition & Training access',
+                  'Grant Transition & Training Access',
                   style: GoogleFonts.outfit(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
@@ -331,7 +331,7 @@ class _RoleAccessPageState extends State<RoleAccessPage> {
     if (groups.isEmpty) {
       return Center(
         child: Text(
-          'No users found',
+          'No Users Found',
           style: GoogleFonts.outfit(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -511,14 +511,14 @@ class _UserRow extends StatelessWidget {
             runSpacing: 8,
             children: [
               _AccessChip(
-                label: user.transitionEnabled ? 'Transition on' : 'Transition',
+                label: user.transitionEnabled ? 'Transition On' : 'Transition',
                 active: user.transitionEnabled,
                 enabled: user.canGrant,
                 loading: busyTransition,
                 onTap: onToggleTransition,
               ),
               _AccessChip(
-                label: user.trainingEnabled ? 'Training on' : 'Training',
+                label: user.trainingEnabled ? 'Training On' : 'Training',
                 active: user.trainingEnabled,
                 enabled: user.canGrant,
                 loading: busyTraining,

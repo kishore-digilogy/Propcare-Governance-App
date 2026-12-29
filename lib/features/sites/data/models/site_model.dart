@@ -295,7 +295,7 @@ class SiteItemModel extends Equatable {
   String get daysRemainingDisplay {
     if (daysRemaining == null) return '—';
     if (daysRemaining! <= 0) return 'Expired';
-    return '$daysRemaining days left';
+    return '$daysRemaining Days Left';
   }
 
   String get formattedContractEndDate {
@@ -326,7 +326,7 @@ class SiteItemModel extends Equatable {
     final days = contractDaysRemaining;
     if (days == null) return '';
     if (days < 0) return 'Expired';
-    if (days == 0) return 'Ends today';
+    if (days == 0) return 'Ends Today';
     return '${days}d Left';
   }
 
@@ -402,16 +402,16 @@ class SiteItemModel extends Equatable {
 
   /// Action required description text
   String get transitionActionRequired {
-    if (isSiteCreation) return 'Save and go live from Create Site';
+    if (isSiteCreation) return 'Save And Go Live From Create Site';
     if (isSiteLive) return 'Awaiting L&D Head Stability Verify';
-    return 'Transition complete — governance active';
+    return 'Transition Complete — Governance Active';
   }
 
   /// Button label for transition action
   String get transitionWorkflowButtonLabel {
-    if (isSiteCreation) return 'Open creation';
-    if (isSiteLive) return 'Continue checklist';
-    return 'View details';
+    if (isSiteCreation) return 'Open Creation';
+    if (isSiteLive) return 'Continue Checklist';
+    return 'View Details';
   }
 
   @override

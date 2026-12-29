@@ -472,7 +472,7 @@ class TrainingReportSlideCard extends StatelessWidget {
         Text(
           report.effectiveObjective.isNotEmpty
               ? report.effectiveObjective
-              : 'Standardize operational governance, workplace safety compliance, and technical readiness across site staff.',
+              : 'Standardize Operational Governance, Workplace Safety Compliance, And Technical Readiness Across Site Staff.',
           style: GoogleFonts.outfit(
             fontSize: 12,
             height: 1.45,
@@ -639,7 +639,7 @@ class TrainingReportSlideCard extends StatelessWidget {
         const SizedBox(height: 10),
         if (topics.isEmpty)
           Text(
-            'No training topics entered yet.',
+            'No Training Topics Entered Yet.',
             style: GoogleFonts.outfit(fontSize: 11.5, color: kObsSlate),
           )
         else
@@ -1160,7 +1160,7 @@ Future<void> showTrainingReportPdfModal(
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         SnackBar(
                                           content: Text(
-                                            'PDF downloaded: ${saved.fileName}',
+                                            'PDF Downloaded: ${saved.fileName}',
                                           ),
                                           action: SnackBarAction(
                                             label: 'Open',
@@ -1180,7 +1180,7 @@ Future<void> showTrainingReportPdfModal(
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         SnackBar(
-                                          content: Text('PDF download failed: $e'),
+                                          content: Text('PDF Download Failed: $e'),
                                           backgroundColor: Colors.red.shade700,
                                         ),
                                       );

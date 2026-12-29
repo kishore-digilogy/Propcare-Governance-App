@@ -24,7 +24,7 @@ String _apiErrorMessage(Object e, {required String fallback}) {
       }
     }
     if (e.response?.statusCode == 422) {
-      return 'Validation failed. Check reason (min 5 characters) and dates.';
+      return 'Validation Failed. Check Reason (Min 5 Characters) And Dates.';
     }
   }
   final raw = e.toString();
@@ -60,7 +60,7 @@ class SiteDetailBloc extends Bloc<SiteDetailEvent, SiteDetailState> {
       emit(SiteDetailLoaded(detail: detail));
     } catch (e) {
       if (!alreadyLoaded) {
-        emit(SiteDetailError('Failed to load site details: $e'));
+        emit(SiteDetailError('Failed To Load Site Details: $e'));
       }
     }
   }
@@ -94,15 +94,15 @@ class SiteDetailBloc extends Bloc<SiteDetailEvent, SiteDetailState> {
       emit(SiteDetailLoaded(
         detail: refreshed,
         successMessage: event.enabled
-            ? 'Special attention marked successfully'
-            : 'Special attention removed successfully',
+            ? 'Special Attention Marked Successfully'
+            : 'Special Attention Removed Successfully',
       ));
     } catch (e) {
       emit(current.copyWith(
         submittingAction: () => null,
         errorMessage: _apiErrorMessage(
           e,
-          fallback: 'Failed to update special attention',
+          fallback: 'Failed To Update Special Attention',
         ),
       ));
     }
@@ -130,14 +130,14 @@ class SiteDetailBloc extends Bloc<SiteDetailEvent, SiteDetailState> {
       final refreshed = await dataSource.getSiteDetail(event.siteId);
       emit(SiteDetailLoaded(
         detail: refreshed,
-        successMessage: 'Client type updated to ${event.clientType}',
+        successMessage: 'Client Type Updated To ${event.clientType}',
       ));
     } catch (e) {
       emit(current.copyWith(
         submittingAction: () => null,
         errorMessage: _apiErrorMessage(
           e,
-          fallback: 'Failed to update client classification',
+          fallback: 'Failed To Update Client Classification',
         ),
       ));
     }
@@ -166,15 +166,15 @@ class SiteDetailBloc extends Bloc<SiteDetailEvent, SiteDetailState> {
       emit(SiteDetailLoaded(
         detail: refreshed,
         successMessage: event.action.toLowerCase() == 'reactivate'
-            ? 'Site marked as active'
-            : 'Site marked as inactive',
+            ? 'Site Marked As Active'
+            : 'Site Marked As Inactive',
       ));
     } catch (e) {
       emit(current.copyWith(
         submittingAction: () => null,
         errorMessage: _apiErrorMessage(
           e,
-          fallback: 'Failed to update lifecycle',
+          fallback: 'Failed To Update Lifecycle',
         ),
       ));
     }
@@ -210,14 +210,14 @@ class SiteDetailBloc extends Bloc<SiteDetailEvent, SiteDetailState> {
       emit(SiteDetailLoaded(
         detail: refreshed,
         isUpdatingManpower: false,
-        successMessage: 'Manpower updated successfully',
+        successMessage: 'Manpower Updated Successfully',
       ));
     } catch (e) {
       emit(current.copyWith(
         isUpdatingManpower: false,
         errorMessage: _apiErrorMessage(
           e,
-          fallback: 'Failed to update manpower',
+          fallback: 'Failed To Update Manpower',
         ),
       ));
     }

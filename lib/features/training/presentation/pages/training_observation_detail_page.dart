@@ -66,7 +66,7 @@ class _TrainingObservationDetailPageState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Failed to update status: $e',
+            'Failed To Update Status: $e',
             style: GoogleFonts.outfit(),
           ),
           backgroundColor: const Color(0xFFDC2626),
@@ -103,7 +103,7 @@ class _TrainingObservationDetailPageState
           style: GoogleFonts.outfit(fontWeight: FontWeight.w700),
         ),
         content: Text(
-          'This will permanently delete the site observation report for ${_report.siteName}.',
+          'This Will Permanently Delete The Site Observation Report For ${_report.siteName}.',
           style: GoogleFonts.outfit(),
         ),
         actions: [
@@ -134,7 +134,7 @@ class _TrainingObservationDetailPageState
       setState(() => _deleting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Delete failed: $e'),
+          content: Text('Delete Failed: $e'),
           backgroundColor: const Color(0xFFDC2626),
         ),
       );
@@ -209,7 +209,7 @@ class _TrainingObservationDetailPageState
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        'All reports',
+                        'All Reports',
                         style: GoogleFonts.outfit(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -298,7 +298,7 @@ class _TrainingObservationDetailPageState
                   ),
                   child: Center(
                     child: Text(
-                      'No observation items in this report.',
+                      'No Observation Items In This Report.',
                       style: GoogleFonts.outfit(color: kObsSlate),
                     ),
                   ),
@@ -353,7 +353,7 @@ class _TrainingObservationDetailPageState
                     Text(
                       item.observation.isNotEmpty
                           ? item.observation
-                          : 'No observation description',
+                          : 'No Observation Description',
                       style: GoogleFonts.outfit(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
@@ -545,7 +545,7 @@ class _PhotoDisplayFrame extends StatelessWidget {
   final String emptyLabel;
 
   static const _photoComingSoonMsg =
-      "We're working to show the image — you'll see it here soon.";
+      "We're Working To Show The Image — You'll See It Here Soon.";
 
   const _PhotoDisplayFrame({
     required this.source,

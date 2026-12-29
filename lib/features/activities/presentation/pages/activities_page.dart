@@ -318,7 +318,8 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
               if (state is ActivitiesLoaded) {
                 final success = state.actionSuccessMessage ?? '';
                 if (_shouldSyncMomList &&
-                    (success.contains('MOM') || success.contains('Email sent'))) {
+                    (success.toLowerCase().contains('mom') ||
+                        success.toLowerCase().contains('email sent'))) {
                   MomListRefresh.request();
                 }
                 if (state.actionSuccessMessage != null) {
@@ -341,14 +342,14 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             });
             if (state is ActivitiesLoading || state is ActivitiesInitial) {
               return const ConnectedNodesLoader(
-                message: 'Connecting your workspace...',
+                message: 'Connecting Your Workspace...',
               );
             }
 
             if (state is ActivitiesError) {
               return AppErrorView(
                 error: state.message,
-                customTitle: 'Failed to Load Activities',
+                customTitle: 'Failed To Load Activities',
                 onRetry: () {
                   final period = _resolvedPeriod();
                   final cur = _bloc.state;
@@ -373,7 +374,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
               if (state.selectedActivityDetail != null || state.isLoadingActivity) {
                 if (state.isLoadingActivity) {
                   return const ConnectedNodesLoader(
-                    message: 'Connecting your workspace...',
+                    message: 'Connecting Your Workspace...',
                   );
                 }
                 final detail = state.selectedActivityDetail!;
@@ -785,7 +786,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         final cardTotal = _buildCountCard(
           title: _isTrainingKind ? 'Total' : 'Total Sites',
           count: total,
-          subtitle: 'In your allocation',
+          subtitle: 'In Your Allocation',
           icon: Icons.apartment_outlined,
           iconColor: const Color(0xFF2563EB),
           iconBgColor: const Color(0xFFDBEAFE),
@@ -800,7 +801,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         final cardCompleted = _buildCountCard(
           title: 'Completed',
           count: completed,
-          subtitle: _isTrainingKind ? 'Visit completed' : 'MOM sent · closed',
+          subtitle: _isTrainingKind ? 'Visit Completed' : 'MOM Sent · Closed',
           icon: Icons.check_circle_outline_rounded,
           iconColor: const Color(0xFF16A34A),
           iconBgColor: const Color(0xFFDCFCE7),
@@ -818,7 +819,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         final cardPending = _buildCountCard(
           title: _summaryStyle ? 'Upcoming' : 'Pending',
           count: pending,
-          subtitle: _summaryStyle ? 'Scheduled ahead' : 'Need visit / MOM',
+          subtitle: _summaryStyle ? 'Scheduled Ahead' : 'Need Visit / MOM',
           icon: Icons.access_time_rounded,
           iconColor: const Color(0xFFD97706),
           iconBgColor: const Color(0xFFFEF3C7),
@@ -838,7 +839,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
         final cardDue = _buildCountCard(
           title: _summaryStyle ? 'Overdue' : 'Due',
           count: due,
-          subtitle: 'Past due date',
+          subtitle: 'Past Due Date',
           icon: Icons.error_outline_rounded,
           iconColor: const Color(0xFFDC2626),
           iconBgColor: const Color(0xFFFEE2E2),
@@ -1289,7 +1290,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 child: Text(
-                  'Reset all',
+                  'Reset All',
                   style: GoogleFonts.outfit(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -1660,7 +1661,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                               ),
                             ),
                             Text(
-                              'Choose filters, then Apply',
+                              'Choose Filters, Then Apply',
                               style: GoogleFonts.outfit(
                                 fontSize: 12,
                                 color: const Color(0xFF64748B),
@@ -1713,7 +1714,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                               buttonHeight: 42,
                               maxHeight: 260,
                               enableSearch: true,
-                              searchHint: 'Search role...',
+                              searchHint: 'Search Role...',
                               onSelect: (val) {
                                 setSheetState(() => draftRole = val);
                               },
@@ -1728,7 +1729,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                             buttonHeight: 42,
                             maxHeight: 260,
                             enableSearch: true,
-                            searchHint: 'Search zone...',
+                            searchHint: 'Search Zone...',
                             onSelect: (val) {
                               setSheetState(() {
                                 draftZoneId = val;
@@ -1745,7 +1746,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                             buttonHeight: 42,
                             maxHeight: 260,
                             enableSearch: true,
-                            searchHint: 'Search cluster...',
+                            searchHint: 'Search Cluster...',
                             onSelect: (val) {
                               setSheetState(() => draftClusterId = val);
                             },
@@ -2095,8 +2096,8 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
           children: [
             Text(
               isExpanded
-                  ? 'Show less'
-                  : (hiddenCount > 0 ? 'View more (+$hiddenCount)' : 'View more'),
+                  ? 'Show Less'
+                  : (hiddenCount > 0 ? 'View More (+$hiddenCount)' : 'View More'),
               style: GoogleFonts.outfit(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -2196,7 +2197,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             ),
             const SizedBox(height: 14),
             Text(
-              'Loading activities...',
+              'Loading Activities...',
               style: GoogleFonts.outfit(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w500,
@@ -2224,7 +2225,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             const Icon(Icons.assignment_outlined, size: 48, color: Color(0xFF94A3B8)),
             const SizedBox(height: 12),
             Text(
-              'No activities found',
+              'No Activities Found',
               style: GoogleFonts.outfit(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
@@ -2233,7 +2234,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Try adjusting your search or filters.',
+              'Try Adjusting Your Search Or Filters.',
               style: GoogleFonts.outfit(
                 fontSize: 13,
                 color: const Color(0xFF64748B),
@@ -2567,7 +2568,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
           Flexible(
             child: Text(
               // Same for Overall / My / Team — range + API total.
-              'Showing $start–$end of ${res.total}',
+              'Showing $start–$end Of ${res.total}',
               style: GoogleFonts.outfit(
                 fontSize: 12.5,
                 color: const Color(0xFF64748B),
@@ -2698,7 +2699,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             ),
             const SizedBox(height: 14),
             Text(
-              'Loading activities...',
+              'Loading Activities...',
               style: GoogleFonts.outfit(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w500,
@@ -2726,7 +2727,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             const Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF94A3B8)),
             const SizedBox(height: 12),
             Text(
-              'No sites found',
+              'No Sites Found',
               style: GoogleFonts.outfit(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
@@ -2735,7 +2736,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Try adjusting your search or filters.',
+              'Try Adjusting Your Search Or Filters.',
               style: GoogleFonts.outfit(
                 fontSize: 13,
                 color: const Color(0xFF64748B),

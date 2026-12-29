@@ -113,7 +113,7 @@ class IssuesRemoteDataSourceImpl implements IssuesRemoteDataSource {
         }
       }
 
-      throw Exception('Empty response from $path');
+      throw Exception('Empty Response From $path');
     } on DioException catch (e) {
       developer.log('❌ Issue Detail API error: ${e.message}', name: 'Issues');
       rethrow;
@@ -148,7 +148,7 @@ class IssuesRemoteDataSourceImpl implements IssuesRemoteDataSource {
         return IssueModel.fromJson(dataMap);
       }
 
-      throw Exception('Failed to parse created issue');
+      throw Exception('Failed To Parse Created Issue');
     } on DioException catch (e) {
       developer.log('❌ Create Issue API error: ${e.message}', name: 'Issues');
       rethrow;
@@ -204,7 +204,7 @@ class IssuesRemoteDataSourceImpl implements IssuesRemoteDataSource {
         return IssueActionModel.fromJson(dataMap);
       }
 
-      throw Exception('Failed to parse created action point');
+      throw Exception('Failed To Parse Created Action Point');
     } on DioException catch (e) {
       developer.log('❌ Add Action Point API error: ${e.message}', name: 'Issues');
       rethrow;

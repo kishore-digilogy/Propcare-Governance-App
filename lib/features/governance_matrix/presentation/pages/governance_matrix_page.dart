@@ -368,7 +368,7 @@ class _GovernanceMatrixViewState extends State<_GovernanceMatrixView>
 
                                     // Subtitle
                                     Text(
-                                      'Client type × function × role × activity → frequency. Business users change this; developers never hard-code a frequency.',
+                                      'Client Type × Function × Role × Activity → Frequency. Business Users Change This; Developers Never Hard-Code A Frequency.',
                                       style: GoogleFonts.outfit(
                                         fontSize: isTablet ? 13 : 11.5,
                                         color: const Color(0xFF64748B),
@@ -657,7 +657,7 @@ class _GovernanceMatrixViewState extends State<_GovernanceMatrixView>
                       ),
                     ),
                     Text(
-                      '$selectedTabName frequency',
+                      '$selectedTabName Frequency',
                       style: GoogleFonts.outfit(
                         fontSize: isTablet ? 17 : 15,
                         fontWeight: FontWeight.w700,
@@ -675,7 +675,7 @@ class _GovernanceMatrixViewState extends State<_GovernanceMatrixView>
                         border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
                       child: Text(
-                        'Final frequency sheet is the authority',
+                        'Final Frequency Sheet Is The Authority',
                         style: GoogleFonts.outfit(
                           fontSize: isTablet ? 11.5 : 10.5,
                           fontWeight: FontWeight.w500,
@@ -707,7 +707,7 @@ class _GovernanceMatrixViewState extends State<_GovernanceMatrixView>
                   children: [
                     _ViewModeButton(
                       icon: Icons.grid_view_rounded,
-                      tooltip: 'Card view',
+                      tooltip: 'Card View',
                       isActive: state.isCardView,
                       onTap: () {
                         context.read<GovernanceMatrixBloc>().add(
@@ -718,7 +718,7 @@ class _GovernanceMatrixViewState extends State<_GovernanceMatrixView>
                     const SizedBox(width: 2),
                     _ViewModeButton(
                       icon: Icons.reorder_rounded,
-                      tooltip: 'Table view',
+                      tooltip: 'Table View',
                       isActive: !state.isCardView,
                       onTap: () {
                         context.read<GovernanceMatrixBloc>().add(
@@ -818,7 +818,7 @@ class _GovernanceMatrixViewState extends State<_GovernanceMatrixView>
           ),
           const SizedBox(height: 12),
           Text(
-            'No records found for $tabName',
+            'No Records Found For $tabName',
             style: GoogleFonts.outfit(
               fontSize: isTablet ? 15 : 13.5,
               fontWeight: FontWeight.w600,
@@ -844,7 +844,7 @@ class _GovernanceMatrixViewState extends State<_GovernanceMatrixView>
             ),
             const SizedBox(height: 12),
             Text(
-              'Failed to load matrix',
+              'Failed To Load Matrix',
               style: GoogleFonts.outfit(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -1332,7 +1332,7 @@ class _MatrixCardItem extends StatelessWidget {
                       const SizedBox(width: 9),
                       Flexible(
                         child: Text(
-                          'Client type ${item.clientType}',
+                          'Client Type ${item.clientType}',
                           style: GoogleFonts.outfit(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w600,
@@ -1467,7 +1467,7 @@ class _MatrixTableView extends StatelessWidget {
                             Expanded(
                               flex: 2,
                               child: Text(
-                                'Client type',
+                                'Client Type',
                                 style: GoogleFonts.outfit(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
@@ -1586,7 +1586,7 @@ class _MatrixTableView extends StatelessWidget {
                     color: const Color(0xFF0F172A),
                   ),
                   columns: [
-                    const DataColumn(label: Text('Client type')),
+                    const DataColumn(label: Text('Client Type')),
                     const DataColumn(label: Text('Billing PM')),
                     ...columnsConfig.map((c) => DataColumn(label: Text(c.label))),
                   ],
